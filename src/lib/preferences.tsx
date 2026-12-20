@@ -1,0 +1,217 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import type { Density, MotionPreference } from '../types'
+
+const STORAGE_KEY = 'sayarlog:prefs:v1'
+
+export interface Preferences {
+  density: Density
+  sound: boolean
+  motion: MotionPreference
+  /** Custom brand mark: uploaded data URL, https URL or a `public/logo.*` path */
+  logoUrl: string
+  /** Optional custom Myanmar font family name (falls back to built-in stack) */
+  myanmarFont: string
+}
+
+const DEFAULT_PREFERENCES: Preferences = {
+  density: 'comfortable',
+  sound: true,
+  motion: 'system',
+  logoUrl: '',
+  myanmarFont: '',
+}
+
+const DEFAULT_MYANMAR_STACK =
+  '"SayarLog Myanmar", "Noto Sans Myanmar", "Padauk", "Myanmar Text", "Pyidaungsu", sans-serif'
+
+function cleanFontFamily(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return value.replace(/["'\\;{}<>]/g, '').trim().slice(0, 48)
+}
+
+function readPreferences(): Preferences {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return DEFAULT_PREFERENCES
+    const parsed = JSON.parse(raw) as Partial<Preferences> | null
+    if (!parsed || typeof parsed !== 'object') return DEFAULT_PREFERENCES
+    return {
+      density: parsed.density === 'compact' ? 'compact' : 'comfortable',
+      sound: typeof parsed.sound === 'boolean' ? parsed.sound : true,
+      motion:
+        parsed.motion === 'on' || parsed.motion === 'off' || parsed.motion === 'system'
+          ? parsed.motion
+          : 'system',
+      logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl.slice(0, 400_000) : '',
+      myanmarFont: cleanFontFamily(parsed.myanmarFont),
+    }
+  } catch {
+    return DEFAULT_PREFERENCES
+  }
+}
+
+function systemPrefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export type SoundName = 'save' | 'check' | 'success' | 'toggle' | 'error'
+
+/**
+ * Tiny Web Audio API synth for subtle, non-intrusive confirmation chimes.
+ * Uses sine tones with a very low gain envelope — no audio assets required.
+ */
+export function playChime(name: SoundName): void {
+  if (typeof window === 'undefined') return
+  const Ctor =
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+  if (!Ctor) return
+
+  try {
+    const context = new Ctor()
+    const now = context.currentTime
+    const notes: Record<SoundName, Array<{ freq: number; at: number; dur: number; gain: number }>> = {
+      save: [
+        { freq: 523.25, at: 0, dur: 0.16, gain: 0.035 },
+        { freq: 659.25, at: 0.09, dur: 0.2, gain: 0.03 },
+      ],
+      check: [{ freq: 659.25, at: 0, dur: 0.11, gain: 0.028 }],
+      success: [
+        { freq: 523.25, at: 0, dur: 0.16, gain: 0.035 },
+        { freq: 659.25, at: 0.08, dur: 0.18, gain: 0.032 },
+        { freq: 783.99, at: 0.16, dur: 0.26, gain: 0.03 },
+      ],
+      toggle: [{ freq: 440, at: 0, dur: 0.09, gain: 0.02 }],
+      error: [
+        { freq: 246.94, at: 0, dur: 0.16, gain: 0.03 },
+        { freq: 196, at: 0.1, dur: 0.2, gain: 0.028 },
+      ],
+    }
+
+    notes[name].forEach((note) => {
+      const oscillator = context.createOscillator()
+      const gain = context.createGain()
+      oscillator.type = 'sine'
+      oscillator.frequency.setValueAtTime(note.freq, now + note.at)
+      gain.gain.setValueAtTime(0.0001, now + note.at)
+      gain.gain.exponentialRampToValueAtTime(note.gain, now + note.at + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + note.at + note.dur)
+      oscillator.connect(gain)
+      gain.connect(context.destination)
+      oscillator.start(now + note.at)
+      oscillator.stop(now + note.at + note.dur + 0.04)
+    })
+
+    window.setTimeout(() => {
+      void context.close().catch(() => undefined)
+    }, 1200)
+  } catch {
+    // Audio may be blocked by autoplay policies — silently ignore.
+  }
+}
+
+export interface PreferencesContextValue extends Preferences {
+  /** Motion is effectively enabled (user preference + OS reduced-motion) */
+  motionEnabled: boolean
+  systemReducedMotion: boolean
+  setDensity: (density: Density) => void
+  setSound: (enabled: boolean) => void
+  setMotion: (motion: MotionPreference) => void
+  setLogoUrl: (url: string) => void
+  setMyanmarFont: (family: string) => void
+  /** Play a confirmation chime when sound effects are enabled */
+  chime: (name: SoundName) => void
+}
+
+const PreferencesContext = createContext<PreferencesContextValue | null>(null)
+
+export function PreferencesProvider({ children }: { children: ReactNode }) {
+  const [preferences, setPreferences] = useState<Preferences>(readPreferences)
+  const [systemReducedMotion, setSystemReducedMotion] = useState<boolean>(
+    systemPrefersReducedMotion,
+  )
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
+    } catch {
+      // Storage may be unavailable; preferences still apply for this session.
+    }
+  }, [preferences])
+
+  useEffect(() => {
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = (event: MediaQueryListEvent) => setSystemReducedMotion(event.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+
+  const motionEnabled =
+    preferences.motion === 'on'
+      ? true
+      : preferences.motion === 'off'
+        ? false
+        : !systemReducedMotion
+
+  useEffect(() => {
+    const root = document.documentElement
+    root.dataset.density = preferences.density
+    root.dataset.motion = motionEnabled ? 'on' : 'off'
+  }, [preferences.density, motionEnabled])
+
+  // Optional custom Myanmar font family — sits first in the Burmese fallback chain.
+  useEffect(() => {
+    const root = document.documentElement
+    if (preferences.myanmarFont) {
+      root.style.setProperty(
+        '--font-myanmar-stack',
+        `"${preferences.myanmarFont}", ${DEFAULT_MYANMAR_STACK}`,
+      )
+    } else {
+      root.style.removeProperty('--font-myanmar-stack')
+    }
+  }, [preferences.myanmarFont])
+
+  const update = useCallback((patch: Partial<Preferences>) => {
+    setPreferences((current) => ({ ...current, ...patch }))
+  }, [])
+
+  const chime = useCallback(
+    (name: SoundName) => {
+      if (preferences.sound) playChime(name)
+    },
+    [preferences.sound],
+  )
+
+  const value = useMemo<PreferencesContextValue>(
+    () => ({
+      ...preferences,
+      motionEnabled,
+      systemReducedMotion,
+      setDensity: (density) => update({ density }),
+      setSound: (sound) => update({ sound }),
+      setMotion: (motion) => update({ motion }),
+      setLogoUrl: (logoUrl) => update({ logoUrl }),
+      setMyanmarFont: (family) => update({ myanmarFont: cleanFontFamily(family) }),
+      chime,
+    }),
+    [preferences, motionEnabled, systemReducedMotion, update, chime],
+  )
+
+  return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>
+}
+
+export function usePreferences(): PreferencesContextValue {
+  const context = useContext(PreferencesContext)
+  if (!context) throw new Error('usePreferences must be used inside <PreferencesProvider>.')
+  return context
+}

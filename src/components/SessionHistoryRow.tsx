@@ -1,0 +1,342 @@
+import { useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { CalendarDays, ChevronDown, LoaderCircle, Trash2 } from 'lucide-react'
+import type { SessionLog } from '../types'
+import { BAND_CLASS, getScoreBand } from '../data/cefr'
+import { countTrafficLights } from '../data/subskillChecklists'
+import {
+  isAttendanceOnly,
+  sessionAssessedSkills,
+  sessionAttendance,
+  sessionOverallPercentage,
+  sessionSkillPercentage,
+  skillsForSession,
+} from '../lib/progress'
+import { classNames, formatDate } from '../lib/utils'
+import { AttendancePill } from './Attendance'
+import { SkillIcon } from './SkillIcon'
+import { SourceBadge } from './SourceBadge'
+import { TrafficLightCounts, TrafficLightPill } from './TrafficLight'
+
+/** Expandable history entry showing attendance, topic, skills, lights & cues. */
+export function SessionHistoryRow({
+  session,
+  onDelete,
+  deleting = false,
+  meta,
+}: {
+  session: SessionLog
+  onDelete?: (session: SessionLog) => void | Promise<void>
+  deleting?: boolean
+  /** Optional context line (e.g. student · school on the History page) */
+  meta?: string
+}) {
+  const [expanded, setExpanded] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
+
+  const attendanceOnly = isAttendanceOnly(session)
+  const attendance = sessionAttendance(session)
+  const overall = sessionOverallPercentage(session)
+  const band = getScoreBand(overall)
+  const skills = skillsForSession(session)
+  const skillEntries = sessionAssessedSkills(session)
+  const checks = session.subskillChecks ?? []
+  const counts = countTrafficLights(checks)
+  const flagged = session.flaggedErrors ?? []
+  const hasChecks = checks.length > 0
+  const detailId = `session-detail-${session.id}`
+
+  return (
+    <li className="rounded-2xl border border-line bg-input">
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+        aria-controls={detailId}
+        className="flex w-full items-start gap-3 rounded-2xl px-4 py-3.5 text-left transition-colors duration-200 hover:bg-[var(--chip-bg)]"
+      >
+        {attendanceOnly ? (
+          <span className="skill-tile is-muted mt-0.5 h-9 w-9 rounded-full">
+            <CalendarDays size={15} aria-hidden="true" />
+          </span>
+        ) : (
+          <span
+            className="skill-tile mt-0.5 h-9 w-9 rounded-full"
+            data-skill={session.skill}
+          >
+            <SkillIcon skill={session.skill} size={15} />
+          </span>
+        )}
+
+        <div className="min-w-0 flex-1">
+          {meta ? (
+            <p className="mb-1 text-[11px] font-medium text-ink-mute">{meta}</p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="text-[13.5px] font-semibold leading-snug text-ink">
+              {attendanceOnly ? 'Attendance only' : skills.join(' + ')}
+            </p>
+            <AttendancePill status={attendance} />
+            <SourceBadge source={session.source} />
+          </div>
+          <p className="mt-0.5 text-[11.5px] text-ink-mute">
+            {formatDate(session.date)} · {session.durationMin} min · {session.level}
+            {session.subLevel ? ` (${session.subLevel})` : ''}
+          </p>
+          {session.lessonTopic ? (
+            <p className="mt-1 text-[12.5px] leading-snug text-ink-soft">
+              <span className="font-medium text-ink-mute">Lesson:</span> {session.lessonTopic}
+            </p>
+          ) : null}
+          {session.task ? (
+            <p className="mt-0.5 text-[12px] leading-snug text-ink-mute">{session.task}</p>
+          ) : null}
+
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {attendanceOnly ? (
+              <span className="chip border-dashed text-[10.5px]">
+                Not scored · excluded from averages
+              </span>
+            ) : hasChecks ? (
+              <TrafficLightCounts counts={counts} showLabels />
+            ) : (
+              <span className="chip border-dashed text-[10.5px]">Legacy entry · no checklist</span>
+            )}
+            {flagged.slice(0, 2).map((tag) => (
+              <span key={tag} className="flag-tag">
+                {tag}
+              </span>
+            ))}
+            {flagged.length > 2 ? (
+              <span className="text-[10.5px] text-ink-mute">+{flagged.length - 2} more</span>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="flex shrink-0 flex-col items-end gap-1.5">
+          {attendanceOnly ? (
+            <span className="text-[11px] font-medium text-ink-mute">No score</span>
+          ) : (
+            <>
+              <span className="font-display text-[22px] font-medium leading-none text-ink tabular-nums">
+                {overall}%
+              </span>
+              <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
+            </>
+          )}
+          <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-mute">
+            {expanded ? 'Hide details' : 'Details'}
+            <ChevronDown
+              size={13}
+              aria-hidden="true"
+              className={classNames(
+                'transition-transform duration-200',
+                expanded && 'rotate-180',
+              )}
+            />
+          </span>
+        </div>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded ? (
+          <motion.div
+            id={detailId}
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <div className="space-y-4 border-t border-line px-4 py-4">
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <dt className="detail-label">Attendance</dt>
+                  <dd className="mt-1.5">
+                    <AttendancePill status={attendance} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="detail-label">Class source</dt>
+                  <dd className="mt-1.5">
+                    <SourceBadge source={session.source} />
+                  </dd>
+                </div>
+                <div>
+                  <dt className="detail-label">Lesson topic</dt>
+                  <dd className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                    {session.lessonTopic || <span className="text-ink-mute">Not recorded.</span>}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="detail-label">Next lesson topic</dt>
+                  <dd className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                    {session.nextLessonTopic || (
+                      <span className="text-ink-mute">No next topic set.</span>
+                    )}
+                  </dd>
+                </div>
+                {!attendanceOnly ? (
+                  <div className="sm:col-span-2">
+                    <dt className="detail-label">Selected skills</dt>
+                    <dd className="mt-1.5 flex flex-wrap gap-1.5">
+                      {skills.map((skill) => {
+                        const percentage = sessionSkillPercentage(session, skill)
+                        return (
+                          <span key={skill} className="skill-chip" data-skill={skill}>
+                            <SkillIcon skill={skill} size={11} />
+                            {skill}
+                            {percentage !== null ? ` ${percentage}%` : ''}
+                          </span>
+                        )
+                      })}
+                    </dd>
+                  </div>
+                ) : null}
+              </dl>
+
+              {attendanceOnly ? (
+                <p className="rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] leading-relaxed text-ink-mute">
+                  This entry records attendance only ({(attendance === 'excused' ? 'excused' : attendance === 'absent' ? 'absent' : attendance)}). It stays in the history but is excluded from score averages and skill trends.
+                </p>
+              ) : (
+                <div>
+                  <p className="detail-label">Overall percentage</p>
+                  <p className="mt-1 text-[13px] font-semibold text-ink">
+                    {overall}%{' '}
+                    <span className="font-normal text-ink-mute">
+                      · {band.label}
+                      {hasChecks
+                        ? ` — averaged across ${counts.total} checked sub-skill${
+                            counts.total === 1 ? '' : 's'
+                          } in the selected skills`
+                        : ' — legacy entry without a sub-skill checklist'}
+                    </span>
+                  </p>
+                </div>
+              )}
+
+              {hasChecks ? (
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="detail-label">Sub-skill traffic lights</p>
+                    <TrafficLightCounts counts={counts} showLabels />
+                  </div>
+                  <div className="mt-2.5 space-y-3">
+                    {skillEntries.map(({ skill, percentage }) => {
+                      const skillChecks = checks.filter((check) => check.skill === skill)
+                      return (
+                        <div key={skill}>
+                          <p className="text-[12px] font-semibold text-ink-soft">
+                            {skill}{' '}
+                            <span className="font-normal text-ink-mute">· {percentage}%</span>
+                          </p>
+                          <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                            {skillChecks.map((check) => (
+                              <li key={`${check.skill}-${check.id}`} className="max-w-full">
+                                <TrafficLightPill light={check.rating} className="max-w-full">
+                                  <span className="truncate">{check.label}</span>
+                                </TrafficLightPill>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
+              ) : !attendanceOnly ? (
+                <p className="text-[12px] leading-relaxed text-ink-mute">
+                  No sub-skill checklist was recorded for this legacy entry — its per-skill
+                  percentages come from the original score or legacy ratings.
+                </p>
+              ) : null}
+
+              <div className="grid gap-3.5 sm:grid-cols-2">
+                <div>
+                  <p className="detail-label">Flagged errors (L1 interference)</p>
+                  {flagged.length > 0 ? (
+                    <div className="mt-1.5 flex flex-wrap gap-1.5">
+                      {flagged.map((tag) => (
+                        <span key={tag} className="flag-tag">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-1 text-[12px] text-ink-mute">None flagged.</p>
+                  )}
+                </div>
+                <div>
+                  <p className="detail-label">Next class cue</p>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                    {session.nextClassCue || <span className="text-ink-mute">No cue set.</span>}
+                  </p>
+                </div>
+                <div>
+                  <p className="detail-label">Homework</p>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
+                    {session.homeworkNote || (
+                      <span className="text-ink-mute">No homework note.</span>
+                    )}
+                  </p>
+                </div>
+                {session.notes ? (
+                  <div>
+                    <p className="detail-label">Teacher notes</p>
+                    <p className="mt-1 whitespace-pre-line rounded-xl bg-[var(--chip-bg)] px-3 py-2 text-[12.5px] leading-relaxed text-ink-soft">
+                      {session.notes}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+
+              {onDelete ? (
+                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
+                  {confirmingDelete ? (
+                    <>
+                      <p className="text-[12px] leading-relaxed text-ink-soft">
+                        Delete this entry for {formatDate(session.date)}? You can undo it for a few
+                        seconds after deleting.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void onDelete(session)}
+                        disabled={deleting}
+                        className="btn btn-danger px-3 py-1.5 text-[12px]"
+                      >
+                        {deleting ? (
+                          <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Trash2 size={13} aria-hidden="true" />
+                        )}
+                        {deleting ? 'Deleting…' : 'Yes, delete entry'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(false)}
+                        disabled={deleting}
+                        className="btn btn-ghost px-3 py-1.5 text-[12px]"
+                      >
+                        Keep it
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDelete(true)}
+                      className="btn btn-ghost px-3 py-1.5 text-[12px] text-danger"
+                    >
+                      <Trash2 size={13} aria-hidden="true" />
+                      Delete entry
+                    </button>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </li>
+  )
+}

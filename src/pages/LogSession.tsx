@@ -1,0 +1,2323 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react'
+import { motion } from 'framer-motion'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  Flag,
+  Languages,
+  ListChecks,
+  LoaderCircle,
+  NotebookPen,
+  Plus,
+  RotateCcw,
+  School as SchoolIcon,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react'
+import {
+  BAND_CLASS,
+  CEFR_LEVELS,
+  LEVEL_INFO,
+  LEVEL_LABELS,
+  SKILLS,
+  SKILL_META,
+  getScoreBand,
+  nextLevel,
+} from '../data/cefr'
+import {
+  ATTENDANCE_STATUSES,
+  CEFR_SUB_LEVELS,
+  type AttendanceStatus,
+  type CEFRLevel,
+  type CEFRSubLevel,
+  type ClassSource,
+  type Skill,
+  type SessionLog,
+  type Student,
+  type SubskillCheck,
+  type SubSkillPreset,
+  type TrafficLight,
+} from '../types'
+import {
+  FLAG_ERROR_TAGS,
+  bandForLevel,
+  buildSkillPercentages,
+  calculateOverallPercentage,
+  checksNeedingImprovement,
+  collectSubskillChecks,
+  countTrafficLights,
+  createAllSkillDrafts,
+  createPresetDraftItem,
+  createSubskillDraft,
+  refreshDraftGuidance,
+  SKILL_TEACHING_GUIDES,
+  type SubskillDraftItem,
+} from '../data/subskillChecklists'
+import { CLASS_SOURCES, DEFAULT_FOCUS_SKILLS, sourceHint } from '../data/sources'
+import { skillStyle } from '../data/skills'
+import { buildNextClassCue, buildSessionRecap, greenWinChecks } from '../lib/cues'
+import { RECAP_LABELS, SHARE_LANG_LABELS, subskillLabel, type ShareLang } from '../lib/i18n'
+import { usePreferences } from '../lib/preferences'
+import { useData } from '../lib/store'
+import {
+  sessionOverallPercentage,
+  skillsForSession,
+  sortSessionsDesc,
+} from '../lib/progress'
+import {
+  classNames,
+  formatDate,
+  formatRelativeDate,
+  todayInputValue,
+} from '../lib/utils'
+import { AttendancePill, AttendanceSelector, ATTENDANCE_META } from '../components/Attendance'
+import { Avatar } from '../components/Avatar'
+import { EmptyState } from '../components/EmptyState'
+import { Field } from '../components/Field'
+import { LevelBadge } from '../components/LevelBadge'
+import { PageHeader } from '../components/PageHeader'
+import { PageLoader } from '../components/PageLoader'
+import { ScoreRing } from '../components/ScoreRing'
+import { SkillChecklistSection } from '../components/SkillChecklistSection'
+import { SkillIcon } from '../components/SkillIcon'
+import { SkillPill } from '../components/SkillPill'
+import { SourceBadge } from '../components/SourceBadge'
+import {
+  TrafficLightControl,
+  TrafficLightCounts,
+  TrafficLightLegend,
+  TrafficLightPill,
+} from '../components/TrafficLight'
+
+interface FormErrors {
+  student?: string
+  school?: string
+  classStudents?: string
+  date?: string
+  duration?: string
+  skills?: string
+  checks?: string
+}
+
+type DraftBySkill = Record<Skill, SubskillDraftItem[]>
+type LogMode = 'individual' | 'class'
+
+const CLASS_ATTENDANCE_DEFAULT: Record<string, AttendanceStatus> = {}
+
+export function LogSessionPage() {
+  const { students, schools, sessions, status, addSession, updateStudent } = useData()
+  const { chime, motionEnabled } = usePreferences()
+  const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const studentParam = searchParams.get('student') ?? ''
+  const schoolParam = searchParams.get('school') ?? ''
+  const durationParam = searchParams.get('duration') ?? ''
+  const initialDuration = (() => {
+    const parsed = Number(durationParam)
+    return Number.isFinite(parsed) && parsed >= 1 && parsed <= 180 ? String(Math.round(parsed)) : '90'
+  })()
+
+  const [mode, setMode] = useState<LogMode>('individual')
+  const [studentId, setStudentId] = useState(studentParam)
+  const [attendance, setAttendance] = useState<AttendanceStatus>('present')
+  const [date, setDate] = useState(todayInputValue())
+  const [duration, setDuration] = useState(initialDuration)
+  const [duplicateNote, setDuplicateNote] = useState<string | null>(null)
+  const [source, setSource] = useState<ClassSource>('SLM')
+  const [levelOverride, setLevelOverride] = useState<CEFRLevel | null>(null)
+  const [subLevel, setSubLevel] = useState<CEFRSubLevel | ''>('')
+  const [selectedSkills, setSelectedSkills] = useState<Skill[]>([])
+  const [drafts, setDrafts] = useState<DraftBySkill>(() => createAllSkillDrafts('A2/B1'))
+  const [lessonTopic, setLessonTopic] = useState('')
+  const [nextLessonTopic, setNextLessonTopic] = useState('')
+  const [task, setTask] = useState('')
+  const [notes, setNotes] = useState('')
+  const [skillNotes, setSkillNotes] = useState<Partial<Record<Skill, string>>>({})
+  const [homeworkNote, setHomeworkNote] = useState('')
+  const [nextClassCue, setNextClassCue] = useState('')
+  const [flaggedErrors, setFlaggedErrors] = useState<string[]>([])
+  const [customFlag, setCustomFlag] = useState('')
+  const [flagDrawerOpen, setFlagDrawerOpen] = useState(false)
+  const [classSchoolId, setClassSchoolId] = useState('')
+  const [classAttendance, setClassAttendance] =
+    useState<Record<string, AttendanceStatus>>(CLASS_ATTENDANCE_DEFAULT)
+  const [errors, setErrors] = useState<FormErrors>({})
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [saveProgress, setSaveProgress] = useState<string | null>(null)
+  const [savedRecap, setSavedRecap] = useState<{ session: SessionLog; student: Student } | null>(null)
+  const [recapCopied, setRecapCopied] = useState(false)
+  const [recapLang, setRecapLang] = useState<ShareLang>('en')
+  const [presetNote, setPresetNote] = useState<string | null>(null)
+
+  const appliedParam = useRef('')
+  const appliedSchoolParam = useRef('')
+  const injectedCarryoverRef = useRef('')
+
+  const schoolById = useMemo(
+    () => new Map(schools.map((school) => [school.id, school])),
+    [schools],
+  )
+  const sortedStudents = useMemo(
+    () => [...students].sort((a, b) => a.name.localeCompare(b.name)),
+    [students],
+  )
+  const selectedStudent = students.find((student) => student.id === studentId)
+  const selectedSchool = selectedStudent ? schoolById.get(selectedStudent.schoolId) : undefined
+
+  const classSchool = mode === 'class' ? schoolById.get(classSchoolId) : undefined
+  const classStudents = useMemo(
+    () => students.filter((student) => student.schoolId === classSchoolId),
+    [students, classSchoolId],
+  )
+
+  const effectiveLevel: CEFRLevel =
+    mode === 'class'
+      ? (classSchool?.level ?? 'B1')
+      : (levelOverride ?? selectedStudent?.level ?? 'B1')
+  const effectiveSubLevel = mode === 'class' ? undefined : subLevel || undefined
+  const effectiveBand = bandForLevel(effectiveLevel, effectiveSubLevel)
+
+  const today = todayInputValue()
+  const durationNumber = Number(duration)
+
+  const applyStudent = useCallback(
+    (student: Student) => {
+      const school = schoolById.get(student.schoolId)
+      const focusSkills: Skill[] = student.focusSkills ?? []
+      const studentSubLevel = student.subLevel ?? ''
+      const band = bandForLevel(student.level, studentSubLevel || undefined)
+
+      setStudentId(student.id)
+      setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
+      setDrafts(createAllSkillDrafts(band))
+      setLevelOverride(null)
+      setSubLevel(studentSubLevel)
+      setSource(student.source || school?.source || 'SLM')
+      setAttendance('present')
+      setLessonTopic('')
+      setNextLessonTopic(student.nextLessonTopic ?? '')
+      setTask('')
+      setNotes('')
+      setSkillNotes({})
+      setHomeworkNote('')
+      setNextClassCue('')
+      setFlaggedErrors([])
+      setCustomFlag('')
+      setFlagDrawerOpen(false)
+      setErrors({})
+      setSaveError(null)
+      setDuplicateNote(null)
+      setPresetNote(null)
+      injectedCarryoverRef.current = ''
+    },
+    [schoolById],
+  )
+
+  const applyClassSchool = useCallback(
+    (nextSchoolId: string) => {
+      const school = schoolById.get(nextSchoolId)
+      const focusSkills: Skill[] =
+        school?.focusSkills && school.focusSkills.length > 0
+          ? school.focusSkills
+          : [...DEFAULT_FOCUS_SKILLS]
+      const members = students.filter((student) => student.schoolId === nextSchoolId)
+      const band = bandForLevel(school?.level ?? 'A1')
+
+      setClassSchoolId(nextSchoolId)
+      setSource(school?.source ?? 'SLM')
+      setLevelOverride(null)
+      setSubLevel('')
+      setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
+      setDrafts(createAllSkillDrafts(band))
+      setLessonTopic('')
+      setNextLessonTopic('')
+      setTask('')
+      setNotes('')
+      setSkillNotes({})
+      setHomeworkNote('')
+      setNextClassCue('')
+      setFlaggedErrors([])
+      setCustomFlag('')
+      setFlagDrawerOpen(false)
+      setClassAttendance(
+        Object.fromEntries(members.map((member) => [member.id, 'present' as AttendanceStatus])),
+      )
+      setErrors({})
+      setSaveError(null)
+      setPresetNote(null)
+      injectedCarryoverRef.current = ''
+    },
+    [schoolById, students],
+  )
+
+  // Apply a `?student=` deep link once (e.g. from the profile "Log session" button).
+  useEffect(() => {
+    if (!studentParam || appliedParam.current === studentParam || status === 'loading') return
+    const student = students.find((item) => item.id === studentParam)
+    if (!student) return
+    appliedParam.current = studentParam
+    setMode('individual')
+    applyStudent(student)
+  }, [studentParam, students, status, applyStudent])
+
+  // Apply a `?school=` deep link once (e.g. from Today's Classes or the Calendar).
+  useEffect(() => {
+    if (!schoolParam || appliedSchoolParam.current === schoolParam || status === 'loading') return
+    const school = schools.find((item) => item.id === schoolParam)
+    if (!school) return
+    appliedSchoolParam.current = schoolParam
+    setMode('class')
+    applyClassSchool(school.id)
+  }, [schoolParam, schools, status, applyClassSchool])
+
+  // Keep the CEFR guidance text in sync when the band changes without
+  // discarding any ratings or custom items already entered.
+  useEffect(() => {
+    setDrafts((current) => refreshDraftGuidance(current, effectiveBand))
+  }, [effectiveBand])
+
+  const selectedChecks = useMemo(
+    () => collectSubskillChecks(drafts, selectedSkills),
+    [drafts, selectedSkills],
+  )
+  const skillPercentages = useMemo(
+    () => buildSkillPercentages(selectedChecks),
+    [selectedChecks],
+  )
+  const overallPercentage = useMemo(
+    () => calculateOverallPercentage(selectedChecks),
+    [selectedChecks],
+  )
+  const lightCounts = useMemo(() => countTrafficLights(selectedChecks), [selectedChecks])
+  const needsImprovement = useMemo(
+    () => checksNeedingImprovement(selectedChecks),
+    [selectedChecks],
+  )
+  const overallBand = overallPercentage === null ? null : getScoreBand(overallPercentage)
+
+  const recentSessions = useMemo(() => {
+    if (!selectedStudent) return []
+    return sortSessionsDesc(
+      sessions.filter((session) => session.studentId === selectedStudent.id),
+    ).slice(0, 3)
+  }, [sessions, selectedStudent])
+
+  const classAttendanceCounts = useMemo(() => {
+    const counts: Record<AttendanceStatus, number> = { present: 0, late: 0, excused: 0, absent: 0 }
+    classStudents.forEach((student) => {
+      const state = classAttendance[student.id] ?? 'present'
+      counts[state] += 1
+    })
+    return counts
+  }, [classStudents, classAttendance])
+
+  const presentOrLate = attendance === 'present' || attendance === 'late'
+
+  const switchMode = (next: LogMode) => {
+    if (next === mode) return
+    setErrors({})
+    setSaveError(null)
+    setSaveProgress(null)
+    setMode(next)
+    if (next === 'class') {
+      const first =
+        schools.find((school) => students.some((student) => student.schoolId === school.id)) ??
+        schools[0]
+      if (first) applyClassSchool(first.id)
+    } else if (selectedStudent) {
+      applyStudent(selectedStudent)
+    }
+  }
+
+  const handleStudentChange = (nextId: string) => {
+    setStudentId(nextId)
+    if (errors.student) setErrors((current) => ({ ...current, student: undefined }))
+    const student = students.find((item) => item.id === nextId)
+    if (student) {
+      applyStudent(student)
+    } else {
+      setSelectedSkills([])
+      setLevelOverride(null)
+      setSubLevel('')
+      setSource('SLM')
+      setLessonTopic('')
+      setNextLessonTopic('')
+      setAttendance('present')
+    }
+  }
+
+  const handleClassSchoolChange = (nextId: string) => {
+    if (errors.school) setErrors((current) => ({ ...current, school: undefined }))
+    applyClassSchool(nextId)
+  }
+
+  const setStudentAttendance = (studentIdToSet: string, next: AttendanceStatus) => {
+    setClassAttendance((previous) => ({ ...previous, [studentIdToSet]: next }))
+    chime('check')
+  }
+
+  const toggleSkill = (skill: Skill) => {
+    setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
+    setSelectedSkills((previous) =>
+      previous.includes(skill)
+        ? previous.filter((entry) => entry !== skill)
+        : SKILLS.filter((entry) => entry === skill || previous.includes(entry)),
+    )
+  }
+
+  const updateSkillDraft = (
+    skill: Skill,
+    update: (items: SubskillDraftItem[]) => SubskillDraftItem[],
+  ) => {
+    setErrors((current) => ({ ...current, checks: undefined }))
+    setDrafts((current) => ({ ...current, [skill]: update(current[skill] ?? []) }))
+  }
+
+  const resetSkillDraft = (skill: Skill) => {
+    setDrafts((current) => ({
+      ...current,
+      [skill]: createSubskillDraft(skill, effectiveBand),
+    }))
+  }
+
+  const handleLevelChange = (next: CEFRLevel) => {
+    setLevelOverride(next)
+    setSubLevel('')
+  }
+
+  const handleSubLevelChange = (next: CEFRSubLevel | '') => {
+    setSubLevel(next)
+    if (!next) return
+    const prefix = next === 'Pre-A1' ? 'A1' : next.split('.')[0]
+    if ((CEFR_LEVELS as readonly string[]).includes(prefix)) {
+      setLevelOverride(prefix as CEFRLevel)
+    }
+  }
+
+  /** One unified selector: a plain CEFR level or any fine-grained sub-level. */
+  const handleCefrChoice = (value: string) => {
+    if ((CEFR_SUB_LEVELS as readonly string[]).includes(value)) {
+      handleSubLevelChange(value as CEFRSubLevel)
+    } else if ((CEFR_LEVELS as readonly string[]).includes(value)) {
+      handleLevelChange(value as CEFRLevel)
+    }
+  }
+
+  // Most recent session for the selected learner — powers "Duplicate last setup".
+  const lastSession = useMemo(() => {
+    if (!selectedStudent) return null
+    return (
+      sortSessionsDesc(sessions.filter((session) => session.studentId === selectedStudent.id))[0] ??
+      null
+    )
+  }, [sessions, selectedStudent])
+
+  const duplicateLastSetup = () => {
+    if (!lastSession) return
+    setDuration(String(lastSession.durationMin))
+    setSource(lastSession.source)
+    setSelectedSkills(SKILLS.filter((skill) => skillsForSession(lastSession).includes(skill)))
+    setLevelOverride(lastSession.level)
+    setSubLevel(lastSession.subLevel ?? '')
+    setTask(lastSession.task ?? '')
+    setHomeworkNote(lastSession.homeworkNote ?? '')
+    setNextClassCue(lastSession.nextClassCue ?? '')
+    setFlaggedErrors(lastSession.flaggedErrors ?? [])
+    setAttendance('present')
+    setErrors({})
+    setSaveError(null)
+    setDuplicateNote(
+      `Reused the setup from ${formatRelativeDate(lastSession.date).toLowerCase()} — rate the sub-skills again for this session.`,
+    )
+  }
+
+  // Most recent session that actually rated sub-skills (skips attendance-only rows).
+  const lastCheckedSession = useMemo(() => {
+    if (!selectedStudent) return null
+    return (
+      sortSessionsDesc(
+        sessions.filter(
+          (session) =>
+            session.studentId === selectedStudent.id &&
+            (session.subskillChecks?.length ?? 0) > 0,
+        ),
+      )[0] ?? null
+    )
+  }, [sessions, selectedStudent])
+
+  // Previous session's red / yellow sub-skill items, carried over for re-checking.
+  const carryoverChecks = useMemo(() => {
+    if (!lastCheckedSession) return []
+    const seen = new Set<string>()
+    return checksNeedingImprovement(lastCheckedSession.subskillChecks ?? [])
+      .filter((check) => {
+        const key = `${check.skill}|${check.label.trim().toLowerCase()}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .slice(0, 6)
+  }, [lastCheckedSession])
+
+  const carryoverDraftId = (check: SubskillCheck) =>
+    `carryover-${check.skill.toLowerCase()}-${check.id}`.replace(/[^a-zA-Z0-9_-]+/g, '-')
+
+  const toCarryoverDraft = (check: SubskillCheck, rating: TrafficLight | null): SubskillDraftItem => ({
+    id: carryoverDraftId(check),
+    label: check.label,
+    prompt: check.prompt,
+    guidance: 'Carried over from the last class for a quick re-check.',
+    checked: true,
+    rating,
+    origin: 'custom',
+  })
+
+  const carryoverKey =
+    mode === 'individual' && selectedStudent && lastCheckedSession
+      ? `${selectedStudent.id}:${lastCheckedSession.id}`
+      : ''
+
+  // Pre-fill the current checklists with last class's red / yellow items once per student+session.
+  useEffect(() => {
+    if (!carryoverKey || carryoverChecks.length === 0) return
+    if (injectedCarryoverRef.current === carryoverKey) return
+    injectedCarryoverRef.current = carryoverKey
+    setDrafts((current) => {
+      const next: DraftBySkill = { ...current }
+      let changed = false
+      carryoverChecks.forEach((check) => {
+        const items = next[check.skill] ?? []
+        const label = check.label.trim().toLowerCase()
+        const exists = items.some(
+          (item) => item.id === carryoverDraftId(check) || item.label.trim().toLowerCase() === label,
+        )
+        if (exists) return
+        next[check.skill] = [...items, toCarryoverDraft(check, null)]
+        changed = true
+      })
+      return changed ? next : current
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carryoverKey, carryoverChecks])
+
+  const carryoverRatingFor = (check: SubskillCheck): TrafficLight | null => {
+    const items = drafts[check.skill] ?? []
+    const carriedId = carryoverDraftId(check)
+    const label = check.label.trim().toLowerCase()
+    const match = items.find(
+      (item) => item.id === carriedId || item.label.trim().toLowerCase() === label,
+    )
+    return match && match.checked ? match.rating : null
+  }
+
+  const rateCarryover = (check: SubskillCheck, rating: TrafficLight) => {
+    setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
+    setSelectedSkills((previous) =>
+      previous.includes(check.skill)
+        ? previous
+        : SKILLS.filter((skill) => skill === check.skill || previous.includes(skill)),
+    )
+    setDrafts((current) => {
+      const items = current[check.skill] ?? []
+      const carriedId = carryoverDraftId(check)
+      const label = check.label.trim().toLowerCase()
+      const index = items.findIndex(
+        (item) => item.id === carriedId || item.label.trim().toLowerCase() === label,
+      )
+      if (index >= 0) {
+        return {
+          ...current,
+          [check.skill]: items.map((item, itemIndex) =>
+            itemIndex === index ? { ...item, checked: true, rating } : item,
+          ),
+        }
+      }
+      return { ...current, [check.skill]: [...items, toCarryoverDraft(check, rating)] }
+    })
+    chime('check')
+  }
+
+  const activePresets =
+    mode === 'individual'
+      ? (selectedSchool?.subskillPresets ?? [])
+      : (classSchool?.subskillPresets ?? [])
+
+  const applyPreset = (preset: SubSkillPreset) => {
+    setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
+    const existingItems = drafts[preset.skill] ?? []
+    const nextItems = [...existingItems]
+    let added = 0
+    preset.items.forEach((line, index) => {
+      const candidate = createPresetDraftItem(preset.skill, line, preset.id, index)
+      if (!candidate) return
+      const label = candidate.label.trim().toLowerCase()
+      const matchIndex = nextItems.findIndex(
+        (item) => item.label.trim().toLowerCase() === label,
+      )
+      if (matchIndex >= 0) {
+        if (!nextItems[matchIndex].checked) {
+          nextItems[matchIndex] = { ...nextItems[matchIndex], checked: true }
+          added += 1
+        }
+        return
+      }
+      nextItems.push(candidate)
+      added += 1
+    })
+    setSelectedSkills((previous) =>
+      previous.includes(preset.skill)
+        ? previous
+        : SKILLS.filter((skill) => skill === preset.skill || previous.includes(skill)),
+    )
+    if (added > 0) setDrafts((current) => ({ ...current, [preset.skill]: nextItems }))
+    setPresetNote(
+      added > 0
+        ? `Added ${added} item${added === 1 ? '' : 's'} from “${preset.name}” to the ${preset.skill} checklist.`
+        : `“${preset.name}” is already in the ${preset.skill} checklist.`,
+    )
+    chime('check')
+  }
+
+  const suggestedCue = useMemo(() => buildNextClassCue(selectedChecks), [selectedChecks])
+
+  const toggleFlag = (tag: string) => {
+    setFlaggedErrors((current) =>
+      current.includes(tag) ? current.filter((entry) => entry !== tag) : [...current, tag],
+    )
+  }
+
+  const addCustomFlag = () => {
+    const tag = customFlag.trim()
+    if (!tag) return
+    setFlaggedErrors((current) => (current.includes(tag) ? current : [...current, tag]))
+    setCustomFlag('')
+  }
+
+  const handleCustomFlagKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Enter') {
+      event.preventDefault()
+      addCustomFlag()
+    }
+  }
+
+  const setSkillNote = (skill: Skill, value: string) => {
+    setSkillNotes((current) => {
+      const next = { ...current }
+      if (value.trim()) next[skill] = value.slice(0, 400)
+      else delete next[skill]
+      return next
+    })
+  }
+
+  const toggleSkillNoteChip = (skill: Skill, chip: string) => {
+    const current = skillNotes[skill] ?? ''
+    const hasChip = current.toLowerCase().includes(chip.toLowerCase())
+    if (hasChip) {
+      const stripped = current
+        .split(' · ')
+        .filter((part) => part.trim().toLowerCase() !== chip.toLowerCase())
+        .join(' · ')
+      setSkillNote(skill, stripped)
+    } else {
+      setSkillNote(skill, current.trim() ? `${current.trim()} · ${chip}` : chip)
+    }
+  }
+
+  const cleanSkillNotes = (): Partial<Record<Skill, string>> | undefined => {
+    const cleaned: Partial<Record<Skill, string>> = {}
+    ;(Object.keys(skillNotes) as Skill[]).forEach((skill) => {
+      const value = (skillNotes[skill] ?? '').trim()
+      if (value) cleaned[skill] = value
+    })
+    return Object.keys(cleaned).length > 0 ? cleaned : undefined
+  }
+
+  const activeSkillNotes = cleanSkillNotes()
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (saving) return
+
+    const nextErrors: FormErrors = {}
+
+    if (!date) nextErrors.date = 'Choose a date for this session.'
+    else if (date > today) nextErrors.date = 'The date cannot be in the future.'
+    if (!Number.isFinite(durationNumber) || durationNumber < 1 || durationNumber > 180) {
+      nextErrors.duration = 'Enter a duration between 1 and 180 minutes.'
+    }
+
+    if (mode === 'individual') {
+      const student = students.find((item) => item.id === studentId)
+      if (!student) nextErrors.student = 'Select a student for this session.'
+      if (attendance === 'present' || attendance === 'late') {
+        if (selectedSkills.length === 0) {
+          nextErrors.skills = 'Choose at least one skill for this session.'
+        }
+        if (selectedChecks.length === 0) {
+          nextErrors.checks =
+            'Rate at least one sub-skill with a traffic light so the session percentage can be calculated.'
+        }
+      }
+      setErrors(nextErrors)
+      if (!student || Object.keys(nextErrors).length > 0) return
+
+      setSaving(true)
+      setSaveError(null)
+      const attendanceOnly = attendance === 'excused' || attendance === 'absent'
+      const skills = SKILLS.filter((skill) => selectedSkills.includes(skill))
+      const fallbackSkill: Skill =
+        skills[0] ??
+        student.focusSkills?.[0] ??
+        schoolById.get(student.schoolId)?.focusSkills?.[0] ??
+        'Speaking'
+      const overall = attendanceOnly ? 0 : (overallPercentage ?? 0)
+      const nextTopic = nextLessonTopic.trim()
+
+      try {
+        const saved = await addSession({
+          studentId: student.id,
+          schoolId: student.schoolId || undefined,
+          date,
+          skill: attendanceOnly ? fallbackSkill : (skills[0] ?? fallbackSkill),
+          skills: attendanceOnly ? [fallbackSkill] : skills,
+          task: task.trim() || undefined,
+          lessonTopic: lessonTopic.trim() || undefined,
+          nextLessonTopic: nextTopic || undefined,
+          attendance,
+          attendanceOnly: attendanceOnly ? true : undefined,
+          score: overall,
+          durationMin: Math.round(durationNumber),
+          level: effectiveLevel,
+          subLevel: effectiveSubLevel,
+          source,
+          subskillChecks: attendanceOnly ? [] : selectedChecks,
+          skillPercentages: attendanceOnly ? {} : skillPercentages,
+          overallPercentage: overall,
+          ratings: attendanceOnly ? {} : { ...skillPercentages },
+          notes: notes.trim() || undefined,
+          skillNotes: attendanceOnly ? undefined : activeSkillNotes,
+          homeworkNote: homeworkNote.trim() || undefined,
+          nextClassCue: nextClassCue.trim() || undefined,
+          flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
+        })
+        if (nextTopic !== (student.nextLessonTopic ?? '')) {
+          await updateStudent(student.id, { nextLessonTopic: nextTopic })
+        }
+        chime('save')
+        setSaving(false)
+        setRecapCopied(false)
+        setSavedRecap({ session: saved, student })
+        window.scrollTo({ top: 0, behavior: 'auto' })
+      } catch (error) {
+        console.error('SayarLog: failed to save session.', error)
+        setSaveError('Could not save this session. Check your connection and try again.')
+        chime('error')
+        setSaving(false)
+      }
+      return
+    }
+
+    // ------------------------------ class mode ------------------------------
+    if (!classSchool) nextErrors.school = 'Choose a school or class for this register.'
+    else if (classStudents.length === 0) {
+      nextErrors.classStudents = 'This school has no students yet — add a student to it first.'
+    }
+    setErrors(nextErrors)
+    if (!classSchool || classStudents.length === 0 || Object.keys(nextErrors).length > 0) return
+
+    setSaving(true)
+    setSaveError(null)
+    setSaveProgress(`Saving 0 of ${classStudents.length}…`)
+
+    const sharedSkills = SKILLS.filter((skill) => selectedSkills.includes(skill))
+    const nextTopic = nextLessonTopic.trim()
+    let saved = 0
+
+    try {
+      for (const member of classStudents) {
+        const memberAttendance = classAttendance[member.id] ?? 'present'
+        const attended = memberAttendance === 'present' || memberAttendance === 'late'
+        const scored = attended && sharedSkills.length > 0 && selectedChecks.length > 0
+        const fallbackSkill: Skill =
+          sharedSkills[0] ??
+          member.focusSkills?.[0] ??
+          classSchool.focusSkills?.[0] ??
+          'Speaking'
+        const memberSkills = scored ? sharedSkills : [fallbackSkill]
+        const overall = scored ? (overallPercentage ?? 0) : 0
+
+        await addSession({
+          studentId: member.id,
+          schoolId: classSchoolId,
+          date,
+          skill: memberSkills[0] ?? fallbackSkill,
+          skills: memberSkills,
+          task: task.trim() || undefined,
+          lessonTopic: lessonTopic.trim() || undefined,
+          nextLessonTopic: nextTopic || undefined,
+          attendance: memberAttendance,
+          attendanceOnly: scored ? undefined : true,
+          score: overall,
+          durationMin: Math.round(durationNumber),
+          level: effectiveLevel,
+          subLevel: effectiveSubLevel,
+          source,
+          subskillChecks: scored ? selectedChecks : [],
+          skillPercentages: scored ? skillPercentages : {},
+          overallPercentage: overall,
+          ratings: scored ? { ...skillPercentages } : {},
+          notes: notes.trim() || undefined,
+          skillNotes: scored ? activeSkillNotes : undefined,
+          homeworkNote: homeworkNote.trim() || undefined,
+          nextClassCue: nextClassCue.trim() || undefined,
+          flaggedErrors: scored && flaggedErrors.length > 0 ? flaggedErrors : undefined,
+        })
+        if (nextTopic && nextTopic !== (member.nextLessonTopic ?? '')) {
+          await updateStudent(member.id, { nextLessonTopic: nextTopic })
+        }
+        saved += 1
+        setSaveProgress(`Saving ${saved} of ${classStudents.length}…`)
+      }
+      chime('success')
+      navigate('/', { state: { classLogged: saved } })
+    } catch (error) {
+      console.error('SayarLog: failed to save class register.', error)
+      setSaveError(
+        `Saved ${saved} of ${classStudents.length} entries before an error occurred. Check your connection and try again.`,
+      )
+      chime('error')
+      setSaving(false)
+      setSaveProgress(null)
+    }
+  }
+
+  const noStudents = students.length === 0
+  const knownSource = (CLASS_SOURCES as readonly string[]).includes(source)
+  const selectedSkillLabels = SKILLS.filter((skill) => selectedSkills.includes(skill))
+
+  if (status === 'loading') return <PageLoader />
+
+  const previewAttendanceSummary =
+    mode === 'class' ? (
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {ATTENDANCE_STATUSES.map((status) => (
+          <span key={status} className="att-pill" data-status={status}>
+            <span className="att-dot" aria-hidden="true" />
+            <span className="font-semibold tabular-nums">{classAttendanceCounts[status]}</span>
+            <span>{ATTENDANCE_META[status].label}</span>
+          </span>
+        ))}
+      </div>
+    ) : (
+      <div className="mt-2.5">
+        <AttendancePill status={attendance} />
+      </div>
+    )
+
+  const handleCopyRecap = async () => {
+    if (!savedRecap) return
+    const text = buildSessionRecap(savedRecap.session, savedRecap.student.name, recapLang)
+    try {
+      await navigator.clipboard.writeText(text)
+      setRecapCopied(true)
+      chime('check')
+      window.setTimeout(() => setRecapCopied(false), 2600)
+    } catch {
+      setSaveError('Clipboard is unavailable in this browser — select the recap text to copy it.')
+    }
+  }
+
+  if (savedRecap) {
+    const recapSession = savedRecap.session
+    const recapCopy = RECAP_LABELS[recapLang]
+    const recapText = buildSessionRecap(recapSession, savedRecap.student.name, recapLang)
+    const recapChecks = recapSession.subskillChecks ?? []
+    const recapWins = greenWinChecks(recapChecks, recapLang, 4)
+    const recapFocus = recapChecks.filter((check) => check.rating === 'red' || check.rating === 'yellow')
+    const burstDots = [
+      { x: -26, y: -22 },
+      { x: 24, y: -26 },
+      { x: 32, y: 6 },
+      { x: -30, y: 8 },
+      { x: 10, y: 28 },
+      { x: -14, y: 26 },
+    ]
+    return (
+      <motion.div
+        initial={motionEnabled ? { opacity: 0, y: 10 } : false}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: -6 }}
+        transition={{ duration: motionEnabled ? 0.28 : 0, ease: [0.22, 1, 0.36, 1] }}
+        className="density-stack"
+      >
+        <PageHeader
+          eyebrow="Session saved"
+          title="Nice and calm — it's logged"
+          subtitle={`${savedRecap.student.name}${recapSession.lessonTopic ? ` · ${recapSession.lessonTopic}` : ''}`}
+        />
+
+        <section
+          className="glass card-pad rounded-[28px]"
+          data-tint="sage"
+          aria-label="Session saved recap"
+        >
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-strong">
+                <motion.span
+                  className="flex h-full w-full items-center justify-center rounded-full"
+                  initial={motionEnabled ? { scale: 0.35, rotate: -18 } : false}
+                  animate={{ scale: 1, rotate: 0 }}
+                  transition={
+                    motionEnabled
+                      ? { type: 'spring', stiffness: 420, damping: 16, delay: 0.05 }
+                      : { duration: 0 }
+                  }
+                >
+                  <CheckCircle2 size={21} aria-hidden="true" />
+                </motion.span>
+                {motionEnabled ? (
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-0">
+                    {burstDots.map((dot, index) => (
+                      <motion.span
+                        key={index}
+                        className={classNames(
+                          'absolute left-1/2 top-1/2 h-1.5 w-1.5 rounded-full',
+                          index % 3 === 0
+                            ? 'bg-sage-strong'
+                            : index % 3 === 1
+                              ? 'bg-amber'
+                              : 'bg-coral',
+                        )}
+                        initial={{ x: 0, y: 0, scale: 0.4, opacity: 0 }}
+                        animate={{
+                          x: dot.x,
+                          y: dot.y,
+                          scale: [0.4, 1, 0],
+                          opacity: [0, 1, 0],
+                        }}
+                        transition={{ duration: 0.75, delay: 0.08 + index * 0.03, ease: 'easeOut' }}
+                      />
+                    ))}
+                  </span>
+                ) : null}
+              </span>
+              <div>
+                <p className="eyebrow">Copy recap</p>
+                <p className="mt-0.5 text-[13px] text-ink-soft">
+                  Topic, green wins and the next focus — ready to paste to a parent or co-teacher.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <div
+                role="group"
+                aria-label="Recap language"
+                className="segmented w-auto"
+              >
+                {(['en', 'my'] as ShareLang[]).map((lang) => (
+                  <button
+                    key={lang}
+                    type="button"
+                    aria-pressed={recapLang === lang}
+                    onClick={() => {
+                      setRecapLang(lang)
+                      setRecapCopied(false)
+                    }}
+                    className={classNames('px-3 py-1.5 text-[11.5px]', lang === 'my' && 'font-myanmar')}
+                  >
+                    {SHARE_LANG_LABELS[lang]}
+                  </button>
+                ))}
+              </div>
+              <span className="chip px-2.5 py-1 text-[11px]">
+                {recapSession.attendanceOnly ? 'Attendance only' : `${sessionOverallPercentage(recapSession)}%`}
+              </span>
+            </div>
+          </div>
+
+          <pre
+            className={classNames(
+              'mt-4 whitespace-pre-wrap rounded-2xl border border-line bg-input px-4 py-3.5 font-sans text-[13px] leading-relaxed text-ink-soft',
+              recapLang === 'my' && 'font-myanmar',
+            )}
+          >
+            {recapText}
+          </pre>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-sage-strong/25 bg-sage-soft/40 px-3.5 py-3">
+              <p className={classNames('detail-label', recapLang === 'my' && 'font-myanmar')}>
+                {recapCopy.greenWins}
+              </p>
+              {recapWins.length > 0 ? (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {recapWins.map((win, index) => (
+                    <motion.span
+                      key={`${win.id}-${win.label}`}
+                      className={classNames(
+                        'chip px-2 py-0.5 text-[11px]',
+                        recapLang === 'my' && 'font-myanmar',
+                      )}
+                      initial={motionEnabled ? { opacity: 0, y: 8, scale: 0.92 } : false}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      transition={
+                        motionEnabled
+                          ? { duration: 0.32, delay: 0.12 + index * 0.07, ease: [0.22, 1, 0.36, 1] }
+                          : { duration: 0 }
+                      }
+                    >
+                      {win.display}
+                    </motion.span>
+                  ))}
+                </div>
+              ) : (
+                <p className={classNames('mt-1 text-[12px] text-ink-mute', recapLang === 'my' && 'font-myanmar')}>
+                  {recapCopy.noGreen}
+                </p>
+              )}
+            </div>
+            <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
+              <p className={classNames('detail-label', recapLang === 'my' && 'font-myanmar')}>
+                {recapCopy.nextFocus}
+              </p>
+              {recapFocus.length > 0 ? (
+                <ul className="mt-1.5 space-y-1 text-[12px] text-ink-soft">
+                  {recapFocus.slice(0, 3).map((check) => (
+                    <li
+                      key={`${check.skill}-${check.id}`}
+                      className={classNames('flex items-center gap-1.5', recapLang === 'my' && 'font-myanmar')}
+                    >
+                      <span
+                        className={classNames(
+                          'h-2 w-2 shrink-0 rounded-full',
+                          check.rating === 'red' ? 'bg-[var(--tl-red)]' : 'bg-[var(--tl-yellow)]',
+                        )}
+                        aria-hidden="true"
+                      />
+                      {subskillLabel(check, recapLang)}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-[12px] text-ink-mute">
+                  {recapSession.nextLessonTopic
+                    ? `${recapCopy.topic}: ${recapSession.nextLessonTopic}`
+                    : recapCopy.continueFocus}
+                </p>
+              )}
+            </div>
+          </div>
+
+          {saveError ? (
+            <p role="alert" className="mt-3 text-[12px] leading-relaxed text-danger">
+              {saveError}
+            </p>
+          ) : null}
+
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => void handleCopyRecap()}
+              className={classNames('btn', recapCopied ? 'btn-soft' : 'btn-primary')}
+            >
+              {recapCopied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />}
+              {recapCopied ? recapCopy.copied : recapCopy.copyRecap}
+            </button>
+            <Link to={`/students/${savedRecap.student.id}`} className="btn btn-soft">
+              Open profile
+            </Link>
+            <button
+              type="button"
+              onClick={() => {
+                setSavedRecap(null)
+                setSaveError(null)
+                setLessonTopic('')
+                setTask('')
+                setNotes('')
+                setSkillNotes({})
+                setHomeworkNote('')
+                setNextClassCue('')
+                setFlaggedErrors([])
+                setDuplicateNote(null)
+              }}
+              className="btn btn-ghost"
+            >
+              Log another
+            </button>
+          </div>
+        </section>
+      </motion.div>
+    )
+  }
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      className="density-stack"
+    >
+      <PageHeader
+        eyebrow="Log Session"
+        title="One session, focused skills"
+        subtitle="Log an individual micro-assessment or a whole school/class register with attendance, lesson topics and traffic-light checks."
+      />
+
+      {noStudents ? (
+        <EmptyState
+          icon={NotebookPen}
+          title="Add a student first"
+          description="Sessions are attached to a learner. Head back to the dashboard to add your first student."
+          action={
+            <Link to="/" className="btn btn-primary">
+              Back to dashboard
+            </Link>
+          }
+        />
+      ) : (
+        <form
+          onSubmit={handleSubmit}
+          noValidate
+          className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start"
+        >
+          {/* ------------------------------ form ------------------------------ */}
+          <div className="glass min-w-0 space-y-6 rounded-[28px] p-5 sm:p-7">
+            {mode === 'individual' &&
+            selectedStudent &&
+            lastCheckedSession &&
+            presentOrLate &&
+            carryoverChecks.length > 0 ? (
+              <section
+                aria-label="Re-check from last class"
+                className="rounded-2xl border border-[color-mix(in_srgb,var(--amber)_34%,var(--line))] bg-input p-3.5"
+              >
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+                      <RotateCcw size={14} className="text-[var(--warm)]" aria-hidden="true" />
+                      Re-check from last class
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
+                      {formatRelativeDate(lastCheckedSession.date)} · red &amp; yellow sub-skills
+                      carried over — tap a light to re-rate for this session.
+                    </p>
+                  </div>
+                  <span className="chip px-2 py-0.5 text-[10.5px]">
+                    {carryoverChecks.length} item{carryoverChecks.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <ul className="mt-2.5 grid gap-1.5">
+                  {carryoverChecks.map((check) => {
+                    const current = carryoverRatingFor(check)
+                    return (
+                      <li
+                        key={`${check.skill}-${check.id}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2">
+                          <span
+                            className="skill-chip shrink-0"
+                            data-skill={check.skill}
+                            style={skillStyle(check.skill)}
+                          >
+                            <SkillIcon skill={check.skill} size={11} />
+                            {check.skill}
+                          </span>
+                          <span
+                            className="min-w-0 truncate text-[12px] font-medium text-ink-soft"
+                            title={check.label}
+                          >
+                            {check.label}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span
+                            className="inline-flex items-center gap-1 text-[10.5px] text-ink-mute"
+                            title={`Rated ${check.rating} last class`}
+                          >
+                            <span
+                              className={`tl-legend-dot tl-legend-dot-${check.rating}`}
+                              aria-hidden="true"
+                            />
+                            was {check.rating}
+                          </span>
+                          <TrafficLightControl
+                            value={current}
+                            onChange={(rating) => rateCarryover(check, rating)}
+                            label={`Re-rate ${check.label}`}
+                          />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            ) : null}
+
+            <div className="flex flex-col gap-3 rounded-2xl border border-line bg-input p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <p className="text-[13px] font-medium text-ink">What are you logging?</p>
+                <p className="text-[11.5px] leading-snug text-ink-mute">
+                  {mode === 'individual'
+                    ? 'One learner and their assessed skills.'
+                    : 'A school or class register — attendance plus an optional shared checklist.'}
+                </p>
+              </div>
+              <div className="segmented self-start sm:self-auto" role="group" aria-label="Session type">
+                <button
+                  type="button"
+                  aria-pressed={mode === 'individual'}
+                  onClick={() => switchMode('individual')}
+                >
+                  <NotebookPen size={13} aria-hidden="true" />
+                  Individual
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mode === 'class'}
+                  onClick={() => switchMode('class')}
+                >
+                  <Users size={13} aria-hidden="true" />
+                  School / class
+                </button>
+              </div>
+            </div>
+
+            {mode === 'individual' ? (
+              <>
+                <Field label="Student" htmlFor="session-student" error={errors.student}>
+                  <select
+                    id="session-student"
+                    value={selectedStudent ? studentId : ''}
+                    onChange={(event) => handleStudentChange(event.target.value)}
+                    className="field"
+                    aria-invalid={errors.student ? 'true' : undefined}
+                  >
+                    <option value="" disabled>
+                      Select a student…
+                    </option>
+                    {sortedStudents.map((student) => {
+                      const school = schoolById.get(student.schoolId)
+                      return (
+                        <option key={student.id} value={student.id}>
+                          {student.name}
+                          {student.nameMy ? ` (${student.nameMy})` : ''} · {school?.name ?? 'No school'} ·{' '}
+                          {student.level}
+                          {student.subLevel ? ` ${student.subLevel}` : ''} · {student.source}
+                        </option>
+                      )
+                    })}
+                  </select>
+                </Field>
+
+                {lastSession ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-input px-3.5 py-2.5">
+                    <button
+                      type="button"
+                      onClick={duplicateLastSetup}
+                      className="btn btn-soft px-3 py-1.5 text-[12px]"
+                    >
+                      <RotateCcw size={13} aria-hidden="true" />
+                      Duplicate last setup
+                    </button>
+                    <span className="text-[11.5px] leading-snug text-ink-mute">
+                      {duplicateNote ??
+                        `Reuses duration, skills, source, task and level from the last session (${formatRelativeDate(lastSession.date)}).`}
+                    </span>
+                  </div>
+                ) : null}
+
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <Field label="Date" htmlFor="session-date" error={errors.date}>
+                    <input
+                      id="session-date"
+                      type="date"
+                      value={date}
+                      max={today}
+                      onChange={(event) => {
+                        setDate(event.target.value)
+                        if (errors.date) setErrors((current) => ({ ...current, date: undefined }))
+                      }}
+                      className="field"
+                      aria-invalid={errors.date ? 'true' : undefined}
+                    />
+                  </Field>
+
+                  <Field label="Duration" htmlFor="session-duration" hint="minutes" error={errors.duration}>
+                    <div className="relative">
+                      <input
+                        id="session-duration"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={180}
+                        step={1}
+                        value={duration}
+                        onChange={(event) => {
+                          setDuration(event.target.value)
+                          if (errors.duration) {
+                            setErrors((current) => ({ ...current, duration: undefined }))
+                          }
+                        }}
+                        className="field pr-11 tabular-nums"
+                        placeholder="90"
+                        aria-invalid={errors.duration ? 'true' : undefined}
+                      />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-ink-mute">
+                        min
+                      </span>
+                    </div>
+                  </Field>
+
+                  <Field
+                    label="CEFR level"
+                    htmlFor="session-cefr"
+                    hint={
+                      subLevel
+                        ? 'Sub-level · sets checklist guidance'
+                        : levelOverride
+                          ? 'Custom for this session'
+                          : 'Defaults to student'
+                    }
+                    className="sm:col-span-2"
+                  >
+                    <select
+                      id="session-cefr"
+                      value={subLevel || effectiveLevel}
+                      onChange={(event) => handleCefrChoice(event.target.value)}
+                      className="field"
+                    >
+                      <optgroup label="Level only">
+                        {CEFR_LEVELS.map((code) => (
+                          <option key={code} value={code}>
+                            {LEVEL_LABELS[code]}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Sub-levels">
+                        {CEFR_SUB_LEVELS.map((code) => (
+                          <option key={code} value={code}>
+                            {code}
+                          </option>
+                        ))}
+                      </optgroup>
+                    </select>
+                  </Field>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
+                  <Field label="School / class" htmlFor="session-school" error={errors.school}>
+                    {schools.length === 0 ? (
+                      <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[12.5px] text-ink-soft">
+                        No schools yet.{' '}
+                        <Link to="/settings#schools" className="font-medium text-sage-strong underline">
+                          Add a school in Settings
+                        </Link>{' '}
+                        first.
+                      </p>
+                    ) : (
+                      <select
+                        id="session-school"
+                        value={classSchoolId}
+                        onChange={(event) => handleClassSchoolChange(event.target.value)}
+                        className="field"
+                        aria-invalid={errors.school ? 'true' : undefined}
+                      >
+                        <option value="" disabled>
+                          Select a school…
+                        </option>
+                        {schools.map((school) => {
+                          const count = students.filter((student) => student.schoolId === school.id).length
+                          return (
+                            <option key={school.id} value={school.id}>
+                              {school.name} · {count} student{count === 1 ? '' : 's'}
+                              {school.schedule ? ` · ${school.schedule}` : ''}
+                            </option>
+                          )
+                        })}
+                      </select>
+                    )}
+                  </Field>
+
+                  <Field label="Date" htmlFor="class-date" error={errors.date}>
+                    <input
+                      id="class-date"
+                      type="date"
+                      value={date}
+                      max={today}
+                      onChange={(event) => {
+                        setDate(event.target.value)
+                        if (errors.date) setErrors((current) => ({ ...current, date: undefined }))
+                      }}
+                      className="field"
+                      aria-invalid={errors.date ? 'true' : undefined}
+                    />
+                  </Field>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Field label="Duration" htmlFor="class-duration" hint="minutes" error={errors.duration}>
+                    <div className="relative">
+                      <input
+                        id="class-duration"
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={180}
+                        step={1}
+                        value={duration}
+                        onChange={(event) => {
+                          setDuration(event.target.value)
+                          if (errors.duration) {
+                            setErrors((current) => ({ ...current, duration: undefined }))
+                          }
+                        }}
+                        className="field pr-11 tabular-nums"
+                        placeholder="90"
+                        aria-invalid={errors.duration ? 'true' : undefined}
+                      />
+                      <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-ink-mute">
+                        min
+                      </span>
+                    </div>
+                  </Field>
+
+                  <Field label="CEFR level" htmlFor="class-level" hint="From school">
+                    <select id="class-level" value={effectiveLevel} disabled className="field">
+                      {CEFR_LEVELS.map((code) => (
+                        <option key={code} value={code}>
+                          {LEVEL_LABELS[code]}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+
+                  <Field label="Class source" htmlFor="class-source" hint={sourceHint(source)}>
+                    <select
+                      id="class-source"
+                      value={source}
+                      onChange={(event) => setSource(event.target.value as ClassSource)}
+                      className="field"
+                    >
+                      {!knownSource ? <option value={source}>{source}</option> : null}
+                      {CLASS_SOURCES.map((option) => (
+                        <option key={option} value={option}>
+                          {option}
+                        </option>
+                      ))}
+                    </select>
+                  </Field>
+                </div>
+
+                {classSchool ? (
+                  <div className="rounded-2xl border border-line bg-input p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[13px] font-medium text-ink">Class attendance</p>
+                        <p className="text-[11.5px] leading-snug text-ink-mute">
+                          {classSchool.schedule ? `${classSchool.schedule} · ` : ''}
+                          {classSchool.timezone ? `${classSchool.timezone} · ` : ''}
+                          Present &amp; late students receive the shared checklist; excused &amp;
+                          absent are saved as attendance-only.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {ATTENDANCE_STATUSES.map((status) => (
+                          <span key={status} className="att-pill" data-status={status}>
+                            <span className="att-dot" aria-hidden="true" />
+                            <span className="font-semibold tabular-nums">
+                              {classAttendanceCounts[status]}
+                            </span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+
+                    {classStudents.length === 0 ? (
+                      <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-3 text-[12.5px] text-ink-soft">
+                        This school has no students yet. Add students to {classSchool.name} from the
+                        dashboard first.
+                      </p>
+                    ) : (
+                      <ul className="mt-3 space-y-2">
+                        {classStudents.map((student) => (
+                          <li
+                            key={student.id}
+                            className="flex flex-col gap-2.5 rounded-2xl border border-line bg-[var(--chip-bg)] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <Avatar name={student.name} size="sm" />
+                              <div className="min-w-0">
+                                <p className="truncate text-[13px] font-medium text-ink">
+                                  {student.name}
+                                </p>
+                                <p className="truncate text-[11px] text-ink-mute">
+                                  {student.nameMy ? `${student.nameMy} · ` : ''}
+                                  {student.level}
+                                  {student.subLevel ? ` ${student.subLevel}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <AttendanceSelector
+                              value={classAttendance[student.id] ?? 'present'}
+                              onChange={(next) => setStudentAttendance(student.id, next)}
+                              label={`Attendance for ${student.name}`}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {errors.classStudents ? (
+                      <p className="mt-2 text-xs text-danger" role="alert">
+                        {errors.classStudents}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+              </>
+            )}
+
+            {/* Lesson topic + task */}
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Lesson topic"
+                htmlFor="session-lesson-topic"
+                hint="What was taught today"
+              >
+                <input
+                  id="session-lesson-topic"
+                  value={lessonTopic}
+                  onChange={(event) => setLessonTopic(event.target.value)}
+                  className="field"
+                  placeholder="e.g. Past simple vs. present perfect"
+                  autoComplete="off"
+                />
+              </Field>
+
+              <Field label="Task or activity" htmlFor="session-task" hint="Optional">
+                <input
+                  id="session-task"
+                  value={task}
+                  onChange={(event) => setTask(event.target.value)}
+                  className="field"
+                  placeholder={`e.g. ${SKILL_META[selectedSkills[0] ?? 'Speaking'].example}`}
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+
+            {mode === 'individual' ? (
+              <div className="rounded-2xl border border-line bg-input p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[13px] font-medium text-ink">Attendance</p>
+                    <p className="text-[11.5px] leading-snug text-ink-mute">
+                      {ATTENDANCE_META[attendance].hint}
+                    </p>
+                  </div>
+                  <AttendanceSelector
+                    value={attendance}
+                    onChange={(next) => {
+                      setAttendance(next)
+                      setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
+                      chime('check')
+                    }}
+                  />
+                </div>
+                {!presentOrLate ? (
+                  <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] leading-relaxed text-ink-soft">
+                    This will be saved as an <span className="font-medium text-ink">attendance-only</span>{' '}
+                    record: no checklist is required, and it is excluded from score averages and skill
+                    trends. Switch to Present or Late to open the assessment checklist.
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[12px] leading-relaxed text-ink-soft">
+                <span className="font-medium text-ink">Class register:</span> every student in the
+                school gets one entry. If you rate the shared checklist below, each Present or Late
+                student receives that scored assessment; otherwise the register is saved as
+                attendance-only for everyone.
+              </p>
+            )}
+
+            {(mode === 'individual' ? presentOrLate : true) ? (
+              <>
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                    <span className="text-[13px] font-medium text-ink-soft" id="session-skills-label">
+                      {mode === 'class'
+                        ? 'Shared checklist skills (optional)'
+                        : 'Skills assessed in this session'}
+                    </span>
+                    <span className="text-[11px] text-ink-mute">
+                      {selectedSkillLabels.length > 0
+                        ? `${selectedSkillLabels.length} selected · ${selectedChecks.length} sub-skill${selectedChecks.length === 1 ? '' : 's'} rated`
+                        : 'Choose one or more'}
+                    </span>
+                  </div>
+                  <div
+                    role="group"
+                    aria-labelledby="session-skills-label"
+                    className="grid grid-cols-2 gap-2 sm:grid-cols-3"
+                  >
+                    {SKILLS.map((item) => {
+                      const active = selectedSkills.includes(item)
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          aria-pressed={active}
+                          data-skill={item}
+                          style={skillStyle(item)}
+                          onClick={() => toggleSkill(item)}
+                          className="skill-pick"
+                        >
+                          <SkillIcon skill={item} size={16} />
+                          {item}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className="text-[11.5px] leading-snug text-ink-mute">
+                    {mode === 'class'
+                      ? `Pre-selected from ${classSchool?.name ?? 'the school'}’s focus skills. Rated checks are shared by Present & Late students.`
+                      : `Pre-selected from ${selectedStudent ? `${selectedStudent.name.split(' ')[0]}’s` : 'the learner’s'} focus skills. Toggle any subset for this one entry — no duplicate sessions needed.`}
+                  </p>
+                  {errors.skills ? (
+                    <p className="text-xs leading-snug text-danger" role="alert">
+                      {errors.skills}
+                    </p>
+                  ) : null}
+                </div>
+
+                {activePresets.length > 0 ? (
+                  <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                        <ListChecks size={14} className="text-sage-strong" aria-hidden="true" />
+                        {mode === 'class'
+                          ? `${classSchool?.name ?? 'School'} presets`
+                          : `${selectedSchool?.name ?? 'School'} presets`}
+                      </p>
+                      <span className="text-[11px] text-ink-mute">
+                        One tap adds the mini-checklist
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {activePresets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyPreset(preset)}
+                          title={preset.items.join(' · ')}
+                          className="skill-chip cursor-pointer transition-[filter,transform] hover:brightness-95 active:translate-y-px"
+                          data-skill={preset.skill}
+                          style={skillStyle(preset.skill)}
+                        >
+                          <SkillIcon skill={preset.skill} size={12} />
+                          {preset.name}
+                          <span className="text-[10px] font-semibold opacity-70">
+                            {preset.items.length}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    {presetNote ? (
+                      <p role="status" className="mt-2 text-[11.5px] leading-snug text-ink-soft">
+                        {presetNote}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {selectedSkillLabels.length === 0 ? (
+                  <p className="rounded-2xl border border-dashed border-line px-4 py-6 text-center text-[12.5px] leading-relaxed text-ink-soft">
+                    {mode === 'class'
+                      ? 'Select at least one skill above to open the shared traffic-light checklist. You can still save the attendance register without one.'
+                      : 'Select at least one skill above to open its traffic-light checklist.'}
+                  </p>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="eyebrow">
+                        {mode === 'class' ? 'Shared sub-skill checklist' : 'Sub-skill checklists'}
+                      </span>
+                      <TrafficLightLegend />
+                    </div>
+                    {selectedSkillLabels.map((skill) => {
+                      const guide = SKILL_TEACHING_GUIDES[skill]
+                      const noteValue = skillNotes[skill] ?? ''
+                      return (
+                        <div key={skill} className="space-y-2.5">
+                          <SkillChecklistSection
+                            skill={skill}
+                            band={effectiveBand}
+                            items={drafts[skill]}
+                            percentage={skillPercentages[skill] ?? null}
+                            onChange={(update) => updateSkillDraft(skill, update)}
+                            onReset={() => resetSkillDraft(skill)}
+                          />
+                          {mode === 'individual' ? (
+                            <div
+                              className="rounded-2xl border border-line bg-input px-3.5 py-3"
+                              data-skill={skill}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label
+                                  htmlFor={`skill-note-${skill}`}
+                                  className="flex items-center gap-1.5 text-[12px] font-semibold text-ink"
+                                >
+                                  <NotebookPen size={13} aria-hidden="true" />
+                                  {skill} quick note
+                                </label>
+                                <span className="text-[10.5px] text-ink-mute">
+                                  Tap a cue chip or type your own
+                                </span>
+                              </div>
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {guide.quickNotes.map((chip) => {
+                                  const active = noteValue.toLowerCase().includes(chip.toLowerCase())
+                                  return (
+                                    <button
+                                      key={chip}
+                                      type="button"
+                                      aria-pressed={active}
+                                      onClick={() => toggleSkillNoteChip(skill, chip)}
+                                      className={classNames(
+                                        'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[transform,border-color,background-color] duration-150 active:scale-[0.97]',
+                                        active
+                                          ? 'border-sage-strong/50 bg-sage-soft text-sage-strong'
+                                          : 'border-line bg-glass text-ink-soft hover:border-line-strong hover:text-ink',
+                                      )}
+                                    >
+                                      {active ? '✓ ' : '+ '}
+                                      {chip}
+                                    </button>
+                                  )
+                                })}
+                              </div>
+                              <input
+                                id={`skill-note-${skill}`}
+                                value={noteValue}
+                                onChange={(event) => setSkillNote(skill, event.target.value)}
+                                placeholder={`e.g. ${guide.quickNotes[0]}`}
+                                className="field mt-2"
+                                autoComplete="off"
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      )
+                    })}
+                    {errors.checks ? (
+                      <p role="alert" className="form-alert">
+                        {errors.checks}
+                      </p>
+                    ) : null}
+                  </div>
+                )}
+              </>
+            ) : null}
+
+            {/* Next lesson + homework + cue */}
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field
+                label="Next lesson topic"
+                htmlFor="session-next-topic"
+                hint="Shown on cards & profile"
+              >
+                <input
+                  id="session-next-topic"
+                  value={nextLessonTopic}
+                  onChange={(event) => setNextLessonTopic(event.target.value)}
+                  className="field"
+                  placeholder="e.g. Supporting opinions with examples"
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Homework note" htmlFor="session-homework" hint="Optional">
+                <input
+                  id="session-homework"
+                  value={homeworkNote}
+                  onChange={(event) => setHomeworkNote(event.target.value)}
+                  className="field"
+                  placeholder="e.g. Practise five past-tense questions."
+                  autoComplete="off"
+                />
+              </Field>
+              <Field label="Next class cue" htmlFor="session-next-cue" hint="Warm-up or reminder">
+                <input
+                  id="session-next-cue"
+                  value={nextClassCue}
+                  onChange={(event) => setNextClassCue(event.target.value)}
+                  className="field"
+                  placeholder="e.g. Warm-up: one-minute retell."
+                  autoComplete="off"
+                />
+              </Field>
+            </div>
+
+            <Field
+              label="Teacher notes"
+              htmlFor="session-notes"
+              hint={
+                <span className="inline-flex items-center gap-1">
+                  <Languages size={11} aria-hidden="true" />
+                  Optional · English or Burmese
+                </span>
+              }
+            >
+              <textarea
+                id="session-notes"
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                rows={3}
+                className="field min-h-[88px] resize-y"
+                placeholder="What went well? What should the next session focus on?"
+              />
+            </Field>
+
+            {/* Collapsible L1 error drawer — hidden by default */}
+            <div className="rounded-2xl border border-line bg-input p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFlagDrawerOpen((open) => !open)}
+                  aria-expanded={flagDrawerOpen}
+                  aria-controls="flag-error-drawer"
+                  className="inline-flex items-center gap-2 rounded-full px-2 py-1 text-[12.5px] font-medium text-ink-soft transition-colors hover:bg-sage-soft hover:text-ink"
+                >
+                  <Flag size={14} aria-hidden="true" />
+                  {flagDrawerOpen ? 'Hide error flags' : '+ Flag Error'}
+                  {flaggedErrors.length > 0 ? (
+                    <span className="chip px-1.5 py-0.5 text-[10.5px]">
+                      {flaggedErrors.length} flagged
+                    </span>
+                  ) : null}
+                  <ChevronDown
+                    size={13}
+                    aria-hidden="true"
+                    className={classNames(
+                      'transition-transform duration-200',
+                      flagDrawerOpen && 'rotate-180',
+                    )}
+                  />
+                </button>
+                <span className="text-[11px] text-ink-mute">
+                  Optional · L1 interference tags
+                </span>
+              </div>
+
+              {flagDrawerOpen ? (
+                <div id="flag-error-drawer" className="mt-3 space-y-3">
+                  <p className="text-[12px] leading-relaxed text-ink-mute">
+                    Tap a tag to attach it to this session, or add your own wording.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {FLAG_ERROR_TAGS.map((tag) => {
+                      const active = flaggedErrors.includes(tag)
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleFlag(tag)}
+                          className={classNames('flag-tag', active && 'flag-tag-active')}
+                        >
+                          {tag}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="session-custom-flag" className="sr-only">
+                      Add a custom error tag
+                    </label>
+                    <input
+                      id="session-custom-flag"
+                      value={customFlag}
+                      onChange={(event) => setCustomFlag(event.target.value)}
+                      onKeyDown={handleCustomFlagKeyDown}
+                      placeholder="Add your own error tag…"
+                      className="field min-w-0 flex-1 py-2 text-[12.5px]"
+                      autoComplete="off"
+                    />
+                    <button
+                      type="button"
+                      onClick={addCustomFlag}
+                      disabled={!customFlag.trim()}
+                      className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+                    >
+                      <Plus size={13} aria-hidden="true" />
+                      Add
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {flaggedErrors.length > 0 ? (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                    Attached
+                  </span>
+                  {flaggedErrors.map((tag) => (
+                    <span key={tag} className="flag-tag flag-tag-active">
+                      {tag}
+                      <button
+                        type="button"
+                        onClick={() => toggleFlag(tag)}
+                        aria-label={`Remove ${tag} flag`}
+                        className="-mr-0.5 rounded-full p-0.5 transition-colors hover:bg-[color-mix(in_srgb,var(--danger)_18%,transparent)]"
+                      >
+                        <X size={10} aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {saveProgress && saving ? (
+              <p className="text-[12px] text-ink-mute" role="status">
+                {saveProgress}
+              </p>
+            ) : null}
+
+            {saveError ? (
+              <p role="alert" className="form-alert">
+                {saveError}
+              </p>
+            ) : null}
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
+              <Link to="/" className="btn btn-ghost self-start sm:self-auto">
+                Cancel
+              </Link>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
+                {saving ? (
+                  <>
+                    <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                    {mode === 'class' ? (saveProgress ?? 'Saving register…') : 'Saving…'}
+                  </>
+                ) : (
+                  <>
+                    <Check size={16} aria-hidden="true" />
+                    {mode === 'class'
+                      ? `Save class register${classStudents.length > 0 ? ` (${classStudents.length})` : ''}`
+                      : 'Save session'}
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* ------------------------------ preview ------------------------------ */}
+          <aside className="no-scrollbar space-y-5 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1">
+            <section className="glass rounded-[26px] p-5" aria-label="Session preview">
+              <div className="flex items-center justify-between gap-2">
+                <p className="eyebrow">Session preview</p>
+                <Sparkles size={14} className="text-ink-mute" aria-hidden="true" />
+              </div>
+
+              {mode === 'individual' ? (
+                <>
+                  <div className="mt-4 flex items-center gap-3">
+                    {selectedStudent ? (
+                      <>
+                        <Avatar name={selectedStudent.name} size="md" />
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold leading-tight text-ink">
+                            {selectedStudent.name}
+                          </p>
+                          {selectedStudent.nameMy ? (
+                            <p
+                              lang="my"
+                              className="mt-0.5 truncate font-myanmar text-[13px] leading-snug text-ink-mute"
+                            >
+                              {selectedStudent.nameMy}
+                            </p>
+                          ) : null}
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-dashed border-line-strong text-ink-mute">
+                          <NotebookPen size={17} aria-hidden="true" />
+                        </span>
+                        <p className="text-sm text-ink-soft">Choose a student to preview the entry.</p>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-input p-4">
+                    {presentOrLate ? (
+                      <ScoreRing score={overallPercentage} size={82} strokeWidth={7} />
+                    ) : (
+                      <AttendancePill status={attendance} className="px-3 py-1.5 text-[12px]" />
+                    )}
+                    <div className="min-w-0 space-y-1.5 text-[12.5px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {selectedSkillLabels.length > 0 ? (
+                          selectedSkillLabels.map((skill) => <SkillPill key={skill} skill={skill} />)
+                        ) : (
+                          <span className="font-medium text-ink-soft">No skills selected</span>
+                        )}
+                      </div>
+                      <p className="flex items-center gap-1.5 text-ink-soft">
+                        <CalendarDays size={13} className="text-ink-mute" aria-hidden="true" />
+                        {date ? formatDate(date) : 'No date'}
+                      </p>
+                      <p className="flex items-center gap-1.5 text-ink-soft">
+                        <Clock size={13} className="text-ink-mute" aria-hidden="true" />
+                        {Number.isFinite(durationNumber) && durationNumber > 0
+                          ? `${Math.round(durationNumber)} min`
+                          : 'Duration —'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <LevelBadge level={effectiveLevel} />
+                        {subLevel ? <span className="chip px-1.5 py-0.5">{subLevel}</span> : null}
+                        <SourceBadge source={source} />
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="mt-4 flex items-center gap-3">
+                    <span className="skill-tile h-11 w-11 rounded-2xl" data-skill="Reading">
+                      <SchoolIcon size={19} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold leading-tight text-ink">
+                        {classSchool?.name ?? 'Select a school'}
+                      </p>
+                      <p className="mt-0.5 truncate text-[11.5px] text-ink-mute">
+                        {classSchool?.schedule || 'Class register'}
+                        {classSchool?.timezone ? ` · ${classSchool.timezone}` : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 rounded-2xl border border-line bg-input p-4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedSkillLabels.length > 0 ? (
+                        selectedSkillLabels.map((skill) => <SkillPill key={skill} skill={skill} />)
+                      ) : (
+                        <span className="text-[12px] font-medium text-ink-soft">
+                          Attendance-only register
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-2 flex items-center gap-1.5 text-[12.5px] text-ink-soft">
+                      <CalendarDays size={13} className="text-ink-mute" aria-hidden="true" />
+                      {date ? formatDate(date) : 'No date'}
+                      <span className="text-ink-mute">·</span>
+                      <Clock size={13} className="text-ink-mute" aria-hidden="true" />
+                      {Number.isFinite(durationNumber) && durationNumber > 0
+                        ? `${Math.round(durationNumber)} min`
+                        : 'Duration —'}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <LevelBadge level={effectiveLevel} />
+                      <SourceBadge source={source} />
+                    </div>
+                    {previewAttendanceSummary}
+                  </div>
+                </>
+              )}
+
+              {lessonTopic.trim() ? (
+                <p className="mt-3 text-[12px] leading-relaxed text-ink-soft">
+                  <span className="font-medium text-ink-mute">Lesson:</span> {lessonTopic.trim()}
+                </p>
+              ) : null}
+              {nextLessonTopic.trim() ? (
+                <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
+                  <span className="font-medium text-ink-mute">Next lesson:</span>{' '}
+                  {nextLessonTopic.trim()}
+                </p>
+              ) : null}
+              {mode === 'individual' && selectedStudent ? (
+                <p className="mt-3 text-[12px] leading-relaxed text-ink-mute">
+                  {selectedSchool ? `${selectedSchool.name} · ` : ''}
+                  {LEVEL_INFO[effectiveLevel].canDo}
+                  {nextLevel(effectiveLevel) ? ` · next target ${nextLevel(effectiveLevel)}` : ''}
+                </p>
+              ) : null}
+              {overallBand && (mode === 'individual' ? presentOrLate : true) ? (
+                <p className="mt-2 text-[12px] leading-relaxed text-ink-mute">{overallBand.note}</p>
+              ) : null}
+            </section>
+
+            <section className="glass rounded-[26px] p-5" aria-label="Live percentages">
+              <div className="flex items-center justify-between gap-2">
+                <p className="eyebrow">Live percentages</p>
+                {overallBand ? (
+                  <span className={`band ${BAND_CLASS[overallBand.key]}`}>
+                    {overallBand.label}
+                  </span>
+                ) : null}
+              </div>
+
+              <div className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl border border-line bg-input p-4">
+                <div>
+                  <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-mute">
+                    {mode === 'class' ? 'Shared checklist' : 'Overall session'}
+                  </p>
+                  <p className="mt-1 font-display text-[32px] font-medium leading-none text-ink tabular-nums">
+                    {overallPercentage === null ? '—' : `${overallPercentage}%`}
+                  </p>
+                  <p className="mt-1 text-[11px] text-ink-mute">
+                    {selectedChecks.length > 0
+                      ? `${selectedChecks.length} checked sub-skill${selectedChecks.length === 1 ? '' : 's'}`
+                      : 'Rate a sub-skill to calculate'}
+                  </p>
+                </div>
+                <TrafficLightCounts counts={lightCounts} showLabels />
+              </div>
+
+              {selectedSkillLabels.length > 0 ? (
+                <ul className="mt-4 space-y-3">
+                  {selectedSkillLabels.map((skill) => {
+                    const percentage = skillPercentages[skill]
+                    return (
+                      <li key={skill}>
+                        <div className="flex items-center justify-between gap-3 text-[12.5px]">
+                          <span className="flex items-center gap-1.5 font-medium text-ink">
+                            <span
+                              className="inline-flex text-[var(--skill-color)]"
+                              data-skill={skill}
+                              style={skillStyle(skill)}
+                            >
+                              <SkillIcon skill={skill} size={13} />
+                            </span>
+                            {skill}
+                          </span>
+                          <span className="font-medium text-ink tabular-nums">
+                            {percentage !== undefined ? `${percentage}%` : 'Not rated'}
+                          </span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--range-track)]">
+                          <motion.div
+                            className="skill-bar"
+                            data-skill={skill}
+                            style={skillStyle(skill)}
+                            initial={motionEnabled ? { width: 0 } : false}
+                            animate={{ width: `${percentage ?? 0}%` }}
+                            transition={
+                              motionEnabled
+                                ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
+                                : { duration: 0 }
+                            }
+                          />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="mt-4 text-[12.5px] leading-relaxed text-ink-soft">
+                  Select skills to see their live percentages.
+                </p>
+              )}
+              {mode === 'class' && selectedChecks.length > 0 ? (
+                <p className="mt-3 text-[11.5px] leading-relaxed text-ink-mute">
+                  Applied only to Present &amp; Late students (
+                  {classAttendanceCounts.present + classAttendanceCounts.late} of{' '}
+                  {classStudents.length}).
+                </p>
+              ) : null}
+            </section>
+
+            <section className="glass rounded-[26px] p-5" aria-label="Needs improvement summary">
+              <div className="flex items-center justify-between gap-2">
+                <p className="eyebrow">Needs improvement</p>
+                {lightCounts.red + lightCounts.yellow > 0 ? (
+                  <span className="text-[11px] text-ink-mute">
+                    {lightCounts.red + lightCounts.yellow} to revisit
+                  </span>
+                ) : null}
+              </div>
+
+              {selectedChecks.length === 0 ? (
+                <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">
+                  Rate sub-skills with red or yellow lights to build the revisit list.
+                </p>
+              ) : needsImprovement.length === 0 ? (
+                <p className="mt-3 flex items-start gap-2 rounded-2xl border border-line bg-input px-3 py-3 text-[12.5px] leading-relaxed text-ink-soft">
+                  <Check size={14} className="mt-0.5 shrink-0 text-sage-strong" aria-hidden="true" />
+                  No red or yellow sub-skills — this session looks solid.
+                </p>
+              ) : (
+                <ul className="mt-3 space-y-1.5">
+                  {needsImprovement.map((check) => (
+                    <li
+                      key={`${check.skill}-${check.id}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-line bg-input px-2.5 py-2"
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate text-[12px] font-medium text-ink">
+                          {check.label}
+                        </span>
+                        <span className="text-[10.5px] text-ink-mute">{check.skill}</span>
+                      </span>
+                      <TrafficLightPill light={check.rating}>
+                        {check.rating === 'red' ? 'Re-teach' : 'Developing'}
+                      </TrafficLightPill>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="glass rounded-[26px] p-5" aria-label="Next class cue">
+              <div className="flex items-center justify-between gap-2">
+                <p className="eyebrow">Next-class cue</p>
+                <span className="text-[10.5px] text-ink-mute">Rule-based</span>
+              </div>
+              {suggestedCue ? (
+                <>
+                  <p className="mt-3 text-[12.5px] leading-relaxed text-ink-soft">{suggestedCue}</p>
+                  <button
+                    type="button"
+                    onClick={() => setNextClassCue(suggestedCue)}
+                    disabled={nextClassCue === suggestedCue}
+                    className="btn btn-soft mt-3 px-3 py-1.5 text-[12px]"
+                  >
+                    <Sparkles size={13} aria-hidden="true" />
+                    {nextClassCue === suggestedCue ? 'Cue applied' : 'Use this cue'}
+                  </button>
+                </>
+              ) : (
+                <p className="mt-3 text-[12px] leading-relaxed text-ink-soft">
+                  Rate a red or yellow sub-skill and a short warm-up cue for the next class is
+                  drafted here from those items — no external service needed.
+                </p>
+              )}
+            </section>
+
+            {mode === 'individual' ? (
+              <section className="glass rounded-[26px] p-5" aria-label="Recent sessions">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow">Recent sessions</p>
+                  {selectedStudent && recentSessions.length > 0 ? (
+                    <Link
+                      to={`/students/${selectedStudent.id}`}
+                      className="text-[11.5px] font-medium text-sage-strong hover:underline"
+                    >
+                      View profile
+                    </Link>
+                  ) : null}
+                </div>
+
+                {!selectedStudent ? (
+                  <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
+                    Select a student to see their latest check-ins here.
+                  </p>
+                ) : recentSessions.length === 0 ? (
+                  <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
+                    No sessions yet for {selectedStudent.name.split(' ')[0]} — this will be their
+                    first entry.
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-2">
+                    {recentSessions.map((session) => {
+                      const sessionSkills = skillsForSession(session)
+                      const sessionPercentage = sessionOverallPercentage(session)
+                      const sessionBand = getScoreBand(sessionPercentage)
+                      const isRegister = session.attendanceOnly === true
+                      return (
+                        <li
+                          key={session.id}
+                          className="flex items-center gap-3 rounded-2xl border border-line bg-input px-3 py-2.5"
+                        >
+                          <span
+                            className={classNames(
+                              'skill-tile h-8 w-8 rounded-full',
+                              isRegister && 'is-muted',
+                            )}
+                            data-skill={session.skill}
+                          >
+                            <SkillIcon skill={session.skill} size={14} />
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[12.5px] font-medium text-ink">
+                              {isRegister
+                                ? 'Attendance only'
+                                : session.lessonTopic || sessionSkills.join(' + ')}
+                            </p>
+                            <p className="truncate text-[11px] text-ink-mute">
+                              {formatRelativeDate(session.date)} · {session.source}
+                              {isRegister ? ` · ${session.attendance}` : ''}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-0.5">
+                            {isRegister ? (
+                              <AttendancePill status={session.attendance ?? 'present'} />
+                            ) : (
+                              <>
+                                <span className="font-display text-base leading-none text-ink tabular-nums">
+                                  {sessionPercentage}%
+                                </span>
+                                <span className="text-[10px] text-ink-mute">
+                                  {sessionBand.label}
+                                </span>
+                              </>
+                            )}
+                          </div>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            ) : classSchool ? (
+              <section className="glass rounded-[26px] p-5" aria-label="Class roster summary">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="eyebrow">Roster</p>
+                  <span className="text-[11px] text-ink-mute">
+                    {classStudents.length} student{classStudents.length === 1 ? '' : 's'}
+                  </span>
+                </div>
+                <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
+                  {classSchool.description || 'No school notes yet.'}
+                </p>
+                <div className="mt-3 space-y-1.5 text-[12px] text-ink-soft">
+                  <p>
+                    <span className="text-ink-mute">Source:</span> {source}
+                  </p>
+                  <p>
+                    <span className="text-ink-mute">Entries to create:</span>{' '}
+                    {classStudents.length} ({classAttendanceCounts.present + classAttendanceCounts.late}{' '}
+                    attending
+                    {selectedChecks.length > 0 ? ', scored if rated' : ', attendance-only'})
+                  </p>
+                </div>
+              </section>
+            ) : null}
+          </aside>
+        </form>
+      )}
+    </motion.div>
+  )
+}
