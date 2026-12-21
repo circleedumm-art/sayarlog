@@ -375,7 +375,8 @@ themes.
 public/
   fonts/README.md            # how to enable custom Myanmar font files
   icons/                     # generated PWA icons (192, 512, maskable, apple-touch)
-  favicon.svg, icon.svg      # logo mark
+  favicon.ico, favicon-16x16.png, favicon-32x32.png  # generated favicons
+  icon.svg                   # master logo mark (source for all icons)
   manifest.webmanifest       # PWA metadata — SayarLog
 src/
   App.tsx                    # providers, top bar, routes, footer
@@ -427,9 +428,12 @@ src/
 - `public/manifest.webmanifest` uses `name` and `short_name` **SayarLog** with
   description `CEFR Student Progress & Micro-Assessment`, standalone display,
   and matte sage/alabaster colours.
-- The logo mark is a minimal matte-sage log/check icon (two log lines and a
-  check); the same geometry is used for `favicon.svg`, `icon.svg`, and the
-  generated PNG icons, so it can be reused as an app icon as-is.
+- `public/icon.svg` is the master logo mark. All raster icons are generated
+  from it: `icons/icon-192.png`, `icons/icon-512.png`,
+  `icons/icon-maskable-512.png` (cream full-bleed background with the artwork
+  scaled inside the maskable safe zone), `icons/apple-touch-icon.png`
+  (180×180, opaque), plus `favicon.ico` (16/32/48) and the 16/32 px favicon
+  PNGs. The manifest references the 192/512/maskable PNGs and `icon.svg`.
 
 No payment, billing, or subscription language is used anywhere in the UI.
 # sayarlog
