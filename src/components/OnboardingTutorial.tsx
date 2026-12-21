@@ -56,13 +56,13 @@ export function OnboardingTutorial({ onAddStudent }: OnboardingTutorialProps) {
 
   const steps = [
     {
-      title: 'Add a school',
-      description: 'Create your class or study group with its level and weekly schedule.',
+      title: 'Add a group',
+      description: 'Create your group or class with its level and weekly schedule.',
       done: hasSchool,
       action: (
-        <Link to="/settings#schools" className="btn btn-soft px-3 py-1.5 text-[12px] no-underline">
+        <Link to="/settings#groups" className="btn btn-soft px-3 py-1.5 text-[12px] no-underline">
           <SchoolIcon size={13} aria-hidden="true" />
-          {hasSchool ? 'Manage schools' : 'Add a school'}
+          {hasSchool ? 'Manage groups' : 'Add a group'}
         </Link>
       ),
     },
@@ -126,7 +126,7 @@ export function OnboardingTutorial({ onAddStudent }: OnboardingTutorialProps) {
             </h2>
             <p className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
               {allDone
-                ? 'Your school, first learner and first session are in place. You can dismiss this guide now.'
+                ? 'Your group, first learner and first session are in place. You can dismiss this guide now.'
                 : `${completed} of ${steps.length} done. This checklist disappears once you dismiss it.`}
             </p>
           </div>

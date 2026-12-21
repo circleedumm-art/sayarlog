@@ -1,4 +1,4 @@
-import type { Skill, SubskillCheck } from '../types'
+import type { AttendanceStatus, Skill, SubskillCheck } from '../types'
 
 /**
  * Lightweight bilingual helpers for student-facing share output.
@@ -17,6 +17,11 @@ const SUBSKILL_LABELS_MY: Record<string, string> = {
   // Speaking
   'speaking-lexical': 'ဝေါဟာရ ရွေးချယ်အသုံးချနိုင်မှု',
   'speaking-pronunciation': 'အသံထွက် ရှင်းလင်းမှု',
+  'speaking-final-consonants': 'အဆုံးဗျည်းသံများ ထွင်းထွက်မှု',
+  'speaking-aspiration': 'K/P/T/Th အသံများ လွှတ်ထုတ်မှု',
+  'speaking-vowel-quality': 'သရအရှည်နှင့် အရည်အသွေး',
+  'speaking-stress-intonation': 'စကားလုံးအလေးနှင့် အသံအတက်အကျ',
+  'speaking-self-correction': 'ကိုယ်တိုင် ပြန်လည်ပြုပြင်မှု',
   'speaking-fluency': 'ပြောဆိုမှု ချောမွေ့မှု',
   'speaking-coherence': 'ဆက်စပ်ပြောဆိုနိုင်မှု',
   'speaking-collocations': 'စကားလုံး တွဲဖက်သုံးနှုန်းမှု',
@@ -32,6 +37,8 @@ const SUBSKILL_LABELS_MY: Record<string, string> = {
   'grammar-tense-aspect': 'ကာလနှင့် ကြိယာပုံစံ တစ်သမတ်တည်းဖြစ်မှု',
   'grammar-sva': 'ကတ္တားနှင့် ကြိယာ ကိုက်ညီမှု',
   'grammar-clauses': 'ဆက်စပ်ဝါကျများ အသုံးပြုမှု',
+  'grammar-be-verb': '“be” ကြိယာ အသုံးပြုမှု',
+  'grammar-relative-clauses': 'ဆက်စပ်ဝါကျ (relative clauses) အသုံးပြုမှု',
   'grammar-l1-transfer': 'မိခင်ဘာသာ လွှမ်းမိုးမှု ထိန်းချုပ်နိုင်မှု',
   'grammar-articles': 'Articles နှင့် အရေအတွက်ပြ စကားလုံးများ',
   'grammar-questions-negatives': 'မေးခွန်းများနှင့် ငြင်းဆိုဝါကျများ',
@@ -110,98 +117,6 @@ export function myanmarCheckLabel(check: Pick<SubskillCheck, 'id' | 'label'>): s
   return SUBSKILL_LABELS_MY[check.id] ?? check.label
 }
 
-export interface ShareCardCopy {
-  brandSubtitle: string
-  cefr: (level: string, subLevel?: string) => string
-  target: (level: string) => string
-  unassignedSchool: string
-  statLabels: {
-    average: string
-    sessions: string
-    strongest: string
-    attendance: string
-  }
-  trendTitle: string
-  trendNote: (count: number) => string
-  noTrend: string
-  assessedSkillsTitle: string
-  noSkills: string
-  winsTitle: string
-  noWins: string
-  focusTitle: string
-  focusFallback: string
-  notesTitle: string
-  footerLeft: string
-  footerNotesIncluded: string
-  footerNotesOmitted: string
-  dateLocale: string
-  fontStack: string
-}
-
-export const SHARE_CARD_COPY: Record<ShareLang, ShareCardCopy> = {
-  en: {
-    brandSubtitle: 'Progress snapshot',
-    cefr: (level, subLevel) => `CEFR ${level}${subLevel ? ` · ${subLevel}` : ''}`,
-    target: (level) => `Target ${level}`,
-    unassignedSchool: 'Unassigned school',
-    statLabels: {
-      average: 'Overall average',
-      sessions: 'Sessions logged',
-      strongest: 'Strongest skill',
-      attendance: 'Attendance',
-    },
-    trendTitle: 'Progress trend',
-    trendNote: (count) =>
-      count > 0
-        ? `Overall score · last ${count} assessed session${count === 1 ? '' : 's'}`
-        : 'No assessed sessions yet',
-    noTrend: 'Log a scored session to see the trend appear here.',
-    assessedSkillsTitle: 'Assessed skills',
-    noSkills: 'No skills have been assessed yet — unassessed skills are left off this card.',
-    winsTitle: 'Top green wins',
-    noWins: 'No green ratings yet.',
-    focusTitle: 'Next-class focus',
-    focusFallback: 'Keep building the current focus skills.',
-    notesTitle: 'Teacher notes',
-    footerLeft: 'SayarLog · Calm records for thoughtful teaching',
-    footerNotesIncluded: 'Teacher notes included by choice',
-    footerNotesOmitted: 'Private memos & internal error tags omitted',
-    dateLocale: 'en-GB',
-    fontStack: '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", ui-sans-serif, sans-serif',
-  },
-  my: {
-    brandSubtitle: 'တိုးတက်မှု ခြုံငုံသုံးသပ်ချက်',
-    cefr: (level, subLevel) => `CEFR ${level}${subLevel ? ` · ${subLevel}` : ''}`,
-    target: (level) => `ပန်းတိုင် ${level}`,
-    unassignedSchool: 'ကျောင်း မသတ်မှတ်ရသေးပါ',
-    statLabels: {
-      average: 'ပျမ်းမျှအမှတ်',
-      sessions: 'မှတ်တမ်းတင်ထားသော ကြိမ်',
-      strongest: 'အားသာသော ကျွမ်းကျင်မှု',
-      attendance: 'တက်ရောက်မှု',
-    },
-    trendTitle: 'တိုးတက်မှု လမ်းကြောင်း',
-    trendNote: (count) =>
-      count > 0
-        ? `စုစုပေါင်းအမှတ် · နောက်ဆုံး ${count} ကြိမ် သုံးသပ်ချက်`
-        : 'သုံးသပ်ထားသော ကြိမ် မရှိသေးပါ',
-    noTrend: 'အမှတ်ပေးထားသော သင်ခန်းစာတစ်ခု မှတ်တမ်းတင်လျှင် တိုးတက်မှုလမ်းကြောင်း ဒီနေရာတွင် ပေါ်လာမည်။',
-    assessedSkillsTitle: 'သုံးသပ်ပြီး ကျွမ်းကျင်မှုများ',
-    noSkills: 'ကျွမ်းကျင်မှု မသုံးသပ်ရသေးပါ — မသုံးသပ်ရသေးသော ကျွမ်းကျင်မှုများကို ဤကတ်တွင် မထည့်ပါ။',
-    winsTitle: 'ထူးချွန်သော အချက်များ',
-    noWins: 'စိမ်းလန်းအမှတ် မရှိသေးပါ။',
-    focusTitle: 'နောက်တစ်ခေါင်း အာရုံစိုက်ရန်',
-    focusFallback: 'လက်ရှိ အာရုံစိုက်ရမည့် ကျွမ်းကျင်မှုများကို ဆက်လက်တည်ဆောက်ပါ။',
-    notesTitle: 'ဆရာမှတ်စု',
-    footerLeft: 'SayarLog · ဂရုတစိုက် သင်ကြားမှုအတွက် မှတ်တမ်း',
-    footerNotesIncluded: 'ဆရာမှတ်စုများကို ရွေးချယ်ထည့်ထားသည်',
-    footerNotesOmitted: 'ကိုယ်ပိုင်မှတ်စုနှင့် အတွင်းပိုင်း အမှားအမှတ်များ ဖယ်ထားသည်',
-    dateLocale: 'en-GB',
-    fontStack:
-      '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", "Myanmar Text", ui-sans-serif, sans-serif',
-  },
-}
-
 /** Copy for the saved-session recap on the Log Session screen. */
 export const RECAP_LABELS: Record<
   ShareLang,
@@ -270,3 +185,239 @@ export const TELEGRAM_RECAP_LABELS: Record<
     defaultFocus: 'လက်ရှိ အာရုံစိုက်ရမည့် ကျွမ်းကျင်မှုများကို ဆက်လက်လေ့ကျင့်ပါ',
   },
 }
+
+export interface ReportCopy {
+  brandSubtitle: string
+  overallTitle: string
+  dailyTitle: string
+  overallBadge: string
+  dailyBadge: string
+  preparedBy: string
+  updatedOn: string
+  levelLabel: string
+  targetLabel: string
+  groupLabel: string
+  unassignedGroup: string
+  overallAverage: string
+  sessionsLogged: string
+  attendance: string
+  assessedSkills: string
+  noSkills: string
+  progressTrend: string
+  trendNote: (count: number) => string
+  noTrend: string
+  keyStrengths: string
+  noStrengths: string
+  targetTitle: string
+  targetFallback: string
+  daily: {
+    duration: string
+    minutes: (count: number) => string
+    lessonTopic: string
+    noTopic: string
+    attendanceLabel: string
+    skillsTitle: string
+    noSkills: string
+    winsTitle: string
+    noWins: string
+    homework: string
+    noHomework: string
+    nextCue: string
+    noCue: string
+    nextLesson: string
+    noNextLesson: string
+  }
+  attendanceStatus: Record<AttendanceStatus, string>
+  notesTitle: string
+  errorFlagsTitle: string
+  noErrorFlags: string
+  footerLeft: string
+  footerNotesIncluded: string
+  footerNotesOmitted: string
+  footerFlagsIncluded: string
+  footerFlagsHidden: string
+  cefr: (level: string) => string
+  target: (level: string) => string
+  caption: {
+    progressHeading: string
+    dailyHeading: string
+    average: string
+    levelLine: (level: string, target: string) => string
+    strengths: string
+    target: string
+    topic: string
+    attendance: string
+    skills: string
+    wins: string
+    homework: string
+    nextCue: string
+    nextLesson: string
+    defaultTopic: string
+    focusDefault: string
+  }
+  fontStack: string
+}
+
+/** Copy for the two matte-glass PNG report cards (EN / MY). */
+export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
+  en: {
+    brandSubtitle: 'Learning report',
+    overallTitle: 'Overall Progress',
+    dailyTitle: 'Daily Session Report',
+    overallBadge: 'Progress card',
+    dailyBadge: 'Session card',
+    preparedBy: 'Prepared by',
+    updatedOn: 'Updated',
+    levelLabel: 'Level',
+    targetLabel: 'Target',
+    groupLabel: 'Group',
+    unassignedGroup: 'No group',
+    overallAverage: 'Overall average',
+    sessionsLogged: 'Sessions logged',
+    attendance: 'Attendance',
+    assessedSkills: 'Assessed skills',
+    noSkills: 'No skills assessed yet — unassessed skills stay off this card.',
+    progressTrend: 'Progress trend',
+    trendNote: (count) =>
+      count > 0
+        ? `Overall score · last ${count} assessed session${count === 1 ? '' : 's'}`
+        : 'No assessed sessions yet',
+    noTrend: 'Log a scored session to see the trend appear here.',
+    keyStrengths: 'Key strengths',
+    noStrengths: 'No green ratings yet — strengths will appear as sessions build up.',
+    targetTitle: 'Target',
+    targetFallback: 'Keep building the current focus skills.',
+    daily: {
+      duration: 'Duration',
+      minutes: (count) => `${count} min`,
+      lessonTopic: 'Lesson topic',
+      noTopic: 'Lesson topic not recorded',
+      attendanceLabel: 'Attendance',
+      skillsTitle: 'Assessed today',
+      noSkills: 'No scored skills in this session (attendance-only).',
+      winsTitle: 'Wins today',
+      noWins: 'No green ratings in this session.',
+      homework: 'Homework',
+      noHomework: 'No homework noted',
+      nextCue: 'Next-class cue',
+      noCue: 'No next-class cue noted',
+      nextLesson: 'Next lesson',
+      noNextLesson: 'No next lesson topic set',
+    },
+    attendanceStatus: {
+      present: 'Present',
+      late: 'Late',
+      excused: 'Excused',
+      absent: 'Absent',
+    },
+    notesTitle: 'Teacher notes',
+    errorFlagsTitle: 'Internal error flags',
+    noErrorFlags: 'No error flags recorded.',
+    footerLeft: 'SayarLog · Calm records for thoughtful teaching',
+    footerNotesIncluded: 'Teacher notes included by choice',
+    footerNotesOmitted: 'Private memos omitted',
+    footerFlagsIncluded: 'Internal error flags shown by choice',
+    footerFlagsHidden: 'Internal error flags hidden',
+    cefr: (level) => `CEFR ${level}`,
+    target: (level) => `Target ${level}`,
+    caption: {
+      progressHeading: 'Progress report',
+      dailyHeading: 'Daily session report',
+      average: 'Overall average',
+      levelLine: (level, target) => `Level ${level} → target ${target}`,
+      strengths: 'Key strengths',
+      target: 'Target',
+      topic: 'Lesson topic',
+      attendance: 'Attendance',
+      skills: 'Assessed today',
+      wins: 'Wins',
+      homework: 'Homework',
+      nextCue: 'Next-class cue',
+      nextLesson: 'Next lesson',
+      defaultTopic: 'Lesson topic not recorded',
+      focusDefault: 'Keep building the current focus skills',
+    },
+    fontStack: '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", ui-sans-serif, sans-serif',
+  },
+  my: {
+    brandSubtitle: 'သင်ယူမှု အစီရင်ခံစာ',
+    overallTitle: 'တိုးတက်မှု ခြုံငုံသုံးသပ်ချက်',
+    dailyTitle: 'နေ့စဉ် သင်ခန်းစာ အစီရင်ခံစာ',
+    overallBadge: 'တိုးတက်မှုကတ်',
+    dailyBadge: 'သင်ခန်းစာကတ်',
+    preparedBy: 'ပြုစုသူ',
+    updatedOn: 'နောက်ဆုံးမွမ်းမံ',
+    levelLabel: 'အဆင့်',
+    targetLabel: 'ပန်းတိုင်',
+    groupLabel: 'အုပ်စု',
+    unassignedGroup: 'အုပ်စု မသတ်မှတ်ရသေးပါ',
+    overallAverage: 'ပျမ်းမျှအမှတ်',
+    sessionsLogged: 'မှတ်တမ်းတင်ထားသော ကြိမ်',
+    attendance: 'တက်ရောက်မှု',
+    assessedSkills: 'သုံးသပ်ပြီး ကျွမ်းကျင်မှုများ',
+    noSkills: 'ကျွမ်းကျင်မှု မသုံးသပ်ရသေးပါ — မသုံးသပ်ရသေးသော ကျွမ်းကျင်မှုများကို ဤကတ်တွင် မပြပါ။',
+    progressTrend: 'တိုးတက်မှု လမ်းကြောင်း',
+    trendNote: (count) =>
+      count > 0
+        ? `စုစုပေါင်းအမှတ် · နောက်ဆုံး ${count} ကြိမ် သုံးသပ်ချက်`
+        : 'သုံးသပ်ထားသော ကြိမ် မရှိသေးပါ',
+    noTrend: 'အမှတ်ပေးထားသော သင်ခန်းစာတစ်ခု မှတ်တမ်းတင်လျှင် တိုးတက်မှုလမ်းကြောင်း ဒီနေရာတွင် ပေါ်လာမည်။',
+    keyStrengths: 'ထူးချွန်သော အချက်များ',
+    noStrengths: 'စိမ်းလန်းအမှတ် မရှိသေးပါ — သင်ခန်းစာများ များလာလျှင် အားသာချက်များ ပေါ်လာမည်။',
+    targetTitle: 'ပန်းတိုင်',
+    targetFallback: 'လက်ရှိ အာရုံစိုက်ရမည့် ကျွမ်းကျင်မှုများကို ဆက်လက်တည်ဆောက်ပါ။',
+    daily: {
+      duration: 'ကြာချိန်',
+      minutes: (count) => `${count} မိနစ်`,
+      lessonTopic: 'သင်ခန်းစာ ခေါင်းစဉ်',
+      noTopic: 'သင်ခန်းစာ ခေါင်းစဉ် မမှတ်တမ်းတင်ထားပါ',
+      attendanceLabel: 'တက်ရောက်မှု',
+      skillsTitle: 'ယနေ့ သုံးသပ်ချက်',
+      noSkills: 'ယနေ့ သင်ခန်းစာတွင် အမှတ်ပေးထားသော ကျွမ်းကျင်မှု မရှိပါ (တက်ရောက်မှုသာ)။',
+      winsTitle: 'ယနေ့ ထူးချွန်ချက်များ',
+      noWins: 'ယနေ့ စိမ်းလန်းအမှတ် မရှိသေးပါ။',
+      homework: 'အိမ်စာ',
+      noHomework: 'အိမ်စာ မှတ်စု မရှိပါ',
+      nextCue: 'နောက်တစ်ခေါင်း သတိပေးချက်',
+      noCue: 'နောက်တစ်ခေါင်း သတိပေးချက် မရှိပါ',
+      nextLesson: 'နောက်တစ်ခေါင်း သင်ခန်းစာ',
+      noNextLesson: 'နောက်တစ်ခေါင်း သင်ခန်းစာ မသတ်မှတ်ရသေးပါ',
+    },
+    attendanceStatus: {
+      present: 'တက်ရောက်သည်',
+      late: 'နောက်ကျသည်',
+      excused: 'ခွင့်ပြုထားသည်',
+      absent: 'မတက်ရောက်ပါ',
+    },
+    notesTitle: 'ဆရာမှတ်စု',
+    errorFlagsTitle: 'အတွင်းပိုင်း အမှားအမှတ်များ',
+    noErrorFlags: 'အမှားအမှတ် မရှိပါ။',
+    footerLeft: 'SayarLog · ဂရုတစိုက် သင်ကြားမှုအတွက် မှတ်တမ်း',
+    footerNotesIncluded: 'ဆရာမှတ်စုများကို ရွေးချယ်ထည့်ထားသည်',
+    footerNotesOmitted: 'ကိုယ်ပိုင်မှတ်စုများ ဖယ်ထားသည်',
+    footerFlagsIncluded: 'အတွင်းပိုင်း အမှားအမှတ်များကို ရွေးချယ်ပြထားသည်',
+    footerFlagsHidden: 'အတွင်းပိုင်း အမှားအမှတ်များ ဖယ်ထားသည်',
+    cefr: (level) => `CEFR ${level}`,
+    target: (level) => `ပန်းတိုင် ${level}`,
+    caption: {
+      progressHeading: 'တိုးတက်မှု အစီရင်ခံစာ',
+      dailyHeading: 'နေ့စဉ် သင်ခန်းစာ အစီရင်ခံစာ',
+      average: 'ပျမ်းမျှအမှတ်',
+      levelLine: (level, target) => `အဆင့် ${level} → ပန်းတိုင် ${target}`,
+      strengths: 'အားသာချက်များ',
+      target: 'ပန်းတိုင်',
+      topic: 'သင်ခန်းစာ ခေါင်းစဉ်',
+      attendance: 'တက်ရောက်မှု',
+      skills: 'ယနေ့ သုံးသပ်ချက်',
+      wins: 'ထူးချွန်ချက်များ',
+      homework: 'အိမ်စာ',
+      nextCue: 'နောက်တစ်ခွန်း သတိပေးချက်',
+      nextLesson: 'နောက်တစ်ခွန်း သင်ခန်းစာ',
+      defaultTopic: 'သင်ခန်းစာ ခေါင်းစဉ် မမှတ်တမ်းတင်ထားပါ',
+      focusDefault: 'လက်ရှိ အာရုံစိုက်ရမည့် ကျွမ်းကျင်မှုများကို ဆက်လက်တည်ဆောက်ပါ',
+    },
+    fontStack:
+      '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", "Myanmar Text", ui-sans-serif, sans-serif',
+  },
+}
+

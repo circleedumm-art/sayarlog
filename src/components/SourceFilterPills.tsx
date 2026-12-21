@@ -1,5 +1,7 @@
 import type { ClassSource } from '../types'
 import { classNames } from '../lib/utils'
+import { usePreferences } from '../lib/preferences'
+import { resolveSchoolTag } from '../data/sources'
 
 interface SourceFilterPillsProps {
   value: 'All' | ClassSource
@@ -17,9 +19,10 @@ export function SourceFilterPills({
   onChange,
   counts,
   allLabel = 'All',
-  label = 'Filter by class source',
+  label = 'Filter by school tag',
   className,
 }: SourceFilterPillsProps) {
+  const { schoolTags } = usePreferences()
   const items: Array<'All' | ClassSource> = ['All', ...options]
   return (
     <div
@@ -30,6 +33,7 @@ export function SourceFilterPills({
       {items.map((item) => {
         const active = value === item
         const count = counts?.[item]
+        const tag = item === 'All' ? null : resolveSchoolTag(item, schoolTags)
         return (
           <button
             key={item}
@@ -43,7 +47,14 @@ export function SourceFilterPills({
                 : 'border-line bg-input text-ink-soft hover:border-line-strong hover:text-ink',
             )}
           >
-            {item === 'All' ? allLabel : item}
+            {tag ? (
+              <>
+                <span aria-hidden="true">{tag.emoji}</span>
+                {tag.label}
+              </>
+            ) : (
+              allLabel
+            )}
             {typeof count === 'number' ? (
               <span
                 className={classNames(

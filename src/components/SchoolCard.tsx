@@ -22,7 +22,7 @@ export function SchoolCard({ summary, active, tint = 'sage', onSelect }: SchoolC
       onClick={onSelect}
       aria-pressed={active}
       data-tint={tint}
-      title={active ? 'Click to clear the school filter' : `Show only students in ${school.name}`}
+      title={active ? 'Click to clear the group filter' : `Show only learners in ${school.name}`}
       className={classNames(
         'glass card-interactive lift card-pad-sm flex h-full flex-col rounded-[24px] text-left',
         active && 'border-sage-strong/70 ring-1 ring-sage-strong/25',

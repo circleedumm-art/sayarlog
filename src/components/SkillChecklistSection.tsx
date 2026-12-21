@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
-import { Check, Plus, RotateCcw, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, RotateCcw, X } from 'lucide-react'
 import type { Skill } from '../types'
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import {
@@ -35,9 +35,13 @@ export function SkillChecklistSection({
   onReset,
 }: SkillChecklistSectionProps) {
   const [customPrompt, setCustomPrompt] = useState('')
+  const [showMore, setShowMore] = useState(false)
+  const [showSuggestions, setShowSuggestions] = useState(false)
   const summary = draftSkillSummary(items)
   const suggestions = CEFR_SUGGESTIONS[skill][band]
   const scoreBand = percentage === null ? null : getScoreBand(percentage)
+  const checkedItems = items.filter((item) => item.checked)
+  const hiddenItems = items.filter((item) => !item.checked)
 
   const toggleItem = (id: string) => {
     onChange((current) =>
@@ -77,6 +81,83 @@ export function SkillChecklistSection({
       event.preventDefault()
       addCustom()
     }
+  }
+
+  const renderItem = (item: SubskillDraftItem) => {
+    const unrated = item.checked && item.rating === null
+    return (
+      <li
+        key={item.id}
+        className={classNames(
+          'rounded-2xl border px-3 py-2.5 transition-colors duration-200',
+          item.checked
+            ? 'border-line bg-input'
+            : 'border-dashed border-line bg-transparent opacity-60',
+        )}
+      >
+        <div className="flex items-start gap-2.5">
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={item.checked}
+            aria-label={
+              item.checked
+                ? `Exclude ${item.label} from this session`
+                : `Include ${item.label} in this session`
+            }
+            onClick={() => toggleItem(item.id)}
+            style={
+              item.checked ? { background: 'var(--skill-color)', color: 'var(--on-sage)' } : undefined
+            }
+            className={classNames(
+              'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-colors duration-200',
+              item.checked
+                ? 'border-transparent'
+                : 'border-line-strong bg-input text-transparent hover:border-sage',
+            )}
+          >
+            <Check size={12} strokeWidth={3} aria-hidden="true" />
+          </button>
+
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className="text-[13px] font-medium leading-snug text-ink">{item.label}</span>
+              {item.origin !== 'core' ? (
+                <span className="chip px-1.5 py-0.5 text-[10px]">
+                  {item.origin === 'cefr' ? 'CEFR swap' : 'Custom'}
+                </span>
+              ) : null}
+              {unrated ? (
+                <span className="text-[10.5px] text-ink-mute">
+                  Unrated — tap a light to count it
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-[12px] leading-snug text-ink-soft">{item.prompt}</p>
+            <p className="mt-1 text-[11px] leading-snug text-ink-mute">{item.guidance}</p>
+          </div>
+
+          <div className="flex shrink-0 flex-col items-end gap-1.5">
+            <TrafficLightControl
+              value={item.checked ? item.rating : null}
+              onChange={(light) => rateItem(item.id, light)}
+              label={item.label}
+            />
+            {item.origin !== 'core' ? (
+              <button
+                type="button"
+                onClick={() => removeItem(item.id)}
+                aria-label={`Remove ${item.label} from this session`}
+                title="Remove this custom item"
+                className="rounded-full p-1 text-ink-mute transition-colors hover:bg-sage-soft hover:text-ink"
+              >
+                <X size={12} aria-hidden="true" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </li>
+    )
   }
 
   return (
@@ -128,145 +209,113 @@ export function SkillChecklistSection({
       </div>
 
       <ul className="mt-3.5 space-y-2">
-        {items.map((item) => {
-          const unrated = item.checked && item.rating === null
-          return (
-            <li
-              key={item.id}
-              className={classNames(
-                'rounded-2xl border px-3 py-2.5 transition-colors duration-200',
-                item.checked
-                  ? 'border-line bg-input'
-                  : 'border-dashed border-line bg-transparent opacity-60',
-              )}
-            >
-              <div className="flex items-start gap-2.5">
-                <button
-                  type="button"
-                  role="checkbox"
-                  aria-checked={item.checked}
-                  aria-label={
-                    item.checked
-                      ? `Exclude ${item.label} from this session`
-                      : `Include ${item.label} in this session`
-                  }
-                  onClick={() => toggleItem(item.id)}
-                  style={item.checked ? { background: 'var(--skill-color)', color: 'var(--on-sage)' } : undefined}
-                  className={classNames(
-                    'mt-0.5 flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-md border transition-colors duration-200',
-                    item.checked
-                      ? 'border-transparent'
-                      : 'border-line-strong bg-input text-transparent hover:border-sage',
-                  )}
-                >
-                  <Check size={12} strokeWidth={3} aria-hidden="true" />
-                </button>
-
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                    <span className="text-[13px] font-medium leading-snug text-ink">
-                      {item.label}
-                    </span>
-                    {item.origin !== 'core' ? (
-                      <span className="chip px-1.5 py-0.5 text-[10px]">
-                        {item.origin === 'cefr' ? 'CEFR swap' : 'Custom'}
-                      </span>
-                    ) : null}
-                    {unrated ? (
-                      <span className="text-[10.5px] text-ink-mute">
-                        Unrated — tap a light to count it
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-0.5 text-[12px] leading-snug text-ink-soft">{item.prompt}</p>
-                  <p className="mt-1 text-[11px] leading-snug text-ink-mute">{item.guidance}</p>
-                </div>
-
-                <div className="flex shrink-0 flex-col items-end gap-1.5">
-                  <TrafficLightControl
-                    value={item.checked ? item.rating : null}
-                    onChange={(light) => rateItem(item.id, light)}
-                    label={item.label}
-                  />
-                  {item.origin !== 'core' ? (
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.id)}
-                      aria-label={`Remove ${item.label} from this session`}
-                      title="Remove this custom item"
-                      className="rounded-full p-1 text-ink-mute transition-colors hover:bg-sage-soft hover:text-ink"
-                    >
-                      <X size={12} aria-hidden="true" />
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            </li>
-          )
-        })}
+        {checkedItems.length > 0 ? (
+          checkedItems.map(renderItem)
+        ) : (
+          <li className="rounded-2xl border border-dashed border-line px-3 py-3 text-[12px] text-ink-mute">
+            No sub-skills checked yet — tap “+ Add more items” to include the core checklist.
+          </li>
+        )}
+        {showMore ? hiddenItems.map(renderItem) : null}
       </ul>
 
-      <div className="mt-3.5 rounded-2xl border border-dashed border-line px-3 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
-            Swap in CEFR suggestions · {band}
-          </span>
-          {suggestions.map((suggestion, index) => {
-            const added = items.some((item) => item.id === suggestion.id)
-            return (
-              <button
-                key={suggestion.id}
-                type="button"
-                disabled={added}
-                aria-label={
-                  added
-                    ? `${suggestion.label} already added`
-                    : `Swap in ${suggestion.label}: ${suggestion.prompt}`
-                }
-                title={suggestion.prompt}
-                onClick={() => addSuggestion(index)}
-                className={classNames(
-                  'inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors duration-200',
-                  added
-                    ? 'border-line text-ink-mute opacity-60'
-                    : 'border-line bg-input text-ink-soft hover:border-sage hover:text-sage-strong',
-                )}
-              >
-                {added ? (
-                  <Check size={11} aria-hidden="true" />
-                ) : (
-                  <Plus size={11} aria-hidden="true" />
-                )}
-                {suggestion.label}
-              </button>
-            )
-          })}
-        </div>
-
-        <div className="mt-2.5 flex items-center gap-2">
-          <label htmlFor={`custom-prompt-${skill}`} className="sr-only">
-            Custom sub-skill prompt for {skill}
-          </label>
-          <input
-            id={`custom-prompt-${skill}`}
-            value={customPrompt}
-            onChange={(event) => setCustomPrompt(event.target.value)}
-            onKeyDown={handleCustomKeyDown}
-            placeholder={`Add a custom sub-skill prompt for ${skill}…`}
-            className="field min-w-0 flex-1 py-2 text-[12.5px]"
-            autoComplete="off"
-          />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {hiddenItems.length > 0 ? (
           <button
             type="button"
-            onClick={addCustom}
-            disabled={!customPrompt.trim()}
-            className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+            onClick={() => setShowMore((value) => !value)}
+            aria-expanded={showMore}
+            className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
           >
-            <Plus size={13} aria-hidden="true" />
-            Add
+            <ChevronDown
+              size={13}
+              aria-hidden="true"
+              className={classNames('transition-transform duration-200', showMore && 'rotate-180')}
+            />
+            {showMore ? 'Hide extra items' : `+ Add more items (${hiddenItems.length})`}
           </button>
-        </div>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => setShowSuggestions((value) => !value)}
+          aria-expanded={showSuggestions}
+          className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
+        >
+          <ChevronDown
+            size={13}
+            aria-hidden="true"
+            className={classNames(
+              'transition-transform duration-200',
+              showSuggestions && 'rotate-180',
+            )}
+          />
+          {showSuggestions ? 'Hide CEFR suggestions' : `CEFR suggestions · ${band}`}
+        </button>
       </div>
+
+      {showSuggestions ? (
+        <div className="mt-3 rounded-2xl border border-dashed border-line px-3 py-3">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+              Swap in CEFR suggestions · {band}
+            </span>
+            {suggestions.map((suggestion, index) => {
+              const added = items.some((item) => item.id === suggestion.id)
+              return (
+                <button
+                  key={suggestion.id}
+                  type="button"
+                  disabled={added}
+                  aria-label={
+                    added
+                      ? `${suggestion.label} already added`
+                      : `Swap in ${suggestion.label}: ${suggestion.prompt}`
+                  }
+                  title={suggestion.prompt}
+                  onClick={() => addSuggestion(index)}
+                  className={classNames(
+                    'inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium transition-colors duration-200',
+                    added
+                      ? 'border-line text-ink-mute opacity-60'
+                      : 'border-line bg-input text-ink-soft hover:border-sage hover:text-sage-strong',
+                  )}
+                >
+                  {added ? (
+                    <Check size={11} aria-hidden="true" />
+                  ) : (
+                    <Plus size={11} aria-hidden="true" />
+                  )}
+                  {suggestion.label}
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="mt-2.5 flex items-center gap-2">
+            <label htmlFor={`custom-prompt-${skill}`} className="sr-only">
+              Custom sub-skill prompt for {skill}
+            </label>
+            <input
+              id={`custom-prompt-${skill}`}
+              value={customPrompt}
+              onChange={(event) => setCustomPrompt(event.target.value)}
+              onKeyDown={handleCustomKeyDown}
+              placeholder={`Add a custom sub-skill prompt for ${skill}…`}
+              className="field min-w-0 flex-1 py-2 text-[12.5px]"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              onClick={addCustom}
+              disabled={!customPrompt.trim()}
+              className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+            >
+              <Plus size={13} aria-hidden="true" />
+              Add
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   )
 }

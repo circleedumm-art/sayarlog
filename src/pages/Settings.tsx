@@ -28,22 +28,25 @@ import {
   Volume2,
   X,
 } from 'lucide-react'
-import { CEFR_LEVELS, LEVEL_LABELS, SKILLS } from '../data/cefr'
-import { CLASS_SOURCES, collectSources } from '../data/sources'
+import { SKILLS } from '../data/cefr'
+import { makeSchoolTagId, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
-import { playChime, usePreferences } from '../lib/preferences'
+import { DEFAULT_TEACHER_NAME, playChime, usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { useTheme } from '../lib/theme'
 import { classNames, formatRelativeDate, todayInputValue } from '../lib/utils'
-import type {
-  CEFRLevel,
-  ClassSource,
-  Density,
-  MotionPreference,
-  School,
-  Skill,
-  SubSkillPreset,
+import {
+  DEFAULT_SCHOOL_TAGS,
+  type CEFRLevel,
+  type ClassSource,
+  type Density,
+  type MotionPreference,
+  type School,
+  type SchoolTag,
+  type Skill,
+  type SubSkillPreset,
 } from '../types'
+import { CefrLevelSelect } from '../components/CefrLevelSelect'
 import { Field } from '../components/Field'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
@@ -72,43 +75,40 @@ const NAV_LINKS: Array<{ href: string; label: string }> = [
   { href: '#branding', label: 'Branding' },
   { href: '#sound', label: 'Sound' },
   { href: '#motion', label: 'Motion' },
-  { href: '#schools', label: 'Schools' },
+  { href: '#tags', label: 'Tags & reports' },
+  { href: '#groups', label: 'Groups' },
   { href: '#sync', label: 'Account & sync' },
   { href: '#data', label: 'Data & backup' },
   { href: '#about', label: 'About' },
 ]
 
-/* ------------------------------ school form ------------------------------ */
+/* ------------------------------- group form ------------------------------ */
 
 interface SchoolFormProps {
   initial?: School
-  sourceOptions: ClassSource[]
   onDone: (message: string) => void
   onCancel: () => void
 }
 
-function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProps) {
+function SchoolForm({ initial, onDone, onCancel }: SchoolFormProps) {
   const { addSchool, updateSchool } = useData()
-  const { chime } = usePreferences()
+  const { chime, schoolTags } = usePreferences()
   const uid = useId()
 
   const [name, setName] = useState(initial?.name ?? '')
   const [description, setDescription] = useState(initial?.description ?? '')
-  const [level, setLevel] = useState<CEFRLevel>(initial?.level ?? 'A2')
+  const [level, setLevel] = useState<CEFRLevel>(initial?.level ?? 'A1.1')
   const [schedule, setSchedule] = useState(initial?.schedule ?? '')
   const [timezone, setTimezone] = useState(initial?.timezone ?? '')
-  const [source, setSource] = useState<ClassSource>(initial?.source ?? 'SLM')
+  const [source, setSource] = useState<ClassSource>(initial?.source ?? 'school')
   const [focusSkills, setFocusSkills] = useState<Skill[]>(initial?.focusSkills ?? [])
   const [presets, setPresets] = useState<SubSkillPreset[]>(initial?.subskillPresets ?? [])
   const [nameError, setNameError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  const options = useMemo(() => {
-    const set = new Set<ClassSource>([...CLASS_SOURCES, ...sourceOptions, 'SLM'])
-    set.add(source)
-    return [...set]
-  }, [sourceOptions, source])
+  const selectedTag = resolveSchoolTag(source, schoolTags)
+  const knownTag = schoolTags.some((tag) => tag.id === source)
 
   const toggleFocusSkill = (skill: Skill) => {
     setFormError(null)
@@ -123,7 +123,7 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
     event.preventDefault()
     const trimmedName = name.trim()
     if (!trimmedName) {
-      setNameError('Enter a school or class name.')
+      setNameError('Enter a group or class name.')
       return
     }
     setSaving(true)
@@ -147,11 +147,11 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
       } else {
         await addSchool(payload)
         chime('save')
-        onDone(`${trimmedName} added to your schools.`)
+        onDone(`${trimmedName} added to your groups.`)
       }
     } catch (error) {
-      console.error('SayarLog: could not save school.', error)
-      setFormError('Could not save this school. Please try again.')
+      console.error('SayarLog: could not save group.', error)
+      setFormError('Could not save this group. Please try again.')
       setSaving(false)
     }
   }
@@ -160,7 +160,7 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
     <form onSubmit={(event) => void handleSubmit(event)} className="space-y-3.5">
       <div className="grid gap-3.5 sm:grid-cols-2">
         <Field
-          label="School / class name"
+          label="Group / class name"
           htmlFor={`${uid}-name`}
           error={nameError}
           className="sm:col-span-2"
@@ -179,7 +179,7 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
         </Field>
 
         <Field
-          label="Notes or source tag"
+          label="Group notes"
           htmlFor={`${uid}-description`}
           hint="Optional"
           className="sm:col-span-2"
@@ -189,36 +189,34 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
             value={description}
             onChange={(event) => setDescription(event.target.value)}
             rows={2}
-            placeholder="Who attends, where it meets, or a short source note"
+            placeholder="Who attends, what they are working on, or where you meet"
             className="field resize-y"
           />
         </Field>
 
-        <Field label="Default CEFR level" htmlFor={`${uid}-level`}>
-          <select
-            id={`${uid}-level`}
-            value={level}
-            onChange={(event) => setLevel(event.target.value as CEFRLevel)}
-            className="field"
-          >
-            {CEFR_LEVELS.map((entry) => (
-              <option key={entry} value={entry}>
-                {entry} — {LEVEL_LABELS[entry]}
-              </option>
-            ))}
-          </select>
+        <Field label="Default English level" htmlFor={`${uid}-level`}>
+          <CefrLevelSelect id={`${uid}-level`} value={level} onChange={setLevel} />
         </Field>
 
-        <Field label="Class source" htmlFor={`${uid}-source`} hint="Kept when custom">
+        <Field
+          label="School tag"
+          htmlFor={`${uid}-source`}
+          hint={selectedTag.hint ?? 'Edit tags in Settings → Tags & reports'}
+        >
           <select
             id={`${uid}-source`}
             value={source}
             onChange={(event) => setSource(event.target.value)}
             className="field"
           >
-            {options.map((entry) => (
-              <option key={entry} value={entry}>
-                {entry}
+            {!knownTag ? (
+              <option value={source}>
+                {selectedTag.emoji} {selectedTag.label}
+              </option>
+            ) : null}
+            {schoolTags.map((tag) => (
+              <option key={tag.id} value={tag.id}>
+                {tag.emoji} {tag.label}
               </option>
             ))}
           </select>
@@ -254,7 +252,7 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
       </div>
 
       <div>
-        <p className="text-[13px] font-medium text-ink-soft">Focus skills for this school</p>
+        <p className="text-[13px] font-medium text-ink-soft">Focus skills for this group</p>
         <p className="mt-0.5 text-[11px] text-ink-mute">
           Pre-selected when logging class sessions and used to suggest next-class cues.
         </p>
@@ -296,7 +294,7 @@ function SchoolForm({ initial, sourceOptions, onDone, onCancel }: SchoolFormProp
           ) : (
             <Check size={14} aria-hidden="true" />
           )}
-          {initial ? 'Save school changes' : 'Add school'}
+          {initial ? 'Save group changes' : 'Add group'}
         </button>
         <button
           type="button"
@@ -381,7 +379,7 @@ function PresetManager({
         preset.id !== editingId && preset.name.trim().toLowerCase() === trimmedName.toLowerCase(),
     )
     if (duplicate) {
-      setError('A preset with that name already exists on this school.')
+      setError('A preset with that name already exists on this group.')
       return
     }
     if (editingId) {
@@ -419,7 +417,7 @@ function PresetManager({
             Custom sub-skill presets
           </p>
           <p className="mt-0.5 max-w-xl text-[11.5px] leading-relaxed text-ink-mute">
-            Reusable mini-checklists for this school — for example Pattern Drills, Pronunciation
+            Reusable mini-checklists for this group — for example Pattern Drills, Pronunciation
             K/P/T/Th or Grammar in Use. They appear as one-tap buttons in Log session.
           </p>
         </div>
@@ -556,6 +554,259 @@ function PresetManager({
   )
 }
 
+/* ---------------------------- school tag manager ------------------------- */
+
+function SchoolTagRow({
+  tag,
+  canRemove,
+  changed,
+  onSave,
+  onRemove,
+}: {
+  tag: SchoolTag
+  canRemove: boolean
+  changed: boolean
+  onSave: (next: SchoolTag) => void
+  onRemove: () => void
+}) {
+  const [emoji, setEmoji] = useState(tag.emoji)
+  const [label, setLabel] = useState(tag.label)
+  const [hint, setHint] = useState(tag.hint ?? '')
+
+  useEffect(() => {
+    setEmoji(tag.emoji)
+    setLabel(tag.label)
+    setHint(tag.hint ?? '')
+  }, [tag.emoji, tag.label, tag.hint])
+
+  const dirty =
+    emoji.trim() !== tag.emoji || label.trim() !== tag.label || hint.trim() !== (tag.hint ?? '')
+  const validLabel = label.trim().length > 0
+
+  return (
+    <li
+      className={classNames(
+        'flex flex-col gap-2.5 rounded-2xl border p-3.5 sm:flex-row sm:items-center',
+        changed ? 'border-sage-strong/40 bg-input' : 'border-line bg-input/60',
+      )}
+    >
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        <label htmlFor={`tag-emoji-${tag.id}`} className="sr-only">
+          Emoji for {tag.label}
+        </label>
+        <input
+          id={`tag-emoji-${tag.id}`}
+          value={emoji}
+          onChange={(event) => setEmoji(event.target.value)}
+          className="field w-14 shrink-0 px-0 text-center text-[17px]"
+          maxLength={4}
+          aria-label={`Emoji for ${tag.label}`}
+        />
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <label htmlFor={`tag-label-${tag.id}`} className="sr-only">
+            Label for {tag.label}
+          </label>
+          <input
+            id={`tag-label-${tag.id}`}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+            className="field py-1.5 text-[13px]"
+            placeholder="Tag label"
+            maxLength={32}
+            autoComplete="off"
+          />
+          <label htmlFor={`tag-hint-${tag.id}`} className="sr-only">
+            Hint for {tag.label}
+          </label>
+          <input
+            id={`tag-hint-${tag.id}`}
+            value={hint}
+            onChange={(event) => setHint(event.target.value)}
+            className="field py-1.5 text-[11.5px]"
+            placeholder="Short hint (optional)"
+            maxLength={80}
+            autoComplete="off"
+          />
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-1.5">
+        <button
+          type="button"
+          disabled={!dirty || !validLabel}
+          onClick={() => {
+            if (!validLabel) return
+            onSave({
+              id: tag.id,
+              label: label.trim().slice(0, 32),
+              emoji: Array.from(emoji.trim() || '🏷️').slice(0, 2).join(''),
+              ...(hint.trim() ? { hint: hint.trim().slice(0, 80) } : {}),
+            })
+          }}
+          className="btn btn-soft px-3 py-1.5 text-[12px]"
+        >
+          <Check size={13} aria-hidden="true" />
+          Save
+        </button>
+        {canRemove ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            aria-label={`Remove ${tag.label} tag`}
+            title="Remove custom tag"
+            className="btn btn-ghost h-8 w-8 rounded-full px-0 py-0 text-danger"
+          >
+            <Trash2 size={14} aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+    </li>
+  )
+}
+
+function SchoolTagManager({
+  tags,
+  onChange,
+}: {
+  tags: SchoolTag[]
+  onChange: (next: SchoolTag[]) => void
+}) {
+  const [emoji, setEmoji] = useState('✨')
+  const [label, setLabel] = useState('')
+  const [hint, setHint] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [note, setNote] = useState<string | null>(null)
+
+  const defaultIds = useMemo(() => new Set(DEFAULT_SCHOOL_TAGS.map((tag) => tag.id)), [])
+
+  const addTag = () => {
+    const trimmed = label.trim()
+    if (!trimmed) {
+      setError('Give the new school tag a short label.')
+      return
+    }
+    if (tags.some((tag) => tag.label.toLowerCase() === trimmed.toLowerCase())) {
+      setError('A school tag with that label already exists.')
+      return
+    }
+    const id = makeSchoolTagId(trimmed, tags)
+    onChange([
+      ...tags,
+      {
+        id,
+        label: trimmed.slice(0, 32),
+        emoji: Array.from(emoji.trim() || '🏷️').slice(0, 2).join(''),
+        ...(hint.trim() ? { hint: hint.trim().slice(0, 80) } : {}),
+      },
+    ])
+    setLabel('')
+    setHint('')
+    setEmoji('✨')
+    setError(null)
+    setNote(`“${trimmed}” tag added. Pick it on students, groups and sessions.`)
+  }
+
+  const replaceTag = (next: SchoolTag) => {
+    onChange(tags.map((tag) => (tag.id === next.id ? next : tag)))
+    setNote(`“${next.label}” saved — existing records update automatically.`)
+  }
+
+  const removeTag = (tag: SchoolTag) => {
+    onChange(tags.filter((entry) => entry.id !== tag.id))
+    setNote(`“${tag.label}” tag removed.`)
+  }
+
+  const resetDefaults = () => {
+    const defaults = new Map(DEFAULT_SCHOOL_TAGS.map((tag) => [tag.id, tag]))
+    onChange(tags.map((tag) => defaults.get(tag.id) ?? tag))
+    setNote('Default tag labels and emoji restored. Custom tags were kept.')
+  }
+
+  return (
+    <div className="rounded-2xl border border-line bg-input p-4">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <p className="text-[13px] font-medium text-ink">School tags</p>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-mute">
+            Customizable labels and emoji that replace the old class source. Students, groups and
+            sessions store the stable tag id, so renaming a tag updates every badge and filter.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={resetDefaults}
+          className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
+        >
+          <RotateCcw size={12} aria-hidden="true" />
+          Reset defaults
+        </button>
+      </div>
+
+      <ul className="mt-3.5 space-y-2">
+        {tags.map((tag) => (
+          <SchoolTagRow
+            key={tag.id}
+            tag={tag}
+            changed={!defaultIds.has(tag.id)}
+            canRemove={!defaultIds.has(tag.id)}
+            onSave={replaceTag}
+            onRemove={() => removeTag(tag)}
+          />
+        ))}
+      </ul>
+
+      <div className="mt-3.5 rounded-2xl border border-dashed border-line bg-[var(--chip-bg)] p-3">
+        <p className="text-[11.5px] font-semibold text-ink-soft">Add a custom school tag</p>
+        <div className="mt-2 grid gap-2 sm:grid-cols-[64px_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <input
+            value={emoji}
+            onChange={(event) => setEmoji(event.target.value)}
+            className="field px-0 text-center text-[17px]"
+            maxLength={4}
+            aria-label="New tag emoji"
+          />
+          <input
+            value={label}
+            onChange={(event) => {
+              setLabel(event.target.value)
+              if (error) setError(null)
+            }}
+            className="field py-2 text-[13px]"
+            placeholder="e.g. Corporate"
+            maxLength={32}
+            aria-label="New tag label"
+            autoComplete="off"
+          />
+          <input
+            value={hint}
+            onChange={(event) => setHint(event.target.value)}
+            className="field py-2 text-[12.5px]"
+            placeholder="Optional hint"
+            maxLength={80}
+            aria-label="New tag hint"
+            autoComplete="off"
+          />
+          <button type="button" onClick={addTag} className="btn btn-primary px-3.5 py-2 text-[12.5px]">
+            <Plus size={14} aria-hidden="true" />
+            Add tag
+          </button>
+        </div>
+        {error ? (
+          <p role="alert" className="mt-2 text-[12px] text-danger">
+            {error}
+          </p>
+        ) : null}
+      </div>
+
+      {note ? (
+        <p role="status" className="mt-3 flex items-start gap-1.5 text-[12px] text-sage-strong">
+          <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+          {note}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
 /* ------------------------------- main page ------------------------------- */
 
 export function SettingsPage() {
@@ -591,10 +842,16 @@ export function SettingsPage() {
     setLogoUrl,
     myanmarFont,
     setMyanmarFont,
+    teacherName,
+    setTeacherName,
+    schoolTags,
+    setSchoolTags,
     chime,
   } = usePreferences()
 
   const [logoDraft, setLogoDraft] = useState(logoUrl)
+  const [teacherDraft, setTeacherDraft] = useState(teacherName)
+  const [teacherNote, setTeacherNote] = useState<string | null>(null)
   const [logoNote, setLogoNote] = useState<string | null>(null)
   const [logoError, setLogoError] = useState<string | null>(null)
   const logoFileRef = useRef<HTMLInputElement | null>(null)
@@ -656,6 +913,18 @@ export function SettingsPage() {
     chime('save')
   }
 
+  const saveTeacherName = () => {
+    const cleaned = teacherDraft.trim()
+    setTeacherName(cleaned)
+    setTeacherDraft(cleaned || DEFAULT_TEACHER_NAME)
+    setTeacherNote(
+      cleaned
+        ? `Reports will credit “${cleaned}”.`
+        : `Blank names fall back to ${DEFAULT_TEACHER_NAME}.`,
+    )
+    chime('save')
+  }
+
   const [addingSchool, setAddingSchool] = useState(false)
   const [editingSchoolId, setEditingSchoolId] = useState<string | null>(null)
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
@@ -692,11 +961,6 @@ export function SettingsPage() {
     }, 90)
     return () => window.clearTimeout(timer)
   }, [location.hash, location.key, motionEnabled])
-
-  const sourceOptions = useMemo(
-    () => collectSources(...schools, ...students, ...sessions),
-    [schools, students, sessions],
-  )
 
   const studentCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -741,7 +1005,7 @@ export function SettingsPage() {
       setSchoolNote(`${school.name} removed. Its learners are now unassigned; their sessions remain.`)
       chime('toggle')
     } catch (error) {
-      console.error('SayarLog: could not delete school.', error)
+      console.error('SayarLog: could not delete group.', error)
       setSchoolError(`Could not remove ${school.name}. Please try again.`)
     }
   }
@@ -749,7 +1013,7 @@ export function SettingsPage() {
   const handleMigrate = () => {
     const result = runMigration()
     setMigrationNote(
-      `Checked ${result.schools} school${result.schools === 1 ? '' : 's'}, ${result.students} student${
+      `Checked ${result.schools} group${result.schools === 1 ? '' : 's'}, ${result.students} student${
         result.students === 1 ? '' : 's'
       } and ${result.sessions} entr${result.sessions === 1 ? 'y' : 'ies'}${
         result.legacyDetected
@@ -780,7 +1044,7 @@ export function SettingsPage() {
       link.remove()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
       setDataNote(
-        'Export downloaded. It contains only schools (with sub-skill presets), students and sessions — no device preferences.',
+        'Export downloaded. It contains only groups (with sub-skill presets), students and sessions — no device preferences.',
       )
       chime('success')
     } catch (error) {
@@ -824,7 +1088,7 @@ export function SettingsPage() {
       const localNote =
         backend === 'cloud'
           ? 'Local cache cleared and the signed-in Firestore collections were emptied.'
-          : 'All schools, students and sessions were removed from this device.'
+          : 'All groups, students and sessions were removed from this device.'
       setResetAllOpen(false)
       setResetAllText('')
       if (result.cloudSynced) {
@@ -860,7 +1124,7 @@ export function SettingsPage() {
           </>
         }
         title="Settings"
-        subtitle="Tune how SayarLog looks and feels, manage your schools and sub-skill presets, and keep an eye on your data."
+        subtitle="Tune how SayarLog looks and feels, manage your groups, school tags and report attribution, and keep an eye on your data."
       />
 
       <nav aria-label="Settings sections" className="settings-nav flex flex-wrap gap-2">
@@ -1256,25 +1520,99 @@ export function SettingsPage() {
         </div>
       </section>
 
-      {/* Schools */}
+      {/* School tags & report attribution */}
       <section
-        id="schools"
-        aria-labelledby="schools-heading"
+        id="tags"
+        aria-labelledby="tags-heading"
+        data-tint="amber"
+        className="glass card-pad scroll-mt-24 rounded-[28px]"
+      >
+        <div>
+          <p className="eyebrow">Reports &amp; school tags</p>
+          <h2
+            id="tags-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Teacher attribution &amp; customizable tags
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Teacher name is printed on exported PNG report cards and captions. School tags replace
+            the old class source with your own labels and emoji.
+          </p>
+        </div>
+
+        <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
+          <div className="rounded-2xl border border-line bg-input p-4">
+            <p className="detail-label">Teacher attribution</p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
+              Defaults to <span className="font-medium text-ink">{DEFAULT_TEACHER_NAME}</span>.
+              Shown as “Prepared by …” on the Overall Progress and Daily Session report cards.
+            </p>
+            <label htmlFor="settings-teacher-name" className="sr-only">
+              Teacher name
+            </label>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="settings-teacher-name"
+                value={teacherDraft}
+                onChange={(event) => {
+                  setTeacherDraft(event.target.value)
+                  setTeacherNote(null)
+                }}
+                placeholder={DEFAULT_TEACHER_NAME}
+                maxLength={48}
+                className="field flex-1"
+                autoComplete="off"
+              />
+              <button
+                type="button"
+                onClick={saveTeacherName}
+                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+              >
+                <Check size={14} aria-hidden="true" />
+                Save name
+              </button>
+            </div>
+            {teacherNote ? (
+              <p role="status" className="mt-2 flex items-start gap-1.5 text-[12px] text-sage-strong">
+                <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                {teacherNote}
+              </p>
+            ) : null}
+            <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-2 text-[11.5px] text-ink-mute">
+              Preview badge:{' '}
+              <span className="font-medium text-ink">
+                Prepared by {teacherName || DEFAULT_TEACHER_NAME}
+              </span>
+            </p>
+          </div>
+
+          <SchoolTagManager tags={schoolTags} onChange={setSchoolTags} />
+        </div>
+      </section>
+
+      {/* Hidden legacy anchor so older #schools links land on Groups */}
+      <span id="schools" aria-hidden="true" />
+
+      {/* Groups */}
+      <section
+        id="groups"
+        aria-labelledby="groups-heading"
         data-tint="sage"
         className="glass card-pad scroll-mt-24 rounded-[28px]"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="eyebrow">Schools &amp; classes</p>
+            <p className="eyebrow">Groups &amp; classes</p>
             <h2
-              id="schools-heading"
+              id="groups-heading"
               className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
             >
-              Manage schools manually
+              Manage groups manually
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-              Add the schools, classes or cohorts you teach, with their own level, schedule,
-              timezone, class source and focus skills. Removing a school unassigns its learners
+              Add the groups, classes or cohorts you teach, with their own level, schedule,
+              timezone, school tag and focus skills. Removing a group unassigns its learners
               but keeps all of their session history.
             </p>
           </div>
@@ -1289,7 +1627,7 @@ export function SettingsPage() {
               className="btn btn-primary px-3.5 py-2 text-[12.5px]"
             >
               <Plus size={14} aria-hidden="true" />
-              Add school
+              Add group
             </button>
           ) : null}
         </div>
@@ -1313,18 +1651,17 @@ export function SettingsPage() {
         {addingSchool ? (
           <div className="mt-4 rounded-2xl border border-sage-strong/30 bg-input p-4 sm:p-5">
             <div className="mb-3 flex items-center justify-between gap-2">
-              <h3 className="font-display text-[18px] font-medium text-ink">New school</h3>
+              <h3 className="font-display text-[18px] font-medium text-ink">New group</h3>
               <button
                 type="button"
                 onClick={() => setAddingSchool(false)}
-                aria-label="Close new school form"
+                aria-label="Close new group form"
                 className="-m-1 rounded-full p-1 text-ink-mute transition-colors hover:bg-sage-soft hover:text-ink"
               >
                 <X size={16} aria-hidden="true" />
               </button>
             </div>
             <SchoolForm
-              sourceOptions={sourceOptions}
               onDone={(message) => {
                 setAddingSchool(false)
                 setSchoolNote(message)
@@ -1339,9 +1676,9 @@ export function SettingsPage() {
             <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-sage-soft text-sage-strong">
               <SchoolIcon size={18} aria-hidden="true" />
             </span>
-            <p className="mt-3 font-display text-[18px] font-medium text-ink">No schools yet</p>
+            <p className="mt-3 font-display text-[18px] font-medium text-ink">No groups yet</p>
             <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">
-              Add your first school or class so learners can be assigned to it.
+              Add your first group or class so learners can be assigned to it.
             </p>
           </div>
         ) : (
@@ -1378,7 +1715,6 @@ export function SettingsPage() {
                       <SchoolForm
                         key={school.id}
                         initial={school}
-                        sourceOptions={sourceOptions}
                         onDone={(message) => {
                           setEditingSchoolId(null)
                           setSchoolNote(message)
@@ -1411,7 +1747,7 @@ export function SettingsPage() {
                               setSchoolNote(null)
                             }}
                             aria-label={`Edit ${school.name}`}
-                            title="Edit school"
+                            title="Edit group"
                             className="btn btn-ghost h-8 w-8 rounded-full px-0 py-0"
                           >
                             <Pencil size={14} aria-hidden="true" />
@@ -1420,7 +1756,7 @@ export function SettingsPage() {
                             type="button"
                             onClick={() => setPendingDeleteId(pendingDelete ? null : school.id)}
                             aria-label={`Remove ${school.name}`}
-                            title="Remove school"
+                            title="Remove group"
                             className="btn btn-ghost h-8 w-8 rounded-full px-0 py-0 text-danger"
                           >
                             <Trash2 size={14} aria-hidden="true" />
@@ -1495,7 +1831,7 @@ export function SettingsPage() {
                               className="btn btn-danger px-3 py-1.5 text-[12px]"
                             >
                               <Trash2 size={13} aria-hidden="true" />
-                              Yes, remove school
+                              Yes, remove group
                             </button>
                             <button
                               type="button"
@@ -1624,7 +1960,7 @@ export function SettingsPage() {
 
         <div className="density-grid mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
           {[
-            { label: 'Schools', value: schools.length },
+            { label: 'Groups', value: schools.length },
             { label: 'Students', value: students.length },
             { label: 'Session entries', value: sessions.length },
             { label: 'Scored entries', value: scoredCount },
@@ -1642,8 +1978,8 @@ export function SettingsPage() {
 
         <p className="mt-3 text-[11.5px] leading-relaxed text-ink-mute">
           {backend === 'cloud'
-            ? 'Reads and writes sync in realtime through Firestore with IndexedDB offline persistence. The schools collection keeps the legacy "groups" name so older cloud notebooks load unchanged.'
-            : 'Everything is saved in this browser under "sayarlog:data:v1" (schools, students and sessions). Clear your browser storage to start from fresh sample data, or use the actions below.'}
+            ? 'Reads and writes sync in realtime through Firestore with IndexedDB offline persistence. Groups keep the legacy "groups" collection name so older cloud notebooks load unchanged.'
+            : 'Everything is saved in this browser under "sayarlog:data:v1" (groups, students and sessions). Clear your browser storage to start from fresh sample data, or use the actions below.'}
         </p>
 
         {migrationNote ? (
@@ -1695,7 +2031,7 @@ export function SettingsPage() {
           ) : (
             <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-danger/30 bg-[var(--chip-bg)] px-3 py-1.5">
               <span className="text-[12px] text-ink-soft">
-                Restore built-in sample schools, students and sessions?
+                Restore built-in sample groups, students and sessions?
               </span>
               <button
                 type="button"
@@ -1734,7 +2070,7 @@ export function SettingsPage() {
           </button>
         </div>
         <p className="mt-2.5 text-[11px] leading-relaxed text-ink-mute">
-          Exports include only schools (with their saved sub-skill presets), students and
+          Exports include only groups (with their saved sub-skill presets), students and
           sessions. Device preferences are never exported.
           {backend === 'cloud'
             ? ' Restoring sample data writes the fixed sample records into Firestore but does not delete any other records.'
@@ -1807,9 +2143,10 @@ export function SettingsPage() {
           <div className="rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">CEFR pathway</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-              Learners move through A1 to C2 with optional sub-levels (Pre-A1 through C2) and a
-              target level. Each session is assessed against the learner&apos;s current level, and
-              checklists adapt their guidance to three CEFR bands: Pre-A1/A1, A2/B1 and B2/C2.
+              Learners move through one unified 12-step CEFR scale — Pre-A1, A1.1, A1.2, A2.1,
+              A2.2, B1.1, B1.2, B2.1, B2.2, C1.1, C1.2 and C2 — with a target level. Each
+              session inherits the learner&apos;s current level and checklists adapt their guidance
+              to three CEFR bands: Pre-A1/A1, A2/B1 and B2/C2.
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-input p-4">
@@ -1876,7 +2213,7 @@ export function SettingsPage() {
             </div>
 
             <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">
-              This permanently removes every school (including its sub-skill presets), every
+              This permanently removes every group (including its sub-skill presets), every
               student and every session from this device&apos;s cache
               {backend === 'cloud' ? ' and from the signed-in Firestore collections' : ''}. It
               cannot be undone. Theme and sound preferences stay as they are.

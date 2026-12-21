@@ -1,66 +1,135 @@
 import {
-  DEFAULT_CLASS_SOURCE,
-  STANDARD_CLASS_SOURCES,
+  DEFAULT_SCHOOL_TAG,
+  DEFAULT_SCHOOL_TAGS,
   type ClassSource,
   type School,
+  type SchoolTag,
   type Student,
 } from '../types'
 
-export const CLASS_SOURCES: readonly ClassSource[] = STANDARD_CLASS_SOURCES
 export const DEFAULT_FOCUS_SKILLS = ['Speaking', 'Grammar'] as const
 
-export interface SourceInfo {
-  label: string
-  hint: string
+/** Legacy class-source codes mapped to the default school tags. */
+export const LEGACY_SOURCE_TAG_MAP: Record<string, string> = {
+  SLM: 'private',
+  'Self Study MM': 'centre',
+  N2LS: 'club',
+  General: 'school',
+  Cohort: 'school',
+  Workshop: 'centre',
+  Private: 'private',
+  School: 'school',
+  Centre: 'centre',
+  Center: 'centre',
+  Club: 'club',
 }
 
-export const SOURCE_INFO: Record<string, SourceInfo> = {
-  SLM: {
-    label: 'SLM',
-    hint: '1-on-1 school track — grammar and speaking',
-  },
-  'Self Study MM': {
-    label: 'Self Study MM',
-    hint: 'Myanmar self-study programme',
-  },
-  N2LS: {
-    label: 'N2LS',
-    hint: 'Community school sessions',
-  },
-  Private: {
-    label: 'Private',
-    hint: 'Private tuition',
-  },
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
 }
 
-export function sourceHint(source: ClassSource): string {
-  return SOURCE_INFO[source]?.hint ?? 'Custom class source'
+/** Human-friendly fallback label for an unknown tag id. */
+export function prettifyTagLabel(value: string): string {
+  const trimmed = value.trim()
+  if (!trimmed) return 'School tag'
+  if (LEGACY_SOURCE_TAG_MAP[trimmed]) {
+    const mapped = DEFAULT_SCHOOL_TAGS.find((tag) => tag.id === LEGACY_SOURCE_TAG_MAP[trimmed])
+    if (mapped) return mapped.label
+  }
+  return trimmed
+    .replace(/^custom-/, '')
+    .replace(/[-_]+/g, ' ')
+    .replace(/\b\w/g, (char) => char.toUpperCase())
 }
 
+/**
+ * Normalize any stored school-tag value (legacy code, default label, custom id)
+ * into a tag id. Unknown values are preserved so custom tags never disappear.
+ */
 export function normalizeClassSource(
   value: unknown,
-  fallback: ClassSource = DEFAULT_CLASS_SOURCE,
+  fallback: ClassSource = DEFAULT_SCHOOL_TAG,
 ): ClassSource {
-  return typeof value === 'string' && value.trim().length > 0 ? value.trim() : fallback
+  if (typeof value !== 'string') return fallback
+  const trimmed = value.trim()
+  if (!trimmed) return fallback
+  if (LEGACY_SOURCE_TAG_MAP[trimmed]) return LEGACY_SOURCE_TAG_MAP[trimmed]
+  const lower = trimmed.toLowerCase()
+  const match = DEFAULT_SCHOOL_TAGS.find(
+    (tag) => tag.id === lower || tag.label.toLowerCase() === lower,
+  )
+  if (match) return match.id
+  if (LEGACY_SOURCE_TAG_MAP[lower]) return LEGACY_SOURCE_TAG_MAP[lower]
+  return trimmed
 }
 
-/** Unique list of standard sources plus any custom sources present in data. */
+/** Find a tag definition for a stored value, falling back to a neutral badge. */
+export function resolveSchoolTag(source: unknown, tags: readonly SchoolTag[]): SchoolTag {
+  const raw = typeof source === 'string' ? source.trim() : ''
+  const id = normalizeClassSource(raw || DEFAULT_SCHOOL_TAG)
+  const direct = tags.find((tag) => tag.id === id)
+  if (direct) return direct
+  const byLabel = tags.find(
+    (tag) =>
+      tag.label.toLowerCase() === raw.toLowerCase() ||
+      tag.label.toLowerCase() === id.toLowerCase(),
+  )
+  if (byLabel) return byLabel
+  return {
+    id,
+    label: prettifyTagLabel(raw || id),
+    emoji: '🏷️',
+    hint: 'Custom school tag',
+  }
+}
+
+export function sourceHint(
+  source: ClassSource,
+  tags: readonly SchoolTag[] = DEFAULT_SCHOOL_TAGS,
+): string {
+  return resolveSchoolTag(source, tags).hint ?? 'School tag'
+}
+
+/** Unique list of default tag ids + custom tag ids + any tag ids present in data. */
 export function collectSources(
-  ...items: Array<{ source?: string | null } | string | null | undefined>
+  ...items: Array<
+    | { source?: string | null }
+    | string
+    | null
+    | undefined
+    | readonly SchoolTag[]
+  >
 ): ClassSource[] {
-  const present = new Set<ClassSource>(STANDARD_CLASS_SOURCES)
+  const present = new Set<ClassSource>(DEFAULT_SCHOOL_TAGS.map((tag) => tag.id))
   items.forEach((item) => {
-    const value = typeof item === 'string' ? item : item?.source
-    if (typeof value === 'string' && value.trim()) present.add(value.trim())
+    if (!item) return
+    if (typeof item === 'string') {
+      if (item.trim()) present.add(normalizeClassSource(item))
+      return
+    }
+    if (Array.isArray(item)) {
+      ;(item as readonly SchoolTag[]).forEach((tag) => {
+        if (tag && typeof tag.id === 'string' && tag.id.trim()) present.add(tag.id)
+      })
+      return
+    }
+    const value = (item as { source?: string | null }).source
+    if (typeof value === 'string' && value.trim()) present.add(normalizeClassSource(value))
   })
-  return [
-    ...STANDARD_CLASS_SOURCES,
-    ...[...present].filter((source) => !(STANDARD_CLASS_SOURCES as readonly string[]).includes(source)),
-  ]
+  return [...present]
 }
 
-export function effectiveStudentSource(student?: Student | null, school?: School | null): ClassSource {
-  return normalizeClassSource(student?.source, normalizeClassSource(school?.source, DEFAULT_CLASS_SOURCE))
+export function effectiveStudentSource(
+  student?: Student | null,
+  school?: School | null,
+): ClassSource {
+  return normalizeClassSource(
+    student?.source,
+    normalizeClassSource(school?.source, DEFAULT_SCHOOL_TAG),
+  )
 }
 
 export function sessionSourceFallback(
@@ -71,4 +140,14 @@ export function sessionSourceFallback(
   const student = students.find((item) => item.id === studentId)
   const school = student ? schools.find((item) => item.id === student.schoolId) : undefined
   return effectiveStudentSource(student, school)
+}
+
+/** Generate a stable, unique custom tag id from its label. */
+export function makeSchoolTagId(label: string, existing: readonly SchoolTag[]): string {
+  const base = slugify(label) || 'tag'
+  const taken = new Set(existing.map((tag) => tag.id))
+  if (!taken.has(base)) return base
+  let suffix = 2
+  while (taken.has(`${base}-${suffix}`)) suffix += 1
+  return `${base}-${suffix}`
 }

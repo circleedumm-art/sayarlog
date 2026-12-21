@@ -30,9 +30,7 @@ import {
 } from 'lucide-react'
 import {
   BAND_CLASS,
-  CEFR_LEVELS,
   LEVEL_INFO,
-  LEVEL_LABELS,
   SKILLS,
   SKILL_META,
   getScoreBand,
@@ -40,10 +38,8 @@ import {
 } from '../data/cefr'
 import {
   ATTENDANCE_STATUSES,
-  CEFR_SUB_LEVELS,
   type AttendanceStatus,
   type CEFRLevel,
-  type CEFRSubLevel,
   type ClassSource,
   type Skill,
   type SessionLog,
@@ -53,7 +49,8 @@ import {
   type TrafficLight,
 } from '../types'
 import {
-  FLAG_ERROR_TAGS,
+  FLAG_ERROR_GROUPS,
+  LESSON_REFLECTION_TEMPLATES,
   bandForLevel,
   buildSkillPercentages,
   calculateOverallPercentage,
@@ -67,7 +64,7 @@ import {
   SKILL_TEACHING_GUIDES,
   type SubskillDraftItem,
 } from '../data/subskillChecklists'
-import { CLASS_SOURCES, DEFAULT_FOCUS_SKILLS, sourceHint } from '../data/sources'
+import { DEFAULT_FOCUS_SKILLS, effectiveStudentSource, resolveSchoolTag, sourceHint } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import { buildNextClassCue, buildSessionRecap, greenWinChecks } from '../lib/cues'
 import { RECAP_LABELS, SHARE_LANG_LABELS, subskillLabel, type ShareLang } from '../lib/i18n'
@@ -120,7 +117,7 @@ const CLASS_ATTENDANCE_DEFAULT: Record<string, AttendanceStatus> = {}
 
 export function LogSessionPage() {
   const { students, schools, sessions, status, addSession, updateStudent } = useData()
-  const { chime, motionEnabled } = usePreferences()
+  const { chime, motionEnabled, schoolTags } = usePreferences()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const studentParam = searchParams.get('student') ?? ''
@@ -137,9 +134,7 @@ export function LogSessionPage() {
   const [date, setDate] = useState(todayInputValue())
   const [duration, setDuration] = useState(initialDuration)
   const [duplicateNote, setDuplicateNote] = useState<string | null>(null)
-  const [source, setSource] = useState<ClassSource>('SLM')
-  const [levelOverride, setLevelOverride] = useState<CEFRLevel | null>(null)
-  const [subLevel, setSubLevel] = useState<CEFRSubLevel | ''>('')
+  const [source, setSource] = useState<ClassSource>('school')
   const [selectedSkills, setSelectedSkills] = useState<Skill[]>([])
   const [drafts, setDrafts] = useState<DraftBySkill>(() => createAllSkillDrafts('A2/B1'))
   const [lessonTopic, setLessonTopic] = useState('')
@@ -185,12 +180,13 @@ export function LogSessionPage() {
     [students, classSchoolId],
   )
 
+  // Level is inherited from the learner's profile (or the group in class mode),
+  // never chosen separately on the log screen.
   const effectiveLevel: CEFRLevel =
     mode === 'class'
-      ? (classSchool?.level ?? 'B1')
-      : (levelOverride ?? selectedStudent?.level ?? 'B1')
-  const effectiveSubLevel = mode === 'class' ? undefined : subLevel || undefined
-  const effectiveBand = bandForLevel(effectiveLevel, effectiveSubLevel)
+      ? (classSchool?.level ?? 'A1.1')
+      : (selectedStudent?.level ?? 'A1.1')
+  const effectiveBand = bandForLevel(effectiveLevel)
 
   const today = todayInputValue()
   const durationNumber = Number(duration)
@@ -199,15 +195,12 @@ export function LogSessionPage() {
     (student: Student) => {
       const school = schoolById.get(student.schoolId)
       const focusSkills: Skill[] = student.focusSkills ?? []
-      const studentSubLevel = student.subLevel ?? ''
-      const band = bandForLevel(student.level, studentSubLevel || undefined)
+      const band = bandForLevel(student.level)
 
       setStudentId(student.id)
       setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
       setDrafts(createAllSkillDrafts(band))
-      setLevelOverride(null)
-      setSubLevel(studentSubLevel)
-      setSource(student.source || school?.source || 'SLM')
+      setSource(effectiveStudentSource(student, school))
       setAttendance('present')
       setLessonTopic('')
       setNextLessonTopic(student.nextLessonTopic ?? '')
@@ -236,12 +229,10 @@ export function LogSessionPage() {
           ? school.focusSkills
           : [...DEFAULT_FOCUS_SKILLS]
       const members = students.filter((student) => student.schoolId === nextSchoolId)
-      const band = bandForLevel(school?.level ?? 'A1')
+      const band = bandForLevel(school?.level ?? 'A1.1')
 
       setClassSchoolId(nextSchoolId)
-      setSource(school?.source ?? 'SLM')
-      setLevelOverride(null)
-      setSubLevel('')
+      setSource(school?.source ?? 'school')
       setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
       setDrafts(createAllSkillDrafts(band))
       setLessonTopic('')
@@ -352,9 +343,7 @@ export function LogSessionPage() {
       applyStudent(student)
     } else {
       setSelectedSkills([])
-      setLevelOverride(null)
-      setSubLevel('')
-      setSource('SLM')
+      setSource('school')
       setLessonTopic('')
       setNextLessonTopic('')
       setAttendance('present')
@@ -395,29 +384,6 @@ export function LogSessionPage() {
     }))
   }
 
-  const handleLevelChange = (next: CEFRLevel) => {
-    setLevelOverride(next)
-    setSubLevel('')
-  }
-
-  const handleSubLevelChange = (next: CEFRSubLevel | '') => {
-    setSubLevel(next)
-    if (!next) return
-    const prefix = next === 'Pre-A1' ? 'A1' : next.split('.')[0]
-    if ((CEFR_LEVELS as readonly string[]).includes(prefix)) {
-      setLevelOverride(prefix as CEFRLevel)
-    }
-  }
-
-  /** One unified selector: a plain CEFR level or any fine-grained sub-level. */
-  const handleCefrChoice = (value: string) => {
-    if ((CEFR_SUB_LEVELS as readonly string[]).includes(value)) {
-      handleSubLevelChange(value as CEFRSubLevel)
-    } else if ((CEFR_LEVELS as readonly string[]).includes(value)) {
-      handleLevelChange(value as CEFRLevel)
-    }
-  }
-
   // Most recent session for the selected learner — powers "Duplicate last setup".
   const lastSession = useMemo(() => {
     if (!selectedStudent) return null
@@ -430,10 +396,7 @@ export function LogSessionPage() {
   const duplicateLastSetup = () => {
     if (!lastSession) return
     setDuration(String(lastSession.durationMin))
-    setSource(lastSession.source)
     setSelectedSkills(SKILLS.filter((skill) => skillsForSession(lastSession).includes(skill)))
-    setLevelOverride(lastSession.level)
-    setSubLevel(lastSession.subLevel ?? '')
     setTask(lastSession.task ?? '')
     setHomeworkNote(lastSession.homeworkNote ?? '')
     setNextClassCue(lastSession.nextClassCue ?? '')
@@ -638,6 +601,13 @@ export function LogSessionPage() {
     }
   }
 
+  const appendReflection = (template: string) => {
+    setNotes((current) => {
+      const trimmed = current.trimEnd()
+      return trimmed ? `${trimmed}\n${template}` : template
+    })
+  }
+
   const cleanSkillNotes = (): Partial<Record<Skill, string>> | undefined => {
     const cleaned: Partial<Record<Skill, string>> = {}
     ;(Object.keys(skillNotes) as Skill[]).forEach((skill) => {
@@ -703,7 +673,6 @@ export function LogSessionPage() {
           score: overall,
           durationMin: Math.round(durationNumber),
           level: effectiveLevel,
-          subLevel: effectiveSubLevel,
           source,
           subskillChecks: attendanceOnly ? [] : selectedChecks,
           skillPercentages: attendanceOnly ? {} : skillPercentages,
@@ -733,9 +702,9 @@ export function LogSessionPage() {
     }
 
     // ------------------------------ class mode ------------------------------
-    if (!classSchool) nextErrors.school = 'Choose a school or class for this register.'
+    if (!classSchool) nextErrors.school = 'Choose a group or class for this register.'
     else if (classStudents.length === 0) {
-      nextErrors.classStudents = 'This school has no students yet — add a student to it first.'
+      nextErrors.classStudents = 'This group has no students yet — add a student to it first.'
     }
     setErrors(nextErrors)
     if (!classSchool || classStudents.length === 0 || Object.keys(nextErrors).length > 0) return
@@ -775,7 +744,6 @@ export function LogSessionPage() {
           score: overall,
           durationMin: Math.round(durationNumber),
           level: effectiveLevel,
-          subLevel: effectiveSubLevel,
           source,
           subskillChecks: scored ? selectedChecks : [],
           skillPercentages: scored ? skillPercentages : {},
@@ -807,8 +775,8 @@ export function LogSessionPage() {
   }
 
   const noStudents = students.length === 0
-  const knownSource = (CLASS_SOURCES as readonly string[]).includes(source)
   const selectedSkillLabels = SKILLS.filter((skill) => selectedSkills.includes(skill))
+  const selectedTag = resolveSchoolTag(source, schoolTags)
 
   if (status === 'loading') return <PageLoader />
 
@@ -1077,7 +1045,7 @@ export function LogSessionPage() {
       <PageHeader
         eyebrow="Log Session"
         title="One session, focused skills"
-        subtitle="Log an individual micro-assessment or a whole school/class register with attendance, lesson topics and traffic-light checks."
+        subtitle="Log an individual micro-assessment or a whole group/class register with attendance, lesson topics and traffic-light checks."
       />
 
       {noStudents ? (
@@ -1177,7 +1145,7 @@ export function LogSessionPage() {
                 <p className="text-[11.5px] leading-snug text-ink-mute">
                   {mode === 'individual'
                     ? 'One learner and their assessed skills.'
-                    : 'A school or class register — attendance plus an optional shared checklist.'}
+                    : 'A group or class register — attendance plus an optional shared checklist.'}
                 </p>
               </div>
               <div className="segmented self-start sm:self-auto" role="group" aria-label="Session type">
@@ -1195,7 +1163,7 @@ export function LogSessionPage() {
                   onClick={() => switchMode('class')}
                 >
                   <Users size={13} aria-hidden="true" />
-                  School / class
+                  Group / class
                 </button>
               </div>
             </div>
@@ -1218,9 +1186,9 @@ export function LogSessionPage() {
                       return (
                         <option key={student.id} value={student.id}>
                           {student.name}
-                          {student.nameMy ? ` (${student.nameMy})` : ''} · {school?.name ?? 'No school'} ·{' '}
-                          {student.level}
-                          {student.subLevel ? ` ${student.subLevel}` : ''} · {student.source}
+                          {student.nameMy ? ` (${student.nameMy})` : ''} · {school?.name ?? 'No group'} ·{' '}
+                          {student.level} ·{' '}
+                          {resolveSchoolTag(effectiveStudentSource(student, school), schoolTags).label}
                         </option>
                       )
                     })}
@@ -1239,12 +1207,12 @@ export function LogSessionPage() {
                     </button>
                     <span className="text-[11.5px] leading-snug text-ink-mute">
                       {duplicateNote ??
-                        `Reuses duration, skills, source, task and level from the last session (${formatRelativeDate(lastSession.date)}).`}
+                        `Reuses duration, skills, task and checks from the last session (${formatRelativeDate(lastSession.date)}).`}
                     </span>
                   </div>
                 ) : null}
 
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Field label="Date" htmlFor="session-date" error={errors.date}>
                     <input
                       id="session-date"
@@ -1286,51 +1254,37 @@ export function LogSessionPage() {
                     </div>
                   </Field>
 
-                  <Field
-                    label="CEFR level"
-                    htmlFor="session-cefr"
-                    hint={
-                      subLevel
-                        ? 'Sub-level · sets checklist guidance'
-                        : levelOverride
-                          ? 'Custom for this session'
-                          : 'Defaults to student'
-                    }
-                    className="sm:col-span-2"
-                  >
-                    <select
-                      id="session-cefr"
-                      value={subLevel || effectiveLevel}
-                      onChange={(event) => handleCefrChoice(event.target.value)}
-                      className="field"
-                    >
-                      <optgroup label="Level only">
-                        {CEFR_LEVELS.map((code) => (
-                          <option key={code} value={code}>
-                            {LEVEL_LABELS[code]}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="Sub-levels">
-                        {CEFR_SUB_LEVELS.map((code) => (
-                          <option key={code} value={code}>
-                            {code}
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
-                  </Field>
+                  <div>
+                    <p className="text-[13px] font-medium text-ink-soft">English level</p>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 rounded-xl border border-line bg-input px-3 py-2">
+                      <LevelBadge level={effectiveLevel} />
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-ink-mute">
+                        From {selectedStudent ? 'profile' : 'learner'}
+                      </span>
+                      {selectedStudent ? (
+                        <Link
+                          to={`/students/${selectedStudent.id}?edit=profile`}
+                          className="text-[11.5px] font-medium text-sage-strong hover:underline"
+                        >
+                          Edit profile
+                        </Link>
+                      ) : null}
+                    </div>
+                    <p className="mt-1 text-[11px] leading-snug text-ink-mute">
+                      Inherited from the student profile · checklist guidance follows it automatically.
+                    </p>
+                  </div>
                 </div>
               </>
             ) : (
               <>
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,0.7fr)]">
-                  <Field label="School / class" htmlFor="session-school" error={errors.school}>
+                  <Field label="Group / class" htmlFor="session-school" error={errors.school}>
                     {schools.length === 0 ? (
                       <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[12.5px] text-ink-soft">
-                        No schools yet.{' '}
-                        <Link to="/settings#schools" className="font-medium text-sage-strong underline">
-                          Add a school in Settings
+                        No groups yet.{' '}
+                        <Link to="/settings#groups" className="font-medium text-sage-strong underline">
+                          Add a group in Settings
                         </Link>{' '}
                         first.
                       </p>
@@ -1343,7 +1297,7 @@ export function LogSessionPage() {
                         aria-invalid={errors.school ? 'true' : undefined}
                       >
                         <option value="" disabled>
-                          Select a school…
+                          Select a group…
                         </option>
                         {schools.map((school) => {
                           const count = students.filter((student) => student.schoolId === school.id).length
@@ -1401,27 +1355,29 @@ export function LogSessionPage() {
                     </div>
                   </Field>
 
-                  <Field label="CEFR level" htmlFor="class-level" hint="From school">
-                    <select id="class-level" value={effectiveLevel} disabled className="field">
-                      {CEFR_LEVELS.map((code) => (
-                        <option key={code} value={code}>
-                          {LEVEL_LABELS[code]}
-                        </option>
-                      ))}
-                    </select>
+                  <Field label="English level" htmlFor="class-level" hint="From group profile">
+                    <div
+                      id="class-level"
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-line bg-input px-3 py-2"
+                    >
+                      <LevelBadge level={effectiveLevel} />
+                      <span className="text-[11px] text-ink-mute">Inherited from group</span>
+                    </div>
                   </Field>
 
-                  <Field label="Class source" htmlFor="class-source" hint={sourceHint(source)}>
+                  <Field label="School tag" htmlFor="class-source" hint={sourceHint(source, schoolTags)}>
                     <select
                       id="class-source"
                       value={source}
                       onChange={(event) => setSource(event.target.value as ClassSource)}
                       className="field"
                     >
-                      {!knownSource ? <option value={source}>{source}</option> : null}
-                      {CLASS_SOURCES.map((option) => (
-                        <option key={option} value={option}>
-                          {option}
+                      {!schoolTags.some((tag) => tag.id === source) ? (
+                        <option value={source}>{selectedTag.emoji} {selectedTag.label}</option>
+                      ) : null}
+                      {schoolTags.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.emoji} {option.label}
                         </option>
                       ))}
                     </select>
@@ -1454,7 +1410,7 @@ export function LogSessionPage() {
 
                     {classStudents.length === 0 ? (
                       <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-3 text-[12.5px] text-ink-soft">
-                        This school has no students yet. Add students to {classSchool.name} from the
+                        This group has no students yet. Add students to {classSchool.name} from the
                         dashboard first.
                       </p>
                     ) : (
@@ -1473,7 +1429,6 @@ export function LogSessionPage() {
                                 <p className="truncate text-[11px] text-ink-mute">
                                   {student.nameMy ? `${student.nameMy} · ` : ''}
                                   {student.level}
-                                  {student.subLevel ? ` ${student.subLevel}` : ''}
                                 </p>
                               </div>
                             </div>
@@ -1554,7 +1509,7 @@ export function LogSessionPage() {
             ) : (
               <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[12px] leading-relaxed text-ink-soft">
                 <span className="font-medium text-ink">Class register:</span> every student in the
-                school gets one entry. If you rate the shared checklist below, each Present or Late
+                group gets one entry. If you rate the shared checklist below, each Present or Late
                 student receives that scored assessment; otherwise the register is saved as
                 attendance-only for everyone.
               </p>
@@ -1600,7 +1555,7 @@ export function LogSessionPage() {
                   </div>
                   <p className="text-[11.5px] leading-snug text-ink-mute">
                     {mode === 'class'
-                      ? `Pre-selected from ${classSchool?.name ?? 'the school'}’s focus skills. Rated checks are shared by Present & Late students.`
+                      ? `Pre-selected from ${classSchool?.name ?? 'the group'}’s focus skills. Rated checks are shared by Present & Late students.`
                       : `Pre-selected from ${selectedStudent ? `${selectedStudent.name.split(' ')[0]}’s` : 'the learner’s'} focus skills. Toggle any subset for this one entry — no duplicate sessions needed.`}
                   </p>
                   {errors.skills ? (
@@ -1616,8 +1571,8 @@ export function LogSessionPage() {
                       <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
                         <ListChecks size={14} className="text-sage-strong" aria-hidden="true" />
                         {mode === 'class'
-                          ? `${classSchool?.name ?? 'School'} presets`
-                          : `${selectedSchool?.name ?? 'School'} presets`}
+                          ? `${classSchool?.name ?? 'Group'} presets`
+                          : `${selectedSchool?.name ?? 'Group'} presets`}
                       </p>
                       <span className="text-[11px] text-ink-mute">
                         One tap adds the mini-checklist
@@ -1795,6 +1750,23 @@ export function LogSessionPage() {
                 className="field min-h-[88px] resize-y"
                 placeholder="What went well? What should the next session focus on?"
               />
+              <div className="mt-2">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                  Reflection starters · tap to add
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {LESSON_REFLECTION_TEMPLATES.map((template) => (
+                    <button
+                      key={template}
+                      type="button"
+                      onClick={() => appendReflection(template)}
+                      className="rounded-full border border-line bg-glass px-2.5 py-1 text-[11px] font-medium text-ink-soft transition-colors duration-150 hover:border-sage hover:text-sage-strong"
+                    >
+                      + {template}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </Field>
 
             {/* Collapsible L1 error drawer — hidden by default */}
@@ -1831,23 +1803,36 @@ export function LogSessionPage() {
               {flagDrawerOpen ? (
                 <div id="flag-error-drawer" className="mt-3 space-y-3">
                   <p className="text-[12px] leading-relaxed text-ink-mute">
-                    Tap a tag to attach it to this session, or add your own wording.
+                    Tap a tag to attach it to this session, or add your own wording. Error tags are
+                    internal: they stay off student-facing reports unless you explicitly include them.
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {FLAG_ERROR_TAGS.map((tag) => {
-                      const active = flaggedErrors.includes(tag)
-                      return (
-                        <button
-                          key={tag}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => toggleFlag(tag)}
-                          className={classNames('flag-tag', active && 'flag-tag-active')}
-                        >
-                          {tag}
-                        </button>
-                      )
-                    })}
+                  <div className="space-y-3">
+                    {FLAG_ERROR_GROUPS.map((group) => (
+                      <div key={group.id}>
+                        <p className="text-[11px] font-semibold text-ink-soft">
+                          {group.label}{' '}
+                          <span className="font-normal text-ink-mute">
+                            · {group.tags.length} tags
+                          </span>
+                        </p>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {group.tags.map((tag) => {
+                            const active = flaggedErrors.includes(tag)
+                            return (
+                              <button
+                                key={tag}
+                                type="button"
+                                aria-pressed={active}
+                                onClick={() => toggleFlag(tag)}
+                                className={classNames('flag-tag', active && 'flag-tag-active')}
+                              >
+                                {tag}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                   <div className="flex items-center gap-2">
                     <label htmlFor="session-custom-flag" className="sr-only">
@@ -1995,7 +1980,6 @@ export function LogSessionPage() {
                       </p>
                       <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                         <LevelBadge level={effectiveLevel} />
-                        {subLevel ? <span className="chip px-1.5 py-0.5">{subLevel}</span> : null}
                         <SourceBadge source={source} />
                       </div>
                     </div>
@@ -2009,7 +1993,7 @@ export function LogSessionPage() {
                     </span>
                     <div className="min-w-0">
                       <p className="truncate text-sm font-semibold leading-tight text-ink">
-                        {classSchool?.name ?? 'Select a school'}
+                        {classSchool?.name ?? 'Select a group'}
                       </p>
                       <p className="mt-0.5 truncate text-[11.5px] text-ink-mute">
                         {classSchool?.schedule || 'Class register'}
@@ -2267,7 +2251,9 @@ export function LogSessionPage() {
                                 : session.lessonTopic || sessionSkills.join(' + ')}
                             </p>
                             <p className="truncate text-[11px] text-ink-mute">
-                              {formatRelativeDate(session.date)} · {session.source}
+                              {formatRelativeDate(session.date)} ·{' '}
+                              {resolveSchoolTag(session.source, schoolTags).emoji}{' '}
+                              {resolveSchoolTag(session.source, schoolTags).label}
                               {isRegister ? ` · ${session.attendance}` : ''}
                             </p>
                           </div>
@@ -2300,11 +2286,12 @@ export function LogSessionPage() {
                   </span>
                 </div>
                 <p className="mt-2 text-[12px] leading-relaxed text-ink-soft">
-                  {classSchool.description || 'No school notes yet.'}
+                  {classSchool.description || 'No group notes yet.'}
                 </p>
                 <div className="mt-3 space-y-1.5 text-[12px] text-ink-soft">
                   <p>
-                    <span className="text-ink-mute">Source:</span> {source}
+                    <span className="text-ink-mute">School tag:</span> {selectedTag.emoji}{' '}
+                    {selectedTag.label}
                   </p>
                   <p>
                     <span className="text-ink-mute">Entries to create:</span>{' '}

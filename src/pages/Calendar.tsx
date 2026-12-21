@@ -162,7 +162,7 @@ export function CalendarPage() {
           </>
         }
         title="Scheduled &amp; logged days"
-        subtitle="See which days have classes scheduled from your schools and learners, compare them with what has actually been logged, and open a class register in one tap."
+        subtitle="See which days have classes scheduled from your groups and learners, compare them with what has actually been logged, and open a class register in one tap."
         actions={
           <Link to="/log" className="btn btn-primary">
             <NotebookPen size={15} aria-hidden="true" />
@@ -321,8 +321,8 @@ export function CalendarPage() {
               <p className="detail-label">Scheduled classes</p>
               {selectedData.classes.length === 0 ? (
                 <p className="mt-2 rounded-2xl border border-dashed border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-mute">
-                  No school or learner schedules fall on this day. Add a schedule in Settings →
-                  Schools or on a learner to see classes here.
+                  No group or learner schedules fall on this day. Add a schedule in Settings →
+                  Groups or on a learner to see classes here.
                 </p>
               ) : (
                 <ul className="mt-2 space-y-2">

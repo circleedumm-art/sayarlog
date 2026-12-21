@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react'
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
-import { collectSources, effectiveStudentSource } from '../data/sources'
+import { collectSources, effectiveStudentSource, normalizeClassSource, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import {
   overallAverage,
@@ -36,6 +36,7 @@ import {
   teachingDayStreak,
 } from '../lib/progress'
 import { classesForDate, weekdayFor, weekdayLabel } from '../lib/schedule'
+import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { classNames, formatDate, todayInputValue } from '../lib/utils'
 import { CEFR_LEVELS, type ClassSource, type SessionLog, type Student } from '../types'
@@ -80,6 +81,7 @@ const PRIORITY_LABEL = 'Priority learner'
 
 export function DashboardPage() {
   const { students, schools, sessions, status, backend } = useData()
+  const { schoolTags } = usePreferences()
   const navigate = useNavigate()
   const streak = useMemo(
     () => teachingDayStreak(sessions, schools, students),
@@ -132,8 +134,8 @@ export function DashboardPage() {
   const schoolById = useMemo(() => new Map(schools.map((school) => [school.id, school])), [schools])
 
   const availableSources = useMemo(
-    () => collectSources(...students, ...schools),
-    [students, schools],
+    () => collectSources(schoolTags, ...students, ...schools),
+    [schoolTags, students, schools],
   )
 
   const sourceCounts = useMemo(() => {
@@ -153,7 +155,8 @@ export function DashboardPage() {
   const filteredSchoolSummaries = useMemo(
     () =>
       schoolSummaries.filter(
-        (summary) => sourceFilter === 'All' || summary.school.source === sourceFilter,
+        (summary) =>
+          sourceFilter === 'All' || normalizeClassSource(summary.school.source) === sourceFilter,
       ),
     [schoolSummaries, sourceFilter],
   )
@@ -204,9 +207,13 @@ export function DashboardPage() {
           school?.description ?? '',
           student.level,
           student.targetLevel,
-          student.subLevel ?? '',
+          student.occupation ?? '',
+          student.learningGoal ?? '',
+          student.age ? String(student.age) : '',
           effectiveStudentSource(student, school),
+          resolveSchoolTag(effectiveStudentSource(student, school), schoolTags).label,
           school?.source ?? '',
+          school ? resolveSchoolTag(school.source, schoolTags).label : '',
           ...(student.focusSkills ?? []),
           student.notes ?? '',
           ...topics,
@@ -215,7 +222,7 @@ export function DashboardPage() {
           .toLowerCase()
         return { student, haystack, topics }
       }),
-    [students, sessions, schoolById],
+    [students, sessions, schoolById, schoolTags],
   )
 
   const queryTokens = useMemo(
@@ -305,7 +312,7 @@ export function DashboardPage() {
   const closeDialog = useCallback(() => setDialogOpen(false), [])
 
   if (status === 'loading') {
-    return <PageLoader label="Syncing your students and schools…" />
+    return <PageLoader label="Syncing your students and groups…" />
   }
 
   const overallBand = overview.overallAverage === null ? null : getScoreBand(overview.overallAverage)
@@ -348,8 +355,8 @@ export function DashboardPage() {
             </span>
           </>
         }
-        title="Students & Schools"
-        subtitle="One calm view of every learner — today's classes, instant search across names, schools, levels, focus skills and lesson topics."
+        title="Students & Groups"
+        subtitle="One calm view of every learner — today's classes, instant search across names, groups, school tags, levels, focus skills and lesson topics."
         actions={
           <>
             <button
@@ -404,13 +411,13 @@ export function DashboardPage() {
           label="Students"
           value={students.length}
           tint="sage"
-          hint={`Across ${schools.length} school${schools.length === 1 ? '' : 's'} · ${overview.levelCount} CEFR level${overview.levelCount === 1 ? '' : 's'}`}
+          hint={`Across ${schools.length} group${schools.length === 1 ? '' : 's'} · ${overview.levelCount} CEFR level${overview.levelCount === 1 ? '' : 's'}`}
           icon={Users}
           onClick={focusStudentDirectory}
           ariaLabel={`Students: ${students.length}. Jump to the Student Directory search.`}
         />
         <StatCard
-          label="Schools"
+          label="Groups"
           value={schools.length}
           tint="indigo"
           hint={
@@ -419,11 +426,11 @@ export function DashboardPage() {
                   .slice(0, 2)
                   .map((summary) => summary.school.name)
                   .join(' · ')
-              : 'Add a school in Settings'
+              : 'Add a group in Settings'
           }
           icon={SchoolIcon}
-          onClick={() => navigate('/settings#schools')}
-          ariaLabel={`Schools: ${schools.length}. Open school management in Settings.`}
+          onClick={() => navigate('/settings#groups')}
+          ariaLabel={`Groups: ${schools.length}. Open group management in Settings.`}
         />
         <StatCard
           label="Teaching-day streak"
@@ -500,9 +507,9 @@ export function DashboardPage() {
           <p className="mt-4 rounded-2xl border border-dashed border-line bg-input px-4 py-4 text-[12.5px] leading-relaxed text-ink-mute">
             No classes scheduled for today. Add a weekly pattern like{' '}
             <span className="font-medium text-ink-soft">&ldquo;Mon &amp; Wed · 9:00 AM&rdquo;</span>{' '}
-            to a school in{' '}
-            <Link to="/settings#schools" className="font-medium text-sage-strong underline">
-              Settings → Schools
+            to a group in{' '}
+            <Link to="/settings#groups" className="font-medium text-sage-strong underline">
+              Settings → Groups
             </Link>{' '}
             or to a learner&apos;s schedule to see them here.
           </p>
@@ -511,11 +518,11 @@ export function DashboardPage() {
             {todayClasses.map((entry) => {
               const isSchool = entry.kind === 'school'
               const title = isSchool
-                ? `${entry.school?.name ?? 'School'} session`
+                ? `${entry.school?.name ?? 'Group'} session`
                 : `${entry.student?.name ?? 'Student'} session`
               const people = isSchool
                 ? entry.attendees.map((student) => student.name).join(', ')
-                : entry.school?.name ?? 'No school'
+                : entry.school?.name ?? 'No group'
               return (
                 <li
                   key={entry.id}
@@ -569,14 +576,14 @@ export function DashboardPage() {
         )}
       </section>
 
-      {/* Class origin filter */}
+      {/* School tag filter */}
       <section
-        aria-label="Class origin filter"
+        aria-label="School tag filter"
         className="glass flex flex-col gap-3 rounded-2xl px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-mute">
-            Class origin
+            School tag
           </span>
           <SourceFilterPills
             value={sourceFilter}
@@ -586,7 +593,7 @@ export function DashboardPage() {
               setSourceFilter(next)
               setSchoolFilter(null)
             }}
-            label="Filter dashboard by class origin"
+            label="Filter dashboard by school tag"
           />
         </div>
         {activeSource ? (
@@ -595,17 +602,18 @@ export function DashboardPage() {
             onClick={() => setSourceFilter('All')}
             className="inline-flex items-center gap-1 self-start rounded-full bg-sage-soft px-2.5 py-1 text-[11px] font-medium text-sage-strong transition-colors hover:bg-sage-strong hover:text-on-sage sm:self-auto"
           >
-            Showing {activeSource}
+            Showing {resolveSchoolTag(activeSource, schoolTags).emoji}{' '}
+            {resolveSchoolTag(activeSource, schoolTags).label}
             <X size={11} aria-hidden="true" />
           </button>
         ) : (
           <span className="text-[11.5px] text-ink-mute">
-            Filter learners and schools by programme
+            Filter learners and groups by school tag
           </span>
         )}
       </section>
 
-      {/* Schools */}
+      {/* Groups */}
       <section aria-labelledby="schools-heading" className="space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
@@ -613,18 +621,18 @@ export function DashboardPage() {
               id="schools-heading"
               className="section-heading font-display text-[22px] font-medium leading-tight text-ink"
             >
-              Schools
+              Groups
             </h2>
             <span className="text-xs text-ink-mute">
               {activeSource
-                ? `${filteredSchoolSummaries.length} of ${schools.length} schools under ${activeSource}`
-                : `${schools.length} total · select a school to filter students`}
+                ? `${filteredSchoolSummaries.length} of ${schools.length} groups under ${resolveSchoolTag(activeSource, schoolTags).label}`
+                : `${schools.length} total · select a group to filter students`}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Link to="/settings#schools" className="btn btn-ghost px-3 py-1.5 text-[12px]">
+            <Link to="/settings#groups" className="btn btn-ghost px-3 py-1.5 text-[12px]">
               <Settings size={13} aria-hidden="true" />
-              Manage schools
+              Manage groups
             </Link>
             <button
               type="button"
@@ -637,22 +645,22 @@ export function DashboardPage() {
                   : 'border-line text-ink-soft hover:border-line-strong hover:text-ink',
               )}
             >
-              All schools
+              All groups
             </button>
           </div>
         </div>
 
         {schools.length === 0 ? (
           <p className="glass rounded-2xl px-4 py-4 text-[13px] text-ink-soft">
-            No schools yet.{' '}
-            <Link to="/settings#schools" className="font-medium text-sage-strong underline">
-              Add your first school in Settings
+            No groups yet.{' '}
+            <Link to="/settings#groups" className="font-medium text-sage-strong underline">
+              Add your first group in Settings
             </Link>{' '}
             to start organising students and class registers.
           </p>
         ) : filteredSchoolSummaries.length === 0 ? (
           <p className="glass rounded-2xl px-4 py-4 text-[13px] text-ink-soft">
-            No schools under {activeSource}. Clear the class-origin filter to see every school.
+            No groups under {resolveSchoolTag(activeSource, schoolTags).label}. Clear the school-tag filter to see every group.
           </p>
         ) : (
           <div className="stagger density-grid grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
@@ -695,9 +703,11 @@ export function DashboardPage() {
             </div>
             {activeSchoolName || activeSource || searching || reviewOnly || drillingOnly ? (
               <p className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
-                {activeSchoolName ? <>Showing {activeSchoolName}</> : <>Showing all schools</>}
+                {activeSchoolName ? <>Showing {activeSchoolName}</> : <>Showing all groups</>}
                 {activeSource ? (
-                  <span className="chip px-2 py-0.5 text-[11px]">Source: {activeSource}</span>
+                  <span className="chip px-2 py-0.5 text-[11px]">
+                    Tag: {resolveSchoolTag(activeSource, schoolTags).label}
+                  </span>
                 ) : null}
                 {reviewOnly ? (
                   <span className="chip px-2 py-0.5 text-[11px]">Needs review</span>
@@ -768,7 +778,7 @@ export function DashboardPage() {
               className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sage-strong"
             />
             <label htmlFor="student-search" className="sr-only">
-              Search students, schools, levels, focus skills and lesson topics
+              Search students, groups, school tags, levels, focus skills and lesson topics
             </label>
             <input
               ref={searchRef}
@@ -782,7 +792,7 @@ export function DashboardPage() {
                   navigate(`/students/${filteredStudents[0].id}`)
                 }
               }}
-              placeholder="Search students (English / မြန်မာ), schools, CEFR levels, focus skills, lesson topics…"
+              placeholder="Search students (English / မြန်မာ), groups, school tags, CEFR levels, focus skills…"
               className="field !rounded-2xl !border-line-strong/70 !bg-glass-strong py-3 pl-12 pr-24 text-[15px] shadow-soft"
               autoComplete="off"
             />
@@ -815,8 +825,8 @@ export function DashboardPage() {
               </span>
             ) : (
               <span>
-                Searches names in English &amp; Burmese, schools, CEFR levels, focus skills and
-                every logged lesson topic.
+                Searches names in English &amp; Burmese, groups, school tags, CEFR levels, focus
+                skills, occupations, learning goals and every logged lesson topic.
               </span>
             )}
             {hasAnyFilters ? (
@@ -840,8 +850,8 @@ export function DashboardPage() {
             >
               {filteredStudents.length === 0 ? (
                 <p className="px-2.5 py-2 text-[12.5px] leading-relaxed text-ink-mute">
-                  No learner matches “{search.trim()}”. Try a shorter name, a school, a CEFR level
-                  or a lesson topic.
+                  No learner matches “{search.trim()}”. Try a shorter name, a group, a school tag,
+                  a CEFR level or a lesson topic.
                 </p>
               ) : (
                 <>
@@ -861,7 +871,6 @@ export function DashboardPage() {
                               <span className="truncate">{student.name}</span>
                               <span className="text-[11px] font-medium text-ink-mute">
                                 {student.level}
-                                {student.subLevel ? ` · ${student.subLevel}` : ''}
                               </span>
                               {review ? (
                                 <span
@@ -874,7 +883,7 @@ export function DashboardPage() {
                               ) : null}
                             </p>
                             <p className="mt-0.5 truncate text-[11px] text-ink-mute">
-                              {school?.name ?? 'No school'}
+                              {school?.name ?? 'No group'}
                               {topic ? ` · Topic: ${topic}` : ''}
                             </p>
                           </div>
@@ -933,7 +942,7 @@ export function DashboardPage() {
                   ? 'Every learner’s latest scored session is green or at 65% and above. Turn off Needs Review to see the full directory.'
                   : onlyDrilling
                     ? 'No learner has two consecutive red ratings on the same sub-skill. Turn off Needs Drilling to see the full directory.'
-                    : 'Try a different name, school, CEFR level, focus skill or lesson topic — or clear the search and filters to see everyone again.'
+                    : 'Try a different name, group, school tag, CEFR level, focus skill or lesson topic — or clear the search and filters to see everyone again.'
             }
             action={
               students.length === 0 ? (
@@ -1008,7 +1017,7 @@ export function DashboardPage() {
                   </h2>
                   <p className="mt-1 text-[12.5px] leading-relaxed text-ink-mute">
                     Every scored session, across {students.length} learner
-                    {students.length === 1 ? '' : 's'} and {schools.length} school
+                    {students.length === 1 ? '' : 's'} and {schools.length} group
                     {schools.length === 1 ? '' : 's'}.
                   </p>
                 </div>

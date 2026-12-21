@@ -1,12 +1,10 @@
 import {
   ATTENDANCE_STATUSES,
   CEFR_LEVELS,
-  CEFR_SUB_LEVELS,
-  DEFAULT_CLASS_SOURCE,
+  DEFAULT_SCHOOL_TAG,
   SKILLS,
   type AttendanceStatus,
   type CEFRLevel,
-  type CEFRSubLevel,
   type ClassSource,
   type School,
   type SessionLog,
@@ -17,7 +15,7 @@ import {
   type TrafficLight,
 } from '../types'
 import { nextLevel } from '../data/cefr'
-import { sessionSourceFallback } from '../data/sources'
+import { normalizeClassSource, sessionSourceFallback } from '../data/sources'
 import {
   buildSkillPercentages,
   calculateOverallPercentage,
@@ -56,24 +54,39 @@ function parseSkills(value: unknown): Skill[] | undefined {
   return unique.length > 0 ? unique : undefined
 }
 
-function parseLevel(value: unknown): CEFRLevel | undefined {
-  return typeof value === 'string' && (CEFR_LEVELS as readonly string[]).includes(value)
-    ? (value as CEFRLevel)
-    : undefined
+/** Legacy broad levels map onto the first step of their granular band. */
+const LEGACY_LEVEL_TO_GRANULAR: Record<string, CEFRLevel> = {
+  'PRE-A1': 'Pre-A1',
+  A1: 'A1.1',
+  A2: 'A2.1',
+  B1: 'B1.1',
+  B2: 'B2.1',
+  C1: 'C1.1',
+  C2: 'C2',
 }
 
-function parseSubLevel(value: unknown): CEFRSubLevel | undefined {
-  return typeof value === 'string' && (CEFR_SUB_LEVELS as readonly string[]).includes(value)
-    ? (value as CEFRSubLevel)
-    : undefined
+/**
+ * Accept granular codes (B1.2, Pre-A1…) and legacy broad codes (B1, A2…),
+ * normalizing them to the unified 12-step scale.
+ */
+export function parseLevel(value: unknown): CEFRLevel | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  const upper = trimmed.toUpperCase()
+  const exact = CEFR_LEVELS.find((code) => code.toUpperCase() === upper)
+  if (exact) return exact
+  return LEGACY_LEVEL_TO_GRANULAR[upper]
 }
 
-function levelFromSubLevel(subLevel?: CEFRSubLevel): CEFRLevel | undefined {
-  if (!subLevel) return undefined
-  if (subLevel === 'Pre-A1') return 'A1'
-  if (subLevel === 'C2') return 'C2'
-  const prefix = subLevel.split('.')[0]
-  return parseLevel(prefix)
+/** Combine a legacy broad `level` + granular `subLevel` into one unified code. */
+export function resolveLevel(
+  levelRaw: unknown,
+  subLevelRaw?: unknown,
+): CEFRLevel | undefined {
+  const sub = parseLevel(subLevelRaw)
+  if (sub) return sub
+  return parseLevel(levelRaw)
 }
 
 function parseTrafficLight(value: unknown): TrafficLight | undefined {
@@ -153,10 +166,12 @@ function explicitSource(raw: RawRecord): ClassSource | undefined {
   return asString(raw.source) ?? asString(raw.programme) ?? asString(raw.classSource)
 }
 
-function inferLegacySchoolSource(raw: RawRecord): ClassSource {
+function inferLegacySchoolSource(raw: RawRecord): ClassSource | undefined {
   const haystack = `${asString(raw.name) ?? ''} ${asString(raw.description) ?? ''}`.toLowerCase()
-  if (/(^|\b)(n2ls|community)(\b|$)/.test(haystack)) return 'N2LS'
-  return DEFAULT_CLASS_SOURCE
+  if (/(^|\b)(n2ls|community|club)(\b|$)/.test(haystack)) return 'club'
+  if (/(^|\b)(centre|center|academy|study)\b/.test(haystack)) return 'centre'
+  if (/(^|\b)(private|one-to-one|tutor|slm)\b/.test(haystack)) return 'private'
+  return undefined
 }
 
 function setOptionalString(target: object, key: string, value: string | undefined): void {
@@ -165,7 +180,7 @@ function setOptionalString(target: object, key: string, value: string | undefine
   else delete record[key]
 }
 
-/* -------------------------------- schools -------------------------------- */
+/* -------------------------------- groups --------------------------------- */
 
 /**
  * Accept both new `schools` records and legacy `groups` records. Unknown
@@ -177,19 +192,22 @@ export function normalizeSchool(raw: unknown, index = 0): School | null {
   const school: School = {
     ...(raw as unknown as School),
     id: asString(raw.id) ?? `school-${index + 1}`,
-    name: asString(raw.name) ?? 'Untitled school',
+    name: asString(raw.name) ?? 'Untitled group',
     description:
       typeof raw.description === 'string'
         ? raw.description
         : typeof raw.notes === 'string'
           ? raw.notes
           : '',
-    level: parseLevel(raw.level) ?? 'A1',
+    level: parseLevel(raw.level) ?? 'A1.1',
     schedule: typeof raw.schedule === 'string' ? raw.schedule : '',
-    source: explicitSource(raw) ?? inferLegacySchoolSource(raw),
+    source: normalizeClassSource(
+      explicitSource(raw) ?? inferLegacySchoolSource(raw),
+      DEFAULT_SCHOOL_TAG,
+    ),
     createdAt: asString(raw.createdAt) ?? new Date(0).toISOString(),
   }
-  // Normalized schools use `description`; drop the legacy `notes` alias only if
+  // Normalized groups use `description`; drop the legacy `notes` alias only if
   // it was copied over and no separate description existed.
   if (typeof raw.description !== 'string' && 'notes' in raw) {
     delete (school as unknown as RawRecord).notes
@@ -222,13 +240,13 @@ export function normalizeStudent(
   index = 0,
 ): Student | null {
   if (!isRecord(raw)) return null
-  // Legacy records stored the school reference as `groupId`.
+  // Legacy records stored the group reference as `groupId`.
   const schoolId = asString(raw.schoolId) ?? asString(raw.groupId) ?? ''
   const school = schools.find((entry) => entry.id === schoolId)
-  const level = parseLevel(raw.level) ?? school?.level ?? 'A1'
+  const level = resolveLevel(raw.level, raw.subLevel) ?? school?.level ?? 'A1.1'
   const targetLevel = parseLevel(raw.targetLevel) ?? nextLevel(level) ?? level
-  const subLevel = parseSubLevel(raw.subLevel)
   const focusSkills = parseSkills(raw.focusSkills)
+  const age = asNumber(raw.age)
 
   const student: Student = {
     ...(raw as unknown as Student),
@@ -237,22 +255,36 @@ export function normalizeStudent(
     schoolId,
     level,
     targetLevel,
-    source: explicitSource(raw) ?? school?.source ?? DEFAULT_CLASS_SOURCE,
+    source: normalizeClassSource(
+      explicitSource(raw) ?? school?.source,
+      DEFAULT_SCHOOL_TAG,
+    ),
     joinedAt: asString(raw.joinedAt) ?? toDateInput(new Date()),
     createdAt: asString(raw.createdAt) ?? new Date(0).toISOString(),
   }
-  // Remove the legacy key from the normalized object (the raw stored copy is
-  // left untouched; it is replaced on the next save).
+  // Remove legacy keys from the normalized object (the raw stored copy is left
+  // untouched; it is replaced on the next save).
   if ('groupId' in student) delete (student as unknown as RawRecord).groupId
+  if ('subLevel' in student) delete (student as unknown as RawRecord).subLevel
 
   setOptionalString(student, 'nameMy', asString(raw.nameMy))
+  setOptionalString(student, 'occupation', asString(raw.occupation))
+  setOptionalString(
+    student,
+    'learningGoal',
+    asString(raw.learningGoal) ?? asString(raw.goal) ?? asString(raw.target),
+  )
   setOptionalString(student, 'schedule', asString(raw.schedule))
   setOptionalString(student, 'scheduleTimezone', asString(raw.scheduleTimezone))
   setOptionalString(student, 'nextLessonTopic', asString(raw.nextLessonTopic))
-  setOptionalString(student, 'notes', typeof raw.notes === 'string' && raw.notes.length > 0 ? raw.notes : undefined)
+  setOptionalString(
+    student,
+    'notes',
+    typeof raw.notes === 'string' && raw.notes.length > 0 ? raw.notes : undefined,
+  )
 
-  if (subLevel) student.subLevel = subLevel
-  else delete student.subLevel
+  if (age !== undefined && age >= 1 && age <= 120) student.age = Math.round(age)
+  else delete student.age
   if (focusSkills) student.focusSkills = focusSkills
   else delete student.focusSkills
   return student
@@ -366,12 +398,13 @@ export function normalizeSession(
       ? parsedRatings
       : { ...skillPercentages }
 
-  const subLevel = parseSubLevel(raw.subLevel)
   const studentId = asString(raw.studentId) ?? ''
   const student = students.find((entry) => entry.id === studentId)
-  const level = parseLevel(raw.level) ?? levelFromSubLevel(subLevel) ?? student?.level ?? 'A1'
-  const source =
-    explicitSource(raw) ?? sessionSourceFallback(studentId, students, schools)
+  const level = resolveLevel(raw.level, raw.subLevel) ?? student?.level ?? 'A1.1'
+  const source = normalizeClassSource(
+    explicitSource(raw) ?? sessionSourceFallback(studentId, students, schools),
+    DEFAULT_SCHOOL_TAG,
+  )
 
   const session: SessionLog = {
     ...(raw as unknown as SessionLog),
@@ -392,20 +425,30 @@ export function normalizeSession(
     createdAt: asString(raw.createdAt) ?? new Date(0).toISOString(),
   }
 
+  if ('subLevel' in session) delete (session as unknown as RawRecord).subLevel
+
   setOptionalString(session, 'schoolId', asString(raw.schoolId) ?? student?.schoolId)
   setOptionalString(session, 'task', asString(raw.task))
   setOptionalString(session, 'lessonTopic', asString(raw.lessonTopic))
   setOptionalString(session, 'nextLessonTopic', asString(raw.nextLessonTopic))
-  setOptionalString(session, 'notes', typeof raw.notes === 'string' && raw.notes.length > 0 ? raw.notes : undefined)
+  setOptionalString(
+    session,
+    'notes',
+    typeof raw.notes === 'string' && raw.notes.length > 0 ? raw.notes : undefined,
+  )
   setOptionalString(
     session,
     'homeworkNote',
-    typeof raw.homeworkNote === 'string' && raw.homeworkNote.length > 0 ? raw.homeworkNote : undefined,
+    typeof raw.homeworkNote === 'string' && raw.homeworkNote.length > 0
+      ? raw.homeworkNote
+      : undefined,
   )
   setOptionalString(
     session,
     'nextClassCue',
-    typeof raw.nextClassCue === 'string' && raw.nextClassCue.length > 0 ? raw.nextClassCue : undefined,
+    typeof raw.nextClassCue === 'string' && raw.nextClassCue.length > 0
+      ? raw.nextClassCue
+      : undefined,
   )
   const flaggedErrors = parseStringList(raw.flaggedErrors)
   if (flaggedErrors) session.flaggedErrors = flaggedErrors
@@ -427,8 +470,6 @@ export function normalizeSession(
     delete session.skillNotes
   }
 
-  if (subLevel) session.subLevel = subLevel
-  else delete session.subLevel
   if (attendanceOnly) session.attendanceOnly = true
   else delete session.attendanceOnly
 
@@ -450,7 +491,7 @@ export function normalizeSessions(
 export interface MigratableData {
   /** Legacy collection name — still read for older localStorage snapshots. */
   groups?: unknown[]
-  /** New collection name (Schools replaced Groups). */
+  /** Current collection name (Groups historically stored as Schools). */
   schools?: unknown[]
   students: unknown[]
   sessions: unknown[]
@@ -464,9 +505,10 @@ export interface NormalizedData {
 
 /**
  * Safely upgrade stored / synced records in memory:
- * - accepts legacy `groups` or new `schools` collections and maps `groupId` → `schoolId`
+ * - accepts legacy `groups` or `schools` collections and maps `groupId` → `schoolId`
  * - preserves unknown fields (no destructive rewrite)
- * - backfills `source` from legacy `programme` or the learner's school
+ * - maps legacy broad levels + `subLevel` onto the unified 12-step CEFR scale
+ * - maps legacy class sources (`SLM`, `N2LS`, …) onto customizable school-tag ids
  * - backfills legacy single-skill sessions with `skills`, `skillPercentages` and
  *   `overallPercentage` derived from `skill` + `score`
  * - defaults missing attendance to `present` and marks unscored attendance-only entries

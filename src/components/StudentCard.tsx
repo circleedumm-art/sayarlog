@@ -64,7 +64,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <span className="chip px-2 py-0.5 text-[10.5px]">
               <SchoolIcon size={11} aria-hidden="true" />
-              <span className="max-w-[130px] truncate">{school?.name ?? 'Unassigned'}</span>
+              <span className="max-w-[130px] truncate">{school?.name ?? 'No group'}</span>
             </span>
             <SourceBadge source={student.source} />
           </div>
@@ -72,7 +72,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
         <div className="flex shrink-0 flex-col items-end gap-1">
           <LevelBadge level={student.level} />
           <span className="text-[10px] font-medium text-ink-mute">
-            {student.subLevel ? `${student.subLevel} · ` : ''}Target {student.targetLevel}
+            Target {student.targetLevel}
           </span>
         </div>
       </div>

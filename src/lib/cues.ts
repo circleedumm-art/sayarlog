@@ -1,7 +1,9 @@
-import type { SessionLog, SubskillCheck } from '../types'
+import type { AttendanceStatus, Skill, SessionLog, SubskillCheck } from '../types'
 import {
   RECAP_LABELS,
+  REPORT_COPY,
   TELEGRAM_RECAP_LABELS,
+  skillLabel,
   subskillLabel,
   type ShareLang,
 } from './i18n'
@@ -124,4 +126,90 @@ export function buildTelegramRecap({
     `${labels.wins}: ${winText}`,
     `${labels.nextFocus}: ${nextFocus || labels.defaultFocus}`,
   ].join('\n')
+}
+
+export interface ProgressCaptionInput {
+  studentName: string
+  level: string
+  targetLevel: string
+  average: number | null
+  strengths: string[]
+  target: string | null
+  lang?: ShareLang
+}
+
+/** Ready-to-paste Telegram caption for the Overall Progress card. */
+export function buildProgressCaption({
+  studentName,
+  level,
+  targetLevel,
+  average,
+  strengths,
+  target,
+  lang = 'en',
+}: ProgressCaptionInput): string {
+  const copy = REPORT_COPY[lang]
+  const lines = [
+    `${copy.caption.progressHeading}: ${studentName}`,
+    copy.caption.levelLine(level, targetLevel),
+  ]
+  if (average !== null) lines.push(`${copy.caption.average}: ${average}%`)
+  if (strengths.length > 0) {
+    lines.push(`${copy.caption.strengths}: ${strengths.slice(0, 3).join(', ')}`)
+  }
+  lines.push(`${copy.caption.target}: ${target || copy.caption.focusDefault}`)
+  return lines.join('\n')
+}
+
+export interface DailyCaptionSkill {
+  skill: Skill
+  percentage: number
+}
+
+export interface DailyCaptionInput {
+  studentName: string
+  date: string
+  topic: string | null
+  attendance: AttendanceStatus
+  durationMin: number
+  skills: DailyCaptionSkill[]
+  wins: string[]
+  homework: string | null
+  nextCue: string | null
+  nextLesson: string | null
+  lang?: ShareLang
+}
+
+/** Ready-to-paste Telegram caption for the Daily Session Report card. */
+export function buildDailyCaption({
+  studentName,
+  date,
+  topic,
+  attendance,
+  durationMin,
+  skills,
+  wins,
+  homework,
+  nextCue,
+  nextLesson,
+  lang = 'en',
+}: DailyCaptionInput): string {
+  const copy = REPORT_COPY[lang]
+  const lines = [
+    `${copy.caption.dailyHeading}: ${studentName} · ${date}`,
+    `${copy.caption.topic}: ${topic || copy.caption.defaultTopic}`,
+    `${copy.caption.attendance}: ${copy.attendanceStatus[attendance]} · ${copy.daily.minutes(durationMin)}`,
+  ]
+  if (skills.length > 0) {
+    lines.push(
+      `${copy.caption.skills}: ${skills
+        .map((item) => `${skillLabel(item.skill, lang)} ${item.percentage}%`)
+        .join(' · ')}`,
+    )
+  }
+  lines.push(`${copy.caption.wins}: ${wins.length > 0 ? wins.slice(0, 4).join(', ') : copy.daily.noWins}`)
+  if (homework) lines.push(`${copy.caption.homework}: ${homework}`)
+  if (nextCue) lines.push(`${copy.caption.nextCue}: ${nextCue}`)
+  if (nextLesson) lines.push(`${copy.caption.nextLesson}: ${nextLesson}`)
+  return lines.join('\n')
 }

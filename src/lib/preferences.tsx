@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { Density, MotionPreference } from '../types'
+import { DEFAULT_SCHOOL_TAGS, type Density, type MotionPreference, type SchoolTag } from '../types'
 
 const STORAGE_KEY = 'sayarlog:prefs:v1'
 
@@ -19,7 +19,13 @@ export interface Preferences {
   logoUrl: string
   /** Optional custom Myanmar font family name (falls back to built-in stack) */
   myanmarFont: string
+  /** Teacher attribution shown on PNG reports (defaults to Sayar Peter) */
+  teacherName: string
+  /** Customizable school tags (label + emoji) stored on this device */
+  schoolTags: SchoolTag[]
 }
+
+export const DEFAULT_TEACHER_NAME = 'Sayar Peter'
 
 const DEFAULT_PREFERENCES: Preferences = {
   density: 'comfortable',
@@ -27,6 +33,8 @@ const DEFAULT_PREFERENCES: Preferences = {
   motion: 'system',
   logoUrl: '',
   myanmarFont: '',
+  teacherName: DEFAULT_TEACHER_NAME,
+  schoolTags: [...DEFAULT_SCHOOL_TAGS],
 }
 
 const DEFAULT_MYANMAR_STACK =
@@ -35,6 +43,33 @@ const DEFAULT_MYANMAR_STACK =
 function cleanFontFamily(value: unknown): string {
   if (typeof value !== 'string') return ''
   return value.replace(/["'\\;{}<>]/g, '').trim().slice(0, 48)
+}
+
+function cleanTeacherName(value: unknown): string {
+  if (typeof value !== 'string') return DEFAULT_TEACHER_NAME
+  const cleaned = value.replace(/\s+/g, ' ').trim().slice(0, 48)
+  return cleaned || DEFAULT_TEACHER_NAME
+}
+
+function cleanSchoolTags(value: unknown): SchoolTag[] {
+  if (!Array.isArray(value)) return [...DEFAULT_SCHOOL_TAGS]
+  const seen = new Set<string>()
+  const cleaned: SchoolTag[] = []
+  value.forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return
+    const entry = raw as Partial<SchoolTag>
+    const id = typeof entry.id === 'string' ? entry.id.trim().slice(0, 48) : ''
+    const label = typeof entry.label === 'string' ? entry.label.trim().slice(0, 32) : ''
+    if (!id || !label || seen.has(id)) return
+    seen.add(id)
+    const emoji =
+      typeof entry.emoji === 'string' && entry.emoji.trim()
+        ? Array.from(entry.emoji.trim()).slice(0, 2).join('')
+        : '🏷️'
+    const hint = typeof entry.hint === 'string' ? entry.hint.trim().slice(0, 80) : undefined
+    cleaned.push({ id, label, emoji, ...(hint ? { hint } : {}) })
+  })
+  return cleaned.length > 0 ? cleaned : [...DEFAULT_SCHOOL_TAGS]
 }
 
 function readPreferences(): Preferences {
@@ -52,6 +87,8 @@ function readPreferences(): Preferences {
           : 'system',
       logoUrl: typeof parsed.logoUrl === 'string' ? parsed.logoUrl.slice(0, 400_000) : '',
       myanmarFont: cleanFontFamily(parsed.myanmarFont),
+      teacherName: cleanTeacherName(parsed.teacherName),
+      schoolTags: cleanSchoolTags(parsed.schoolTags),
     }
   } catch {
     return DEFAULT_PREFERENCES
@@ -128,6 +165,8 @@ export interface PreferencesContextValue extends Preferences {
   setMotion: (motion: MotionPreference) => void
   setLogoUrl: (url: string) => void
   setMyanmarFont: (family: string) => void
+  setTeacherName: (name: string) => void
+  setSchoolTags: (tags: SchoolTag[]) => void
   /** Play a confirmation chime when sound effects are enabled */
   chime: (name: SoundName) => void
 }
@@ -202,6 +241,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setMotion: (motion) => update({ motion }),
       setLogoUrl: (logoUrl) => update({ logoUrl }),
       setMyanmarFont: (family) => update({ myanmarFont: cleanFontFamily(family) }),
+      setTeacherName: (name) => update({ teacherName: cleanTeacherName(name) }),
+      setSchoolTags: (tags) => update({ schoolTags: cleanSchoolTags(tags) }),
       chime,
     }),
     [preferences, motionEnabled, systemReducedMotion, update, chime],

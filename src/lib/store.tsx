@@ -12,6 +12,7 @@ import {
   addDoc,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDocs,
   onSnapshot,
@@ -20,7 +21,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import {
-  DEFAULT_CLASS_SOURCE,
+  DEFAULT_SCHOOL_TAG,
   SKILLS,
   type NewSessionInput,
   type NewStudentInput,
@@ -423,7 +424,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       schoolId,
       skill: attendanceOnly ? (input.skill || 'Speaking') : (skills[0] ?? input.skill),
       skills: attendanceOnly ? (input.skills?.length ? input.skills : [input.skill || 'Speaking']) : skills,
-      source: input.source || DEFAULT_CLASS_SOURCE,
+      source: input.source || DEFAULT_SCHOOL_TAG,
       attendance,
       attendanceOnly: attendanceOnly ? true : undefined,
       subskillChecks: attendanceOnly ? [] : checks,
@@ -483,7 +484,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...input,
       name: input.name.trim(),
       schoolId: input.schoolId || '',
-      source: input.source || DEFAULT_CLASS_SOURCE,
+      source: input.source || DEFAULT_SCHOOL_TAG,
       createdAt: new Date().toISOString(),
     })
 
@@ -504,8 +505,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const updateStudent = useCallback(
     async (id: string, patch: Partial<Omit<Student, 'id'>>): Promise<void> => {
       const clean = compact(patch)
-      // Empty string is a valid "clear this field" value for a few optional fields.
+      // Optional profile fields can be cleared by passing '' or undefined; those
+      // keys are removed from state and deleted from Firestore documents.
+      const removable = [
+        'nameMy',
+        'age',
+        'occupation',
+        'learningGoal',
+        'focusSkills',
+        'schedule',
+        'scheduleTimezone',
+        'nextLessonTopic',
+        'notes',
+      ] as const
+      const removed = removable.filter((key) => {
+        if (!(key in patch)) return false
+        const value = patch[key]
+        return value === undefined || value === null || value === ''
+      })
       const payload: Record<string, unknown> = { ...clean }
+      removed.forEach((key) => {
+        delete payload[key]
+        payload[key] = deleteField()
+      })
 
       if (backendRef.current === 'cloud') {
         const fb = getFirebase()
@@ -514,7 +536,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
 
       setStudents((previous) =>
-        previous.map((student) => (student.id === id ? { ...student, ...clean } : student)),
+        previous.map((student) => {
+          if (student.id !== id) return student
+          const next = { ...student, ...clean } as Record<string, unknown>
+          removed.forEach((key) => delete next[key])
+          return next as unknown as Student
+        }),
       )
     },
     [],
@@ -530,7 +557,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         description: input.description?.trim() ?? '',
         schedule: input.schedule?.trim() ?? '',
         timezone: input.timezone?.trim() || undefined,
-        source: input.source || DEFAULT_CLASS_SOURCE,
+        source: input.source || DEFAULT_SCHOOL_TAG,
         createdAt: new Date().toISOString(),
       })
 
@@ -553,13 +580,29 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const updateSchool = useCallback(
     async (id: string, patch: Partial<Omit<School, 'id'>>): Promise<void> => {
       const clean = compact(patch)
+      const removable = ['timezone', 'focusSkills', 'subskillPresets'] as const
+      const removed = removable.filter((key) => {
+        if (!(key in patch)) return false
+        const value = patch[key]
+        return value === undefined || value === null || value === ''
+      })
+      const payload: Record<string, unknown> = { ...clean }
+      removed.forEach((key) => {
+        delete payload[key]
+        payload[key] = deleteField()
+      })
       if (backendRef.current === 'cloud') {
         const fb = getFirebase()
         if (!fb) throw new Error('Firebase is not configured.')
-        await updateDoc(doc(fb.db, SCHOOLS_COLLECTION, id), { ...clean })
+        await updateDoc(doc(fb.db, SCHOOLS_COLLECTION, id), payload)
       }
       setSchools((previous) =>
-        previous.map((school) => (school.id === id ? { ...school, ...clean } : school)),
+        previous.map((school) => {
+          if (school.id !== id) return school
+          const next = { ...school, ...clean } as Record<string, unknown>
+          removed.forEach((key) => delete next[key])
+          return next as unknown as School
+        }),
       )
     },
     [],

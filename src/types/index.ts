@@ -1,8 +1,8 @@
-export const CEFR_LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
-export type CEFRLevel = (typeof CEFR_LEVELS)[number]
-
-/** Optional granular CEFR sub-level (also used for checklist band guidance). */
-export const CEFR_SUB_LEVELS = [
+/**
+ * Unified granular CEFR scale (single selector — no separate sub-level).
+ * Pre-A1 → C2, twelve steps.
+ */
+export const CEFR_LEVELS = [
   'Pre-A1',
   'A1.1',
   'A1.2',
@@ -16,7 +16,7 @@ export const CEFR_SUB_LEVELS = [
   'C1.2',
   'C2',
 ] as const
-export type CEFRSubLevel = (typeof CEFR_SUB_LEVELS)[number]
+export type CEFRLevel = (typeof CEFR_LEVELS)[number]
 
 export const SKILLS = [
   'Listening',
@@ -37,17 +37,31 @@ export type MotionPreference = 'system' | 'on' | 'off'
 export const ATTENDANCE_STATUSES = ['present', 'late', 'excused', 'absent'] as const
 export type AttendanceStatus = (typeof ATTENDANCE_STATUSES)[number]
 
-/* ----------------------------- class origin ----------------------------- */
-
-export const STANDARD_CLASS_SOURCES = ['SLM', 'Self Study MM', 'N2LS', 'Private'] as const
-export const DEFAULT_CLASS_SOURCE = 'SLM' as const
+/* ----------------------------- school tags ------------------------------- */
 
 /**
- * Where a learner / group / session comes from.
- * Known programme codes are offered as filter pills, while custom strings from
- * older or external records are preserved.
+ * A customizable school tag (replaces the old Class source). Records store the
+ * stable tag id in `source`; the label and emoji are resolved from preferences
+ * (with sensible defaults) so teachers can rename tags without touching data.
  */
-export type ClassSource = 'SLM' | 'Self Study MM' | 'N2LS' | 'Private' | (string & {})
+export interface SchoolTag {
+  id: string
+  label: string
+  emoji: string
+  hint?: string
+}
+
+export const DEFAULT_SCHOOL_TAGS: readonly SchoolTag[] = [
+  { id: 'private', label: 'Private', emoji: '🏠', hint: 'One-to-one or private tuition' },
+  { id: 'school', label: 'School', emoji: '🏫', hint: 'School or university class' },
+  { id: 'centre', label: 'Centre', emoji: '🎓', hint: 'Language centre or programme' },
+  { id: 'club', label: 'Club', emoji: '🫂', hint: 'Community or conversation club' },
+]
+
+export const DEFAULT_SCHOOL_TAG = 'school'
+
+/** School-tag id stored on learners, groups and sessions. */
+export type ClassSource = string
 
 /* --------------------------- traffic-light checks ------------------------ */
 
@@ -68,30 +82,30 @@ export interface SubskillCheck {
 /* ------------------------------- records -------------------------------- */
 
 /**
- * A teaching school / class that learners belong to. Previously called
- * "Group" — legacy `groups` records in localStorage and Firestore normalize to
- * this shape in `src/lib/migrate.ts`.
+ * A teaching group / class that learners belong to. Legacy `groups` and
+ * `schools` records in localStorage and Firestore normalize to this shape in
+ * `src/lib/migrate.ts`. The user-facing UI calls these "Groups".
  */
 export interface School {
   id: string
   name: string
-  /** Free-form notes about the school / class */
+  /** Free-form notes about the group / class */
   description: string
   level: CEFRLevel
   /** Human-readable meeting pattern, e.g. "Mon & Wed · 9:00 AM" */
   schedule: string
   /** IANA timezone or short label, e.g. "Asia/Yangon" */
   timezone?: string
-  /** Default class origin for the school (new schools default to SLM). */
+  /** School tag id (defaults to `school`). */
   source: ClassSource
-  /** Requested focus skills pre-selected when logging for this school. */
+  /** Requested focus skills pre-selected when logging for this group. */
   focusSkills?: Skill[]
   /** Reusable mini-checklists a teacher can apply in one tap while logging. */
   subskillPresets?: SubSkillPreset[]
   createdAt: string
 }
 
-/** One reusable school-level mini-checklist (e.g. "Pattern Drills"). */
+/** One reusable group-level mini-checklist (e.g. "Pattern Drills"). */
 export interface SubSkillPreset {
   id: string
   name: string
@@ -111,19 +125,25 @@ export interface Student {
   name: string
   /** Optional Burmese (Unicode) name */
   nameMy?: string
-  /** School the learner belongs to (legacy `groupId` is migrated to this). */
+  /** Group the learner belongs to (legacy `groupId` is migrated to this). */
   schoolId: string
+  /** Unified CEFR level code (e.g. B1.2). */
   level: CEFRLevel
-  /** Optional CEFR sub-level (e.g. B1.2) — overrideable per session. */
-  subLevel?: CEFRSubLevel
+  /** Target CEFR level code. */
   targetLevel: CEFRLevel
-  /** Default class origin for this learner (pre-filled on each session). */
+  /** School tag id (defaults to the group's / default tag). */
   source: ClassSource
+  /** Optional learner age */
+  age?: number
+  /** Optional occupation / study context */
+  occupation?: string
+  /** Target or learning goal (free text) */
+  learningGoal?: string
   /** Requested focus skills pre-selected when logging for this learner. */
   focusSkills?: Skill[]
   /** Optional personal schedule override, e.g. "Tue · 5:00 PM" */
   schedule?: string
-  /** Timezone for the learner's schedule (defaults to the school's) */
+  /** Timezone for the learner's schedule (defaults to the group's) */
   scheduleTimezone?: string
   /** Planned topic for the next lesson */
   nextLessonTopic?: string
@@ -133,13 +153,13 @@ export interface Student {
   createdAt: string
 }
 
-/** Shared shape for records that carry a class origin (students & schools). */
+/** Shared shape for records that carry a school tag (students & groups). */
 export type StudentOrSchool = Student | School
 
 export interface SessionLog {
   id: string
   studentId: string
-  /** School the session was logged under (derived from the student when absent). */
+  /** Group the session was logged under (derived from the student when absent). */
   schoolId?: string
   /** YYYY-MM-DD (local calendar date) */
   date: string
@@ -163,10 +183,9 @@ export interface SessionLog {
   /** Legacy 0–100 score — derived from `overallPercentage` */
   score: number
   durationMin: number
+  /** Unified CEFR level code inherited from the learner / group. */
   level: CEFRLevel
-  /** Effective CEFR sub-level for this session, when specified */
-  subLevel?: CEFRSubLevel
-  /** Class origin — pre-filled from the student/group, editable per session */
+  /** School tag id — inherited from the learner / group */
   source: ClassSource
   /** Checked + rated sub-skills across the selected skills of this session */
   subskillChecks: SubskillCheck[]
@@ -182,7 +201,7 @@ export interface SessionLog {
   skillNotes?: Partial<Record<Skill, string>>
   homeworkNote?: string
   nextClassCue?: string
-  /** L1 interference / error tags flagged by the teacher */
+  /** L1 interference / error tags flagged by the teacher (internal by default) */
   flaggedErrors?: string[]
   createdAt: string
 }

@@ -202,7 +202,7 @@ export function AccountPage() {
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
               {syncStatus === 'synced'
-                ? 'Your schools, students and sessions sync in realtime with offline persistence. Turning sync off keeps a local copy on this device.'
+                ? 'Your groups, students and sessions sync in realtime with offline persistence. Turning sync off keeps a local copy on this device.'
                 : syncStatus === 'ready'
                   ? cloudConfigured
                     ? 'Firebase credentials were found in this build. Flip the toggle below whenever you want to connect Firestore — until then everything stays in this browser.'
@@ -262,7 +262,7 @@ export function AccountPage() {
 
         <div className="mt-4 grid grid-cols-3 gap-2.5">
           {[
-            { label: 'Schools', value: schools.length },
+            { label: 'Groups', value: schools.length },
             { label: 'Students', value: students.length },
             { label: 'Sessions', value: sessions.length },
           ].map((item) => (

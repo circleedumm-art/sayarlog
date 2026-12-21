@@ -139,7 +139,7 @@ export function HistoryPage() {
           </>
         }
         title="History"
-        subtitle="Every logged micro-assessment and class register in one place — filter by student, school, skill or date, and remove entries you no longer need."
+        subtitle="Every logged micro-assessment and class register in one place — filter by student, group, skill or date, and remove entries you no longer need."
         actions={
           <Link to="/log" className="btn btn-primary">
             <NotebookPen size={15} aria-hidden="true" />
@@ -176,7 +176,7 @@ export function HistoryPage() {
 
             <div className="space-y-1.5">
               <label htmlFor="history-school" className="text-[12px] font-medium text-ink-soft">
-                School
+                Group
               </label>
               <select
                 id="history-school"
@@ -184,7 +184,7 @@ export function HistoryPage() {
                 onChange={(event) => setSchoolFilter(event.target.value)}
                 className="field py-2 text-[13px]"
               >
-                <option value="all">All schools</option>
+                <option value="all">All groups</option>
                 {schools.map((school) => (
                   <option key={school.id} value={school.id}>
                     {school.name}
@@ -284,7 +284,7 @@ export function HistoryPage() {
         <EmptyState
           icon={Users}
           title="No entries match these filters"
-          description="Try a different student, school, skill or date range — or clear the filters to see every session again."
+          description="Try a different student, group, skill or date range — or clear the filters to see every session again."
           action={
             <button type="button" onClick={clearFilters} className="btn btn-soft">
               <FilterX size={15} aria-hidden="true" />

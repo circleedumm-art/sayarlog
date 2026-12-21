@@ -2,7 +2,6 @@ import {
   SKILLS,
   type AttendanceStatus,
   type CEFRLevel,
-  type CEFRSubLevel,
   type ClassSource,
   type School,
   type SessionLog,
@@ -42,16 +41,16 @@ function dateDaysAgo(daysAgo: number): Date {
 
 function alternateSource(source: ClassSource): ClassSource {
   switch (source) {
-    case 'SLM':
-      return 'Private'
-    case 'Private':
-      return 'SLM'
-    case 'N2LS':
-      return 'Self Study MM'
-    case 'Self Study MM':
-      return 'N2LS'
+    case 'private':
+      return 'school'
+    case 'school':
+      return 'private'
+    case 'club':
+      return 'centre'
+    case 'centre':
+      return 'club'
     default:
-      return 'SLM'
+      return 'school'
   }
 }
 
@@ -70,38 +69,38 @@ interface SchoolSeed {
 }
 
 // IDs keep the legacy `grp-*` prefix so existing students' `groupId` records
-// keep linking to the same school after migration.
+// keep linking to the same group after migration.
 const SCHOOL_SEEDS: SchoolSeed[] = [
   {
     id: 'grp-northbridge',
-    name: 'Northbridge Prep',
-    description: 'Upper-intermediate learners building confident speaking and academic reading.',
-    level: 'B1',
+    name: 'Intermediate Skills Group',
+    description: 'Adults building confident speaking, grammar control and academic reading.',
+    level: 'B1.1',
     schedule: 'Mon & Wed · 9:00 AM',
     timezone: 'Asia/Yangon',
-    source: 'SLM',
+    source: 'school',
     focusSkills: ['Speaking', 'Grammar', 'Reading'],
     createdDaysAgo: 210,
   },
   {
     id: 'grp-harbor',
-    name: 'Harbor English Club',
+    name: 'Conversation Club',
     description: 'Everyday communication foundations with plenty of guided speaking practice.',
-    level: 'A2',
+    level: 'A2.2',
     schedule: 'Tue & Thu · 4:30 PM',
     timezone: 'Asia/Yangon',
-    source: 'N2LS',
+    source: 'club',
     focusSkills: ['Speaking', 'Listening', 'Vocabulary'],
     createdDaysAgo: 165,
   },
   {
     id: 'grp-riverside',
-    name: 'Riverside Study Centre',
-    description: 'Exam-focused skills for university preparation and clear essay writing.',
-    level: 'B2',
+    name: 'Academic Writing Group',
+    description: 'University-focused skills for clear essays, grammar accuracy and reading.',
+    level: 'B2.1',
     schedule: 'Sat · 10:00 AM',
     timezone: 'Asia/Yangon',
-    source: 'SLM',
+    source: 'centre',
     focusSkills: ['Writing', 'Grammar', 'Reading'],
     createdDaysAgo: 128,
   },
@@ -113,9 +112,11 @@ interface StudentSeed {
   nameMy: string
   schoolId: string
   level: CEFRLevel
-  subLevel: CEFRSubLevel
   targetLevel: CEFRLevel
   source: ClassSource
+  age: number
+  occupation: string
+  learningGoal: string
   focusSkills: Skill[]
   schedule?: string
   joinedDaysAgo: number
@@ -131,10 +132,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Aung Kyaw',
     nameMy: 'အောင်ကျော်',
     schoolId: 'grp-northbridge',
-    level: 'B1',
-    subLevel: 'B1.1',
-    targetLevel: 'B2',
-    source: 'SLM',
+    level: 'B1.1',
+    targetLevel: 'B2.1',
+    source: 'school',
+    age: 24,
+    occupation: 'Marketing assistant',
+    learningGoal: 'Speak confidently in team meetings and client calls.',
     focusSkills: ['Speaking', 'Grammar', 'Reading'],
     joinedDaysAgo: 186,
     notes: 'Confident speaker; building academic reading stamina.',
@@ -146,10 +149,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Ko Zin',
     nameMy: 'ကိုဇင်',
     schoolId: 'grp-northbridge',
-    level: 'B1',
-    subLevel: 'B1.2',
-    targetLevel: 'B2',
-    source: 'SLM',
+    level: 'B1.2',
+    targetLevel: 'B2.1',
+    source: 'school',
+    age: 22,
+    occupation: 'University student (Economics)',
+    learningGoal: 'Write clearer essays and use precise academic vocabulary.',
     focusSkills: ['Writing', 'Grammar', 'Vocabulary'],
     schedule: 'Fri · 5:00 PM',
     joinedDaysAgo: 162,
@@ -162,10 +167,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Mya Thandar',
     nameMy: 'မြသန္တာ',
     schoolId: 'grp-northbridge',
-    level: 'B1',
-    subLevel: 'B1.1',
-    targetLevel: 'B2',
-    source: 'Private',
+    level: 'B1.1',
+    targetLevel: 'B2.1',
+    source: 'private',
+    age: 26,
+    occupation: 'Nurse',
+    learningGoal: 'Handle workplace small talk and explain procedures clearly.',
     focusSkills: ['Speaking', 'Grammar'],
     joinedDaysAgo: 143,
     notes: 'Quiet in group work; shines in one-to-one tasks.',
@@ -177,10 +184,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Hnin Wai',
     nameMy: 'နှင်းဝေ',
     schoolId: 'grp-harbor',
-    level: 'A2',
-    subLevel: 'A2.2',
-    targetLevel: 'B1',
-    source: 'N2LS',
+    level: 'A2.2',
+    targetLevel: 'B1.1',
+    source: 'club',
+    age: 20,
+    occupation: 'University student (Computer Science)',
+    learningGoal: 'Speak more fluently in everyday conversations and tutorials.',
     focusSkills: ['Speaking', 'Listening', 'Vocabulary'],
     joinedDaysAgo: 121,
     notes: 'Regular attendance; pronunciation improving steadily.',
@@ -192,10 +201,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Zaw Lin',
     nameMy: 'ဇော်လင်း',
     schoolId: 'grp-harbor',
-    level: 'A2',
-    subLevel: 'A2.1',
-    targetLevel: 'B1',
-    source: 'Self Study MM',
+    level: 'A2.1',
+    targetLevel: 'B1.1',
+    source: 'centre',
+    age: 23,
+    occupation: 'Junior accountant',
+    learningGoal: 'Improve grammar accuracy for emails and short reports.',
     focusSkills: ['Grammar', 'Writing', 'Vocabulary'],
     schedule: 'Sat · 1:00 PM',
     joinedDaysAgo: 108,
@@ -208,10 +219,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Su Mon',
     nameMy: 'စုမွန်',
     schoolId: 'grp-harbor',
-    level: 'A2',
-    subLevel: 'A2.2',
-    targetLevel: 'B1',
-    source: 'N2LS',
+    level: 'A2.2',
+    targetLevel: 'B1.1',
+    source: 'club',
+    age: 21,
+    occupation: 'University student (Architecture)',
+    learningGoal: 'Listen to lectures more easily and join class discussions.',
     focusSkills: ['Speaking', 'Listening'],
     joinedDaysAgo: 96,
     notes: 'Enthusiastic reader; watch spelling accuracy.',
@@ -223,10 +236,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Kyaw Thiha',
     nameMy: 'ကျော်သီဟ',
     schoolId: 'grp-riverside',
-    level: 'B2',
-    subLevel: 'B2.1',
-    targetLevel: 'C1',
-    source: 'SLM',
+    level: 'B2.1',
+    targetLevel: 'C1.1',
+    source: 'school',
+    age: 27,
+    occupation: 'Project coordinator',
+    learningGoal: 'Write polished reports and present ideas to senior stakeholders.',
     focusSkills: ['Writing', 'Grammar', 'Reading'],
     joinedDaysAgo: 201,
     notes: 'Ready for C1 writing tasks by next term.',
@@ -238,10 +253,12 @@ const STUDENT_SEEDS: StudentSeed[] = [
     name: 'Ei Ei Phyu',
     nameMy: 'အေးအေးဖြူ',
     schoolId: 'grp-riverside',
-    level: 'B2',
-    subLevel: 'B2.1',
-    targetLevel: 'C1',
-    source: 'Self Study MM',
+    level: 'B2.1',
+    targetLevel: 'C1.1',
+    source: 'centre',
+    age: 25,
+    occupation: 'Research assistant',
+    learningGoal: 'Use advanced collocations naturally in academic writing and seminars.',
     focusSkills: ['Speaking', 'Reading', 'Vocabulary'],
     joinedDaysAgo: 173,
     notes: 'Consistent across skills; focus on advanced collocations.',
@@ -429,9 +446,11 @@ export function createSeedData(): SeedData {
       nameMy: seed.nameMy,
       schoolId: seed.schoolId,
       level: seed.level,
-      subLevel: seed.subLevel,
       targetLevel: seed.targetLevel,
       source: seed.source,
+      age: seed.age,
+      occupation: seed.occupation,
+      learningGoal: seed.learningGoal,
       focusSkills: seed.focusSkills,
       ...(seed.schedule ? { schedule: seed.schedule, scheduleTimezone: 'Asia/Yangon' } : {}),
       joinedAt: toDateInput(joined),
@@ -490,9 +509,10 @@ export function createSeedData(): SeedData {
 
       const checks: SubskillCheck[] = []
       selectedSkills.forEach((skill) => {
-        const templates = SUBSKILL_CHECKLISTS[skill]
+        // Sample from the short core portion so seed sessions stay realistic.
+        const templates = SUBSKILL_CHECKLISTS[skill].slice(0, 6)
         templates.forEach((template) => {
-          if (rng() > 0.76) return // some sub-skills are left unchecked this session
+          if (rng() > 0.7) return // some sub-skills are left unchecked this session
           checks.push({
             id: template.id,
             skill,
@@ -570,7 +590,6 @@ export function createSeedData(): SeedData {
         score: overallPercentage,
         durationMin,
         level: seed.level,
-        subLevel: seed.subLevel,
         source,
         subskillChecks: checks,
         skillPercentages,
@@ -607,7 +626,6 @@ export function createSeedData(): SeedData {
         score: 0,
         durationMin: 15,
         level: seed.level,
-        subLevel: seed.subLevel,
         source: seed.source,
         subskillChecks: [],
         skillPercentages: {},

@@ -81,7 +81,6 @@ export function SessionHistoryRow({
           </div>
           <p className="mt-0.5 text-[11.5px] text-ink-mute">
             {formatDate(session.date)} · {session.durationMin} min · {session.level}
-            {session.subLevel ? ` (${session.subLevel})` : ''}
           </p>
           {session.lessonTopic ? (
             <p className="mt-1 text-[12.5px] leading-snug text-ink-soft">
@@ -157,7 +156,7 @@ export function SessionHistoryRow({
                   </dd>
                 </div>
                 <div>
-                  <dt className="detail-label">Class source</dt>
+                  <dt className="detail-label">School tag</dt>
                   <dd className="mt-1.5">
                     <SourceBadge source={session.source} />
                   </dd>

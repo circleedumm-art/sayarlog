@@ -2,26 +2,20 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { LoaderCircle, Settings, UserPlus, X } from 'lucide-react'
-import {
-  CEFR_LEVELS,
-  LEVEL_INFO,
-  LEVEL_LABELS,
-  SKILLS,
-  nextLevel,
-} from '../data/cefr'
-import { CEFR_SUB_LEVELS } from '../types'
-import { CLASS_SOURCES, DEFAULT_FOCUS_SKILLS, sourceHint } from '../data/sources'
+import { LEVEL_INFO, SKILLS, nextLevel } from '../data/cefr'
+import { DEFAULT_FOCUS_SKILLS, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { todayInputValue } from '../lib/utils'
-import type { CEFRLevel, CEFRSubLevel, ClassSource, Skill, Student } from '../types'
+import type { CEFRLevel, ClassSource, Skill, Student } from '../types'
+import { CefrLevelSelect } from './CefrLevelSelect'
 import { Field } from './Field'
 import { SkillIcon } from './SkillIcon'
 
 interface AddStudentDialogProps {
   open: boolean
-  /** School selected in the dashboard filter, if any — used as the default */
+  /** Group selected in the dashboard filter, if any — used as the default */
   defaultSchoolId?: string | null
   onClose: () => void
   onCreated: (student: Student) => void
@@ -34,9 +28,10 @@ export function AddStudentDialog({
   onCreated,
 }: AddStudentDialogProps) {
   const { schools, addStudent } = useData()
-  const { chime } = usePreferences()
+  const { chime, schoolTags } = usePreferences()
   const schoolsRef = useRef(schools)
   const defaultSchoolRef = useRef(defaultSchoolId)
+  const tagsRef = useRef(schoolTags)
 
   // Keep the latest props in refs so the open-reset effect below can read them
   // without re-running (and wiping the form) whenever background data updates.
@@ -46,15 +41,21 @@ export function AddStudentDialog({
   useEffect(() => {
     defaultSchoolRef.current = defaultSchoolId
   }, [defaultSchoolId])
+  useEffect(() => {
+    tagsRef.current = schoolTags
+  }, [schoolTags])
 
   const nameRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState('')
   const [nameMy, setNameMy] = useState('')
   const [schoolId, setSchoolId] = useState('')
-  const [level, setLevel] = useState<CEFRLevel>('A1')
-  const [subLevel, setSubLevel] = useState<CEFRSubLevel | ''>('')
-  const [source, setSource] = useState<ClassSource>('SLM')
+  const [level, setLevel] = useState<CEFRLevel>('A1.1')
+  const [targetLevel, setTargetLevel] = useState<CEFRLevel>('A1.2')
+  const [source, setSource] = useState<ClassSource>('school')
+  const [age, setAge] = useState('')
+  const [occupation, setOccupation] = useState('')
+  const [learningGoal, setLearningGoal] = useState('')
   const [focusSkills, setFocusSkills] = useState<Skill[]>([...DEFAULT_FOCUS_SKILLS])
   const [schedule, setSchedule] = useState('')
   const [timezone, setTimezone] = useState('')
@@ -70,18 +71,22 @@ export function AddStudentDialog({
     if (!open) return
     const list = schoolsRef.current
     const chosen = list.find((school) => school.id === defaultSchoolRef.current) ?? list[0]
-    const startLevel: CEFRLevel = chosen?.level ?? 'A1'
+    const startLevel: CEFRLevel = chosen?.level ?? 'A1.1'
     const startFocus =
       chosen?.focusSkills && chosen.focusSkills.length > 0
         ? chosen.focusSkills
         : [...DEFAULT_FOCUS_SKILLS]
+    const defaultTag = tagsRef.current[0]?.id ?? 'school'
 
     setName('')
     setNameMy('')
     setSchoolId(chosen?.id ?? '')
     setLevel(startLevel)
-    setSubLevel('')
-    setSource(chosen?.source ?? 'SLM')
+    setTargetLevel(nextLevel(startLevel) ?? startLevel)
+    setSource(chosen?.source ?? defaultTag)
+    setAge('')
+    setOccupation('')
+    setLearningGoal('')
     setFocusSkills(startFocus)
     setSchedule('')
     setTimezone(chosen?.timezone ?? '')
@@ -115,15 +120,23 @@ export function AddStudentDialog({
     const selected = schools.find((school) => school.id === nextSchoolId)
     if (selected) {
       setLevel(selected.level)
-      setSource(selected.source ?? 'SLM')
+      setTargetLevel(nextLevel(selected.level) ?? selected.level)
+      setSource(selected.source ?? (schoolTags[0]?.id ?? 'school'))
       setFocusSkills(
         selected.focusSkills && selected.focusSkills.length > 0
           ? selected.focusSkills
           : [...DEFAULT_FOCUS_SKILLS],
       )
-      setSubLevel('')
       setSchedule('')
       setTimezone(selected.timezone ?? '')
+    }
+  }
+
+  const handleLevelChange = (next: CEFRLevel) => {
+    const previousNext = nextLevel(level)
+    setLevel(next)
+    if (targetLevel === level || targetLevel === previousNext) {
+      setTargetLevel(nextLevel(next) ?? next)
     }
   }
 
@@ -146,7 +159,12 @@ export function AddStudentDialog({
       return
     }
     if (!schoolId) {
-      setFormError('Choose a school for this student before saving.')
+      setFormError('Choose a group for this student before saving.')
+      return
+    }
+    const ageNumber = age.trim() ? Number(age) : undefined
+    if (ageNumber !== undefined && (!Number.isFinite(ageNumber) || ageNumber < 1 || ageNumber > 120)) {
+      setFormError('Enter an age between 1 and 120, or leave it blank.')
       return
     }
     if (focusSkills.length === 0) {
@@ -164,9 +182,11 @@ export function AddStudentDialog({
         nameMy: nameMy.trim() || undefined,
         schoolId,
         level,
-        subLevel: subLevel || undefined,
-        targetLevel: nextLevel(level) ?? level,
+        targetLevel,
         source,
+        age: ageNumber !== undefined ? Math.round(ageNumber) : undefined,
+        occupation: occupation.trim() || undefined,
+        learningGoal: learningGoal.trim() || undefined,
         focusSkills,
         schedule: schedule.trim() || undefined,
         scheduleTimezone: timezone.trim() || undefined,
@@ -184,7 +204,8 @@ export function AddStudentDialog({
     }
   }
 
-  const knownSource = (CLASS_SOURCES as readonly string[]).includes(source)
+  const selectedTag = resolveSchoolTag(source, schoolTags)
+  const knownSource = schoolTags.some((tag) => tag.id === source)
   const selectedSchool = schools.find((school) => school.id === schoolId)
 
   return (
@@ -236,9 +257,9 @@ export function AddStudentDialog({
             <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
               {schools.length === 0 ? (
                 <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[13px] leading-relaxed text-ink-soft">
-                  A school is needed before adding students.{' '}
-                  <Link to="/settings#schools" className="font-medium text-sage-strong underline">
-                    Add a school in Settings
+                  A group is needed before adding students.{' '}
+                  <Link to="/settings#groups" className="font-medium text-sage-strong underline">
+                    Add a group in Settings
                   </Link>{' '}
                   or create one right here.
                 </p>
@@ -277,7 +298,7 @@ export function AddStudentDialog({
               </Field>
 
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="School" htmlFor="student-school">
+                <Field label="Group" htmlFor="student-school">
                   <select
                     id="student-school"
                     value={schoolId}
@@ -285,7 +306,7 @@ export function AddStudentDialog({
                     className="field"
                     disabled={schools.length === 0}
                   >
-                    {schools.length === 0 ? <option value="">No schools yet</option> : null}
+                    {schools.length === 0 ? <option value="">No groups yet</option> : null}
                     {schools.map((school) => (
                       <option key={school.id} value={school.id}>
                         {school.name}
@@ -294,64 +315,21 @@ export function AddStudentDialog({
                   </select>
                 </Field>
 
-                <Field label="Starting level" htmlFor="student-level">
-                  <select
-                    id="student-level"
-                    value={level}
-                    onChange={(event) => {
-                      const next = event.target.value as CEFRLevel
-                      setLevel(next)
-                      if (subLevel && !subLevel.startsWith(next) && !(next === 'A1' && subLevel === 'Pre-A1')) {
-                        setSubLevel('')
-                      }
-                    }}
-                    className="field"
-                  >
-                    {CEFR_LEVELS.map((code) => (
-                      <option key={code} value={code}>
-                        {LEVEL_LABELS[code]}
-                      </option>
-                    ))}
-                  </select>
-                </Field>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field
-                  label="Class source"
-                  htmlFor="student-source"
-                  hint={sourceHint(source)}
-                >
+                <Field label="School tag" htmlFor="student-source" hint={selectedTag.hint}>
                   <select
                     id="student-source"
                     value={source}
                     onChange={(event) => setSource(event.target.value as ClassSource)}
                     className="field"
                   >
-                    {!knownSource ? <option value={source}>{source}</option> : null}
-                    {CLASS_SOURCES.map((option) => (
-                      <option key={option} value={option}>
-                        {option}
+                    {!knownSource ? (
+                      <option value={source}>
+                        {selectedTag.emoji} {selectedTag.label}
                       </option>
-                    ))}
-                  </select>
-                </Field>
-
-                <Field
-                  label="CEFR sub-level"
-                  htmlFor="student-sublevel"
-                  hint="Optional · override per session"
-                >
-                  <select
-                    id="student-sublevel"
-                    value={subLevel}
-                    onChange={(event) => setSubLevel(event.target.value as CEFRSubLevel | '')}
-                    className="field"
-                  >
-                    <option value="">Use CEFR level only</option>
-                    {CEFR_SUB_LEVELS.map((code) => (
-                      <option key={code} value={code}>
-                        {code}
+                    ) : null}
+                    {schoolTags.map((tag) => (
+                      <option key={tag.id} value={tag.id}>
+                        {tag.emoji} {tag.label}
                       </option>
                     ))}
                   </select>
@@ -359,10 +337,70 @@ export function AddStudentDialog({
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
+                <Field label="Current level" htmlFor="student-level">
+                  <CefrLevelSelect id="student-level" value={level} onChange={handleLevelChange} />
+                </Field>
+                <Field label="Target level" htmlFor="student-target-level">
+                  <CefrLevelSelect
+                    id="student-target-level"
+                    value={targetLevel}
+                    onChange={setTargetLevel}
+                  />
+                </Field>
+              </div>
+
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Field label="Age" htmlFor="student-age" hint="Optional">
+                  <input
+                    id="student-age"
+                    type="number"
+                    min={1}
+                    max={120}
+                    value={age}
+                    onChange={(event) => setAge(event.target.value)}
+                    className="field"
+                    placeholder="e.g. 22"
+                    autoComplete="off"
+                  />
+                </Field>
+                <div className="sm:col-span-2">
+                  <Field
+                    label="Occupation / study"
+                    htmlFor="student-occupation"
+                    hint="Optional"
+                  >
+                    <input
+                      id="student-occupation"
+                      value={occupation}
+                      onChange={(event) => setOccupation(event.target.value)}
+                      className="field"
+                      placeholder="e.g. University student, nurse"
+                      autoComplete="off"
+                    />
+                  </Field>
+                </div>
+              </div>
+
+              <Field
+                label="Learning goal"
+                htmlFor="student-goal"
+                hint="Optional · what the learner wants English for"
+              >
+                <input
+                  id="student-goal"
+                  value={learningGoal}
+                  onChange={(event) => setLearningGoal(event.target.value)}
+                  className="field"
+                  placeholder="e.g. Speak confidently in team meetings"
+                  autoComplete="off"
+                />
+              </Field>
+
+              <div className="grid gap-4 sm:grid-cols-2">
                 <Field
                   label="Schedule override"
                   htmlFor="student-schedule"
-                  hint={selectedSchool?.schedule ? `School: ${selectedSchool.schedule}` : 'Optional'}
+                  hint={selectedSchool?.schedule ? `Group: ${selectedSchool.schedule}` : 'Optional'}
                 >
                   <input
                     id="student-schedule"
@@ -437,10 +475,8 @@ export function AddStudentDialog({
 
               <p className="rounded-2xl border border-line bg-sage-soft px-4 py-3 text-[12.5px] leading-relaxed text-ink-soft">
                 <span className="font-medium text-ink">{LEVEL_INFO[level].canDo}.</span>{' '}
-                {nextLevel(level)
-                  ? `Target level will be set to ${nextLevel(level)}.`
-                  : 'This is the highest CEFR level — no higher target is set.'}{' '}
-                <span className="text-ink-mute">{sourceHint(source)}.</span>
+                Target level: {targetLevel}.{' '}
+                <span className="text-ink-mute">{selectedTag.hint}.</span>
               </p>
 
               <Field label="Notes" htmlFor="student-notes" hint="Optional">
@@ -462,12 +498,12 @@ export function AddStudentDialog({
 
               <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-between">
                 <Link
-                  to="/settings#schools"
+                  to="/settings#groups"
                   onClick={onClose}
                   className="btn btn-ghost self-start px-2 text-[12px]"
                 >
                   <Settings size={13} aria-hidden="true" />
-                  Manage schools
+                  Manage groups
                 </Link>
                 <div className="flex flex-col-reverse gap-2.5 sm:flex-row">
                   <button type="button" onClick={onClose} className="btn btn-soft" disabled={saving}>

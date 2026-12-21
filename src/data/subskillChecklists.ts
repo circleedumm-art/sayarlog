@@ -2,7 +2,6 @@ import {
   SKILLS,
   TRAFFIC_LIGHTS,
   type CEFRLevel,
-  type CEFRSubLevel,
   type Skill,
   type SubskillCheck,
   type TrafficLight,
@@ -13,12 +12,12 @@ import {
 export const SUB_LEVEL_BANDS = ['Pre-A1/A1', 'A2/B1', 'B2/C2'] as const
 export type SubskillBand = (typeof SUB_LEVEL_BANDS)[number]
 
-/** Map a CEFR level / sub-level onto one of the three checklist bands. */
+/** Map a unified CEFR level (or legacy sub-level) onto a checklist band. */
 export function bandForLevel(
-  level?: CEFRLevel | CEFRSubLevel | string | null,
-  subLevel?: CEFRSubLevel | string | null,
+  level?: CEFRLevel | string | null,
+  subLevel?: string | null,
 ): SubskillBand {
-  const code = (subLevel || level || 'A1').trim()
+  const code = (subLevel || level || 'A1.1').trim()
   if (code === 'Pre-A1' || code.startsWith('A1')) return 'Pre-A1/A1'
   if (code.startsWith('A2') || code.startsWith('B1')) return 'A2/B1'
   return 'B2/C2'
@@ -72,14 +71,84 @@ export const TRAFFIC_LIGHT_ORDER: readonly TrafficLight[] = TRAFFIC_LIGHTS
 
 /* --------------------------- L1 interference tags ------------------------ */
 
-export const FLAG_ERROR_TAGS: readonly string[] = [
-  "Missing 'be' verb",
-  'Article omission',
-  'Tense shift',
-  'Direct Burmese word order',
-  'Final consonant drop',
-  'S-V agreement',
-  'K/P/T/Th aspiration',
+export interface FlagErrorGroup {
+  id: 'pronunciation' | 'grammar' | 'pragmatics'
+  label: string
+  short: string
+  tags: readonly string[]
+}
+
+/**
+ * Categorised L1-interference / error tags for Burmese-speaking adult and
+ * university learners. These stay internal to teacher notes and are omitted
+ * from student-facing reports unless the teacher explicitly opts in.
+ */
+export const FLAG_ERROR_GROUPS: readonly FlagErrorGroup[] = [
+  {
+    id: 'pronunciation',
+    label: 'Pronunciation & phonology',
+    short: 'Pronunciation',
+    tags: [
+      'Final consonant drop',
+      'Final consonant cluster reduction',
+      'K/P/T/Th aspiration',
+      'Vowel length confusion',
+      'Vowel quality (ship / sheep)',
+      'Connected speech blur',
+      'Word stress shift',
+      'Flat or falling intonation',
+      'Missing syllable ending (-s, -ed)',
+    ],
+  },
+  {
+    id: 'grammar',
+    label: 'Grammar & L1 transfer',
+    short: 'Grammar',
+    tags: [
+      "Missing 'be' verb",
+      'Article omission',
+      'Article overuse',
+      'Tense shift',
+      'Aspect mismatch (past / present perfect)',
+      'Direct Burmese word order',
+      'S-V agreement',
+      'Relative clause omission',
+      'Preposition choice',
+      'Double tense marker',
+      'Question word order',
+      'Plural -s omission',
+    ],
+  },
+  {
+    id: 'pragmatics',
+    label: 'Pragmatics & discourse',
+    short: 'Pragmatics',
+    tags: [
+      'Burmese-to-English thought-pattern translation',
+      'Collocation mismatch',
+      'Phrasal verb word order',
+      'Limited self-correction',
+      'Turn-taking overlap',
+      'Too direct / missing softener',
+      'Literal idiom translation',
+      'Listener repair not signalled',
+      'Topic-comment structure',
+    ],
+  },
+]
+
+export const FLAG_ERROR_TAGS: readonly string[] = FLAG_ERROR_GROUPS.flatMap((group) => group.tags)
+
+/** Plain-language lesson reflection starters shown beside teacher notes. */
+export const LESSON_REFLECTION_TEMPLATES: readonly string[] = [
+  'What went well today?',
+  'Which L1 pattern still needs a quick drill?',
+  'What should the next warm-up revisit?',
+  'Which sub-skill moved from red / yellow to green?',
+  'Where did the learner need the most prompting?',
+  'What will we recycle in the next lesson?',
+  'စာသင်ခန်းထဲမှာ အားသာသွားသည့်အချက် —',
+  'နောက်တစ်ခေါင်း ထပ်လေ့ကျင့်ရမည့်အချက် —',
 ]
 
 /* ----------------------------- checklist data ---------------------------- */
@@ -91,6 +160,8 @@ export interface SubskillTemplate {
   prompt: string
   /** CEFR-band guidance shown beside the prompt */
   guidance: Record<SubskillBand, string>
+  /** Included in the short default checklist for every session (2–3 per skill) */
+  core?: boolean
 }
 
 /**
@@ -102,6 +173,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'speaking-lexical',
       label: 'Lexical Knowledge',
+      core: true,
       prompt: 'Can the student choose words that fit the topic and situation?',
       guidance: {
         'Pre-A1/A1': 'Uses everyday words for self, family, food and routines with picture or L1 support.',
@@ -111,7 +183,8 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     },
     {
       id: 'speaking-pronunciation',
-      label: 'Pronunciation',
+      label: 'Pronunciation & Clarity',
+      core: true,
       prompt: 'Can the student speak clearly enough to be understood, including K/P/T/Th and final sounds?',
       guidance: {
         'Pre-A1/A1': 'Produces understandable single words; watch K/P/T/Th aspiration and final consonants.',
@@ -120,8 +193,49 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
       },
     },
     {
+      id: 'speaking-final-consonants',
+      label: 'Final Consonant Sounds',
+      prompt: 'Does the student pronounce final consonants (-s, -t, -k, -d) instead of dropping them?',
+      guidance: {
+        'Pre-A1/A1': 'Hears and repeats word endings with a model (cat, book, bus).',
+        'A2/B1': 'Keeps final consonants in familiar words; drops them at speed or before a pause.',
+        'B2/C2': 'Releases final consonants and clusters consistently in connected speech.',
+      },
+    },
+    {
+      id: 'speaking-aspiration',
+      label: 'K/P/T/Th Aspiration',
+      prompt: 'Can the student release aspirated K/P/T/Th sounds so pairs like cap/cab and thin/tin stay distinct?',
+      guidance: {
+        'Pre-A1/A1': 'Copies aspirated sounds after a model with visual support (paper test).',
+        'A2/B1': 'Aspirates common words clearly; slips under fast or emotional speech.',
+        'B2/C2': 'Controls aspiration contrast naturally without losing fluency.',
+      },
+    },
+    {
+      id: 'speaking-vowel-quality',
+      label: 'Vowel Length & Quality',
+      prompt: 'Can the student keep long and short vowel contrasts clear (ship/sheep, live/leave, full/fool)?',
+      guidance: {
+        'Pre-A1/A1': 'Repeats familiar minimal pairs with a model and gesture.',
+        'A2/B1': 'Distinguishes long and short vowels in familiar words; occasional neutralisation.',
+        'B2/C2': 'Uses vowel length and quality accurately to preserve meaning.',
+      },
+    },
+    {
+      id: 'speaking-stress-intonation',
+      label: 'Word & Sentence Stress / Intonation',
+      prompt: 'Does the student stress the right syllable and use pitch to signal questions, lists and emphasis?',
+      guidance: {
+        'Pre-A1/A1': 'Copies simple rise/fall patterns in questions and answers.',
+        'A2/B1': 'Uses basic question intonation; word stress sometimes lands on the wrong syllable.',
+        'B2/C2': 'Uses word stress, sentence stress and intonation naturally for meaning and attitude.',
+      },
+    },
+    {
       id: 'speaking-fluency',
       label: 'Fluency',
+      core: true,
       prompt: 'Can the student keep going at a steady pace with limited prompting?',
       guidance: {
         'Pre-A1/A1': 'Answers in words or short chunks; needs modelling and wait time.',
@@ -209,11 +323,22 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
         'B2/C2': 'Takes turns naturally, checks understanding and rephrases without losing flow.',
       },
     },
+    {
+      id: 'speaking-self-correction',
+      label: 'Self-Correction & Repair',
+      prompt: 'Does the student notice a slip and self-correct — or rephrase — without losing the flow?',
+      guidance: {
+        'Pre-A1/A1': 'Repeats the corrected word when the teacher models it.',
+        'A2/B1': 'Self-corrects with a prompt or a pause; some errors pass unnoticed.',
+        'B2/C2': 'Monitors and repairs grammar, vocabulary and pronunciation independently in real time.',
+      },
+    },
   ],
   Grammar: [
     {
       id: 'grammar-target-form',
       label: 'Target Form Accuracy',
+      core: true,
       prompt: "Can the student produce the lesson's target structure accurately?",
       guidance: {
         'Pre-A1/A1': 'Copies and completes the target form in short sentences with a model.',
@@ -224,6 +349,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'grammar-word-order',
       label: 'Sentence Structure & Word Order',
+      core: true,
       prompt: 'Can the student build well-ordered English sentences (S-V-O, questions, negatives)?',
       guidance: {
         'Pre-A1/A1': 'Orders basic statements with prompts; questions often need a model.',
@@ -234,6 +360,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'grammar-tense-aspect',
       label: 'Tense & Aspect Consistency',
+      core: true,
       prompt: 'Can the student keep tense and aspect consistent across a longer turn or text?',
       guidance: {
         'Pre-A1/A1': "Uses present forms for routines and 'be' for descriptions with support.",
@@ -252,6 +379,16 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
       },
     },
     {
+      id: 'grammar-be-verb',
+      label: 'Use of the “Be” Verb',
+      prompt: "Can the student include am / is / are where English needs them (e.g. She is a student, They are ready)?",
+      guidance: {
+        'Pre-A1/A1': "Uses 'I am / you are / he is' in memorised self-introduction frames.",
+        'A2/B1': "Includes 'be' in simple descriptions; still drops it when speaking quickly.",
+        'B2/C2': "Uses 'be' naturally across tenses and in reduced or contracted forms.",
+      },
+    },
+    {
       id: 'grammar-clauses',
       label: 'Relative/Complex Clauses',
       prompt: 'Can the student combine ideas with relative or complex clauses when the task calls for it?',
@@ -259,6 +396,16 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
         'Pre-A1/A1': "Joins ideas with 'and' or 'but'; complex clauses are not yet expected.",
         'A2/B1': "Uses 'because', 'when', 'who' and 'which' to combine ideas, sometimes needing prompting.",
         'B2/C2': 'Uses relative, conditional and subordinate clauses accurately to add detail.',
+      },
+    },
+    {
+      id: 'grammar-relative-clauses',
+      label: 'Relative Clauses',
+      prompt: 'Can the student add detail with who / which / that / where clauses without repeating the noun?',
+      guidance: {
+        'Pre-A1/A1': 'Recognises who / which in a model sentence and joins two short facts with support.',
+        'A2/B1': 'Uses who / which / that in familiar descriptions; occasional pronoun repetition.',
+        'B2/C2': 'Uses defining and non-defining relative clauses accurately and naturally.',
       },
     },
     {
@@ -273,7 +420,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     },
     {
       id: 'grammar-articles',
-      label: 'Articles & Determiners',
+      label: 'Articles (Omission & Overuse)',
       prompt: 'Can the student use a / an / the and quantifiers accurately? (L1 check: Burmese has no articles.)',
       guidance: {
         'Pre-A1/A1': 'Uses a / an with familiar singular nouns in memorised phrases.',
@@ -316,6 +463,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'vocab-range-register',
       label: 'Range & Register',
+      core: true,
       prompt: 'Can the student use a range of words suited to the topic and listener?',
       guidance: {
         'Pre-A1/A1': 'Names familiar objects, people and actions with picture or L1 cues.',
@@ -326,6 +474,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'vocab-context',
       label: 'Contextual Accuracy',
+      core: true,
       prompt: 'Can the student choose the word that fits the sentence and situation?',
       guidance: {
         'Pre-A1/A1': 'Matches a known word to a picture or simple sentence.',
@@ -336,6 +485,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'vocab-collocation',
       label: 'Collocation Pairing',
+      core: true,
       prompt: 'Can the student pair words naturally (e.g. make/do, heavy rain, take a bus)?',
       guidance: {
         'Pre-A1/A1': "Repeats common pairs such as 'good morning', 'go home' and 'very big'.",
@@ -408,6 +558,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'reading-main-idea',
       label: 'Main Idea & Detail',
+      core: true,
       prompt: 'Can the student find the main idea and key details in a short text?',
       guidance: {
         'Pre-A1/A1': 'Finds familiar words and one key fact in a very short, picture-supported text.',
@@ -418,6 +569,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'reading-inference',
       label: 'Inference',
+      core: true,
       prompt: 'Can the student work out meaning that is suggested but not stated?',
       guidance: {
         'Pre-A1/A1': 'Uses pictures and known words to guess what happens next.',
@@ -428,6 +580,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'reading-lexical-guess',
       label: 'Lexical Guessing in Context',
+      core: true,
       prompt: 'Can the student guess an unknown word from the surrounding text?',
       guidance: {
         'Pre-A1/A1': 'Uses a picture or a known word nearby to guess meaning.',
@@ -490,6 +643,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'listening-literal',
       label: 'Literal Comprehension',
+      core: true,
       prompt: 'Can the student catch explicit facts (who, what, when, where) in a short audio?',
       guidance: {
         'Pre-A1/A1': 'Catches key words and numbers when speech is slow and repeated.',
@@ -500,6 +654,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'listening-intent',
       label: 'Speaker Intent/Tone',
+      core: true,
       prompt: 'Can the student tell what the speaker wants or how they feel?',
       guidance: {
         'Pre-A1/A1': 'Uses tone of voice to tell if someone is happy, upset or asking a question.',
@@ -510,6 +665,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'listening-connected-speech',
       label: 'Connected Speech Decoding',
+      core: true,
       prompt: 'Can the student understand linked and reduced sounds in natural speech?',
       guidance: {
         'Pre-A1/A1': 'Needs clear, slow speech with pauses between words.',
@@ -572,6 +728,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'writing-task',
       label: 'Task Completion',
+      core: true,
       prompt: 'Can the student fully answer the task with the right length and content?',
       guidance: {
         'Pre-A1/A1': 'Completes short sentences or forms with a model; some ideas may be missing.',
@@ -582,6 +739,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'writing-organisation',
       label: 'Organization & Cohesion',
+      core: true,
       prompt: 'Can the student organise ideas into clear paragraphs with linking words?',
       guidance: {
         'Pre-A1/A1': 'Writes ideas in a simple list or short sentences with a model.',
@@ -592,6 +750,7 @@ export const SUBSKILL_CHECKLISTS: Record<Skill, SubskillTemplate[]> = {
     {
       id: 'writing-mechanics',
       label: 'Mechanics & Spelling',
+      core: true,
       prompt: 'Can the student control spelling, punctuation and capital letters?',
       guidance: {
         'Pre-A1/A1': 'Spells familiar words with support; capitals and full stops are emerging.',
@@ -680,23 +839,38 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
     objectives: [
       'Build a 60–90 second turn with linked ideas and clear discourse markers.',
       'Use English thought order (S-V-O) instead of translating sentences from Burmese.',
-      'Drill K/P/T/Th aspiration, final consonants and word linking in context.',
+      'Drill final consonants, K/P/T/Th aspiration, vowel length and word linking in context.',
+      'Mark meaning with word stress and intonation (questions, lists, contrast, emphasis).',
       'Practise a situational role-play (ordering, directions, phone call) with polite repair phrases.',
+      'Notice and self-correct slips without losing the flow of the turn.',
     ],
     l1Checks: [
       'Word order: adjectives before nouns; no Burmese final particles or topic-comment order.',
       '“Be” verb: remind learners that English needs am / is / are (He is a teacher).',
-      'Articles: a / an / the are required where Burmese has none.',
-      'Final consonants & K/P/T/Th aspiration: check -s, -t, -k endings and aspirated sounds.',
+      'Articles: a / an / the are required where Burmese has none; avoid overuse too.',
+      'Final consonants: check -s, -t, -k, -d endings and consonant clusters are not dropped.',
+      'K/P/T/Th aspiration: pin/bin, coat/goat, thin/tin and clear release of aspirated sounds.',
+      'Vowel length/quality: ship/sheep, live/leave, full/fool, and clear short/long contrasts.',
+      'Connected speech: linking, weak forms, contractions and natural phrasing.',
+      'Stress & intonation: stress the key word and use rising/falling pitch for meaning.',
       'Tense consistency: keep past/present markers consistent across a retell.',
+      'Pragmatics: soften requests, take turns, back-channel and signal repair when needed.',
     ],
     quickNotes: [
       'Final consonants drill',
       'K/P/T/Th aspiration',
+      'Vowel length (ship/sheep)',
+      'Vowel length/quality',
+      'Stress & intonation',
       'Link words smoothly',
       'Use discourse markers',
       'Retell in English order',
+      'Collocations in speech',
+      'Phrasal verbs in context',
+      'Self-correct a slip',
       'Role-play the dialogue',
+      'Turn-taking practice',
+      'Burmese pattern → English frame',
     ],
   },
   Grammar: {
@@ -706,22 +880,33 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Use articles a / an / the and quantifiers accurately with countable and uncountable nouns.',
       'Keep tense and aspect consistent across a short past or present retell.',
       'Form questions and negatives with correct auxiliary and word order.',
+      'Add detail with relative clauses (who / which / that / where) and dependent prepositions.',
       'Use the target grammar inside a short functional dialogue or real-life request.',
     ],
     l1Checks: [
-      '“Be” verb omission: “She teacher” → “She is a teacher”.',
-      'Articles & determiners: check a / an / the, some / any, plural -s.',
+      '“Be” verb omission: “She teacher” → “She is a teacher”; “They happy” → “They are happy”.',
+      'Articles & determiners: check a / an / the, some / any, plural -s — omission and overuse.',
       'Word order: questions need auxiliary before subject; adjectives before nouns.',
       'Tense consistency: look for tense shifts when time markers appear.',
-      'Subject–verb agreement: third-person -s in present simple.',
+      'Aspect: past simple vs. present perfect vs. continuous meaning (finished time vs. result).',
+      'Subject–verb agreement: third-person -s in present simple; plural agreement.',
+      'Relative clauses: who / which / that / where, and avoid repeating the noun.',
+      'Prepositions: depend on, good at, interested in and time/place phrases.',
+      'Pragmatics: choose direct or softened forms appropriately for the listener.',
     ],
     quickNotes: [
       'Model the “be” verb',
       'Articles a / an / the',
+      'Article omission & overuse',
       'Keep tense consistent',
+      'Past vs present perfect',
       'Question word order',
+      'S-V agreement check',
+      'Relative clauses practice',
+      'Preposition pairs',
       'L1 transfer check',
       'Target form in dialogue',
+      'Burmese word order → English',
     ],
   },
   Vocabulary: {
@@ -732,6 +917,7 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Use everyday phrasal verbs accurately in spoken and written sentences.',
       'Connect ideas with discourse markers (however, therefore, by the way).',
       'Retrieve functional chunks for real situations (apologising, requesting, small talk).',
+      'Notice Burmese-to-English thought-pattern differences in common expressions.',
     ],
     l1Checks: [
       'Burmese-to-English thought-pattern recall: use whole English chunks, not word-for-word translation.',
@@ -739,6 +925,8 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Articles with abstract nouns (the environment, a decision).',
       'Phrasal verb word order: turn on the light / turn it on.',
       'False friends and literal translations from Burmese.',
+      'Register: informal phrasal verbs vs. formal single-word alternatives.',
+      'Self-correction: paraphrase when the exact word does not come.',
     ],
     quickNotes: [
       'Collocations match',
@@ -747,6 +935,11 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Discourse markers',
       'Word families',
       'Functional chunks',
+      'Burmese thought-pattern recall',
+      'Paraphrase a word',
+      'Register shift',
+      'Academic word pairs',
+      'Dependent prepositions',
     ],
   },
   Reading: {
@@ -755,15 +948,17 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Find the main idea first, then support it with details from the text.',
       'Track pronouns, reference words and discourse markers across sentences.',
       'Guess unknown words from context without translating every word.',
-      'Read aloud with phrasing and attention to final consonants.',
-      'Give an opinion supported by evidence from the text.',
+      'Read aloud with phrasing, stress and attention to final consonants.',
+      'Give an opinion or response supported by evidence from the text.',
+      'Recognise English clause and article clues instead of word-for-word translation.',
     ],
     l1Checks: [
       'English word order in complex sentences: who did what to whom.',
-      'Articles and tense as meaning clues (a / the, past vs present).',
+      'Relative clauses and prepositions as meaning clues in longer sentences.',
+      'Articles and tense as meaning clues (a / the, past vs. present).',
       'Discourse markers: however, therefore, although change the meaning.',
-      'Final consonants and -ed endings when reading aloud.',
-      'Avoid word-for-word translation; read in chunks.',
+      'Final consonants, vowel length and -ed endings when reading aloud.',
+      'Avoid word-for-word translation; read in chunks and use context.',
     ],
     quickNotes: [
       'Scan for detail',
@@ -772,6 +967,10 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Spot discourse markers',
       'Read aloud phrasing',
       'Find text evidence',
+      'Main idea first',
+      'Relative clauses in text',
+      'Article clues',
+      'Final sounds aloud',
     ],
   },
   Listening: {
@@ -779,24 +978,31 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
     objectives: [
       'Listen for gist first, then listen again for specific detail.',
       'Hear K/P/T/Th aspiration, final consonants and minimal-pair contrasts.',
-      'Recognise connected speech, weak forms and contractions in natural speed.',
+      'Recognise connected speech, weak forms and contractions at natural speed.',
       'Follow a situational dialogue and choose an appropriate response.',
       'Take brief notes using discourse markers as signposts.',
+      'Notice tone, stress and intonation as clues to attitude and intent.',
     ],
     l1Checks: [
       'Final consonants often dropped in speech: cap/cab, ten/tend, like/light.',
       'K/P/T/Th aspiration pairs: pin/bin, thin/tin, coat/goat.',
-      'Tense markers (-ed endings) can be hard to hear.',
-      'Connected speech: want to → wanna, did you → didja.',
+      'Vowel length and quality: ship/sheep, live/leave in fast speech.',
+      'Tense markers (-ed endings) and plural -s can be hard to hear.',
+      'Connected speech: want to → wanna, did you → didja, weak forms.',
+      'Stress and intonation signal emphasis, questions and attitude.',
       'Discourse markers signal contrast, sequence and conclusion.',
     ],
     quickNotes: [
       'Listen for gist',
       'Final consonants',
       'K/P/T/Th pairs',
+      'Vowel length contrast',
       'Connected speech',
+      'Stress & intonation',
       'Situational dialogue',
       'Take key notes',
+      'Attitude & tone',
+      'Signpost markers',
     ],
   },
   Writing: {
@@ -806,22 +1012,32 @@ export const SKILL_TEACHING_GUIDES: Record<Skill, SkillTeachingGuide> = {
       'Check articles, tense consistency and English word order before submitting.',
       'Link ideas with discourse markers (first, however, therefore, in addition).',
       'Write a functional message or email with greeting, purpose and closing.',
-      'Proofread for final consonants, plurals and third-person -s.',
+      'Proofread for final consonants, plurals, third-person -s and -ed endings.',
+      'Use relative clauses and prepositions to combine short sentences precisely.',
     ],
     l1Checks: [
-      'Articles: a / an / the and plural -s where Burmese has none.',
-      'Tense consistency: keep past/present markers stable across paragraphs.',
+      'Articles: a / an / the and plural -s where Burmese has none; watch overuse.',
+      'Missing “be” verb and subject–verb agreement in descriptions.',
+      'Tense consistency: keep past/present markers stable across paragraphs; avoid aspect shifts.',
       'Word order: adjective + noun, S-V-O, auxiliary + subject in questions.',
+      'Relative clauses and prepositions: who/which/that/where, depend on, good at.',
+      'Phrasal verb word order and particle placement with pronouns.',
       'Final consonants in spelling (-s, -ed, -t, -k) and K/P/T/Th sound-to-spelling links.',
       'Burmese-to-English thought-pattern recall: draft in English frames, not translated sentences.',
+      'Self-correction: reread for collocations, articles and verb forms.',
     ],
     quickNotes: [
       'Articles check',
+      'Be-verb check',
       'Tense consistency',
       'Word order check',
+      'S-V agreement',
+      'Relative clause join',
+      'Preposition check',
       'Link with markers',
       'Paragraph frame',
       'Proofread together',
+      'Self-correction pass',
     ],
   },
 }
@@ -975,12 +1191,14 @@ export interface SubskillDraftItem {
 }
 
 export function createSubskillDraft(skill: Skill, band: SubskillBand): SubskillDraftItem[] {
-  return SUBSKILL_CHECKLISTS[skill].map((template) => ({
+  const templates = SUBSKILL_CHECKLISTS[skill]
+  const hasCoreFlags = templates.some((template) => template.core)
+  return templates.map((template, index) => ({
     id: template.id,
     label: template.label,
     prompt: template.prompt,
     guidance: template.guidance[band],
-    checked: true,
+    checked: hasCoreFlags ? template.core === true : index < 3,
     rating: null,
     origin: 'core',
   }))

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { toPng } from 'html-to-image'
 import {
@@ -26,6 +26,7 @@ import {
   GraduationCap,
   LoaderCircle,
   NotebookPen,
+  Pencil,
   Plus,
   School as SchoolIcon,
   Send,
@@ -34,16 +35,17 @@ import {
   X,
 } from 'lucide-react'
 import { getScoreBand } from '../data/cefr'
-import { effectiveStudentSource } from '../data/sources'
+import { effectiveStudentSource, resolveSchoolTag } from '../data/sources'
 import { countTrafficLights } from '../data/subskillChecklists'
 import {
-  buildTelegramRecap,
+  buildDailyCaption,
+  buildProgressCaption,
   greenWinChecks,
   greenWins,
   nextFocusFromChecks,
 } from '../lib/cues'
 import {
-  SHARE_CARD_COPY,
+  REPORT_COPY,
   SHARE_LANG_LABELS,
   skillLabel,
   subskillLabel,
@@ -53,6 +55,8 @@ import { usePreferences } from '../lib/preferences'
 import {
   isAttendanceOnly,
   scoredSessions,
+  sessionAssessedSkills,
+  sessionAttendance,
   sessionOverallPercentage,
   sessionSkillPercentage,
   sessionsForStudent,
@@ -75,6 +79,8 @@ import {
 import type { ClassSource, Skill } from '../types'
 import { AttendancePill, AttendanceSummaryChips } from '../components/Attendance'
 import { Avatar } from '../components/Avatar'
+import { ReportCard } from '../components/ReportCards'
+import { StudentProfileEditDialog } from '../components/StudentProfileEditDialog'
 import { EmptyState } from '../components/EmptyState'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageLoader } from '../components/PageLoader'
@@ -89,16 +95,8 @@ import { StatCard } from '../components/StatCard'
 import { TrafficLightCounts } from '../components/TrafficLight'
 
 type TrendFilter = 'All' | Skill
-type BannerKind = 'logged' | 'created'
-
-const SHARE_SKILL_COLORS: Record<Skill, string> = {
-  Speaking: '#b4604e',
-  Grammar: '#5d6db8',
-  Vocabulary: '#b07f35',
-  Reading: '#5e8c64',
-  Listening: '#46828f',
-  Writing: '#8e5e9b',
-}
+type BannerKind = 'logged' | 'created' | 'updated'
+type ExportMode = 'overall' | 'daily'
 
 interface TrendPoint {
   label: string
@@ -136,9 +134,10 @@ export function StudentProfilePage() {
   const { id } = useParams<{ id: string }>()
   const location = useLocation()
   const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { students, schools, sessions, status } = useData()
   const { palette, theme } = useTheme()
-  const { chime, myanmarFont } = usePreferences()
+  const { chime, myanmarFont, teacherName, schoolTags } = usePreferences()
   const shareCardRef = useRef<HTMLDivElement>(null)
 
   const [banner, setBanner] = useState<BannerKind | null>(null)
@@ -149,6 +148,10 @@ export function StudentProfilePage() {
   const [exportBusy, setExportBusy] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [includeNotes, setIncludeNotes] = useState(false)
+  const [includeFlags, setIncludeFlags] = useState(false)
+  const [exportMode, setExportMode] = useState<ExportMode>('overall')
+  const [selectedSessionId, setSelectedSessionId] = useState('')
+  const [profileEditOpen, setProfileEditOpen] = useState(false)
   const [shareLang, setShareLang] = useState<ShareLang>('en')
   const [shareNote, setShareNote] = useState<string | null>(null)
   const [recapCopied, setRecapCopied] = useState(false)
@@ -166,10 +169,30 @@ export function StudentProfilePage() {
     setVisibleCount(6)
     setExportOpen(false)
     setExportError(null)
+    setIncludeNotes(false)
+    setIncludeFlags(false)
+    setExportMode('overall')
+    setSelectedSessionId('')
+    setProfileEditOpen(false)
     setShareNote(null)
     setShareLang('en')
     setRecapCopied(false)
   }, [id])
+
+  // Open the profile editor from a deep link (?edit=profile or ?edit=1).
+  useEffect(() => {
+    const edit = searchParams.get('edit')
+    if (edit === 'profile' || edit === '1') setProfileEditOpen(true)
+  }, [searchParams])
+
+  const closeProfileEdit = () => {
+    setProfileEditOpen(false)
+    if (searchParams.has('edit')) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('edit')
+      setSearchParams(next, { replace: true })
+    }
+  }
 
   // Close the progress-card modal with Escape while not rendering.
   useEffect(() => {
@@ -366,50 +389,103 @@ export function StudentProfilePage() {
     return weakest ? `${skillLabel(weakest.skill, 'my')} (${weakest.average}%)` : null
   }, [shareLang, nextClassFocus, plannedNextTopic, latest, rankedSkills])
 
-  // Clean 3-line Telegram recap: Topic, Wins, Next Focus.
-  const telegramRecap = useMemo(() => {
-    const latestWinsChecks = greenWinChecks(latest?.subskillChecks ?? [], shareLang, 3).map(
-      (win) => win.display,
-    )
-    const englishTopic = latest?.lessonTopic || latest?.task || (latest ? 'Latest assessed session' : 'Getting started')
-    const topic =
-      shareLang === 'my'
-        ? latest?.lessonTopic || latest?.task || undefined
-        : englishTopic
-    const wins = latestWinsChecks.length > 0 ? latestWinsChecks : topGreenWinDisplays
-    const focusCheck = nextFocusFromChecks(latest?.subskillChecks ?? [])
-    const nextFocus =
-      shareLang === 'my'
-        ? focusCheck
-          ? subskillLabel(focusCheck, 'my')
-          : (localisedNextFocus ?? undefined)
-        : (focusCheck ?? nextClassFocus ?? undefined)
-    return buildTelegramRecap({
-      studentName: student?.name,
-      topic,
-      wins,
-      nextFocus,
-      lang: shareLang,
-    })
-  }, [latest, student?.name, shareLang, topGreenWinDisplays, localisedNextFocus, nextClassFocus])
-
-  const shareCopy = SHARE_CARD_COPY[shareLang]
+  const reportCopy = REPORT_COPY[shareLang]
   const shareFontStack =
     shareLang === 'my' && myanmarFont
-      ? `"${myanmarFont}", ${shareCopy.fontStack}`
-      : shareCopy.fontStack
+      ? `"${myanmarFont}", ${reportCopy.fontStack}`
+      : reportCopy.fontStack
+
+  // Selected session for the Daily Session Report Card (defaults to newest).
+  const dailySession = useMemo(
+    () => ownSessions.find((session) => session.id === selectedSessionId) ?? ownSessions[0] ?? null,
+    [ownSessions, selectedSessionId],
+  )
+  const dailyAssessedSkills = useMemo(
+    () => (dailySession ? sessionAssessedSkills(dailySession) : []),
+    [dailySession],
+  )
+  const dailyWins = useMemo(
+    () =>
+      dailySession
+        ? greenWinChecks(dailySession.subskillChecks ?? [], shareLang, 4).map((win) => win.display)
+        : [],
+    [dailySession, shareLang],
+  )
+
+  const overallFlaggedErrors = useMemo(() => {
+    const flags = new Set<string>()
+    scored.forEach((session) => (session.flaggedErrors ?? []).forEach((flag) => flags.add(flag)))
+    return [...flags]
+  }, [scored])
+
+  const reportTarget =
+    shareLang === 'en'
+      ? nextClassFocus
+      : (localisedNextFocus ?? nextClassFocus)
+
+  const dailyTopic = dailySession ? dailySession.lessonTopic || dailySession.task || '' : ''
+  const dailyNextCue = dailySession?.nextClassCue ?? null
+  const dailyNextLesson = dailySession?.nextLessonTopic || plannedNextTopic || ''
+  const dailyHomework = dailySession?.homeworkNote ?? ''
+  const dailyAttendance = dailySession ? sessionAttendance(dailySession) : 'present'
+
+  // Ready-to-paste Telegram caption for the currently selected card.
+  const reportCaption = useMemo(() => {
+    if (exportMode === 'overall') {
+      return buildProgressCaption({
+        studentName: student?.name ?? 'Student',
+        level: student?.level ?? 'A1.1',
+        targetLevel: student?.targetLevel ?? 'A1.1',
+        average: averageScore,
+        strengths: topGreenWinDisplays,
+        target: reportTarget,
+        lang: shareLang,
+      })
+    }
+    return buildDailyCaption({
+      studentName: student?.name ?? 'Student',
+      date: dailySession ? formatDate(dailySession.date) : formatDate(todayInputValue()),
+      topic: dailyTopic || null,
+      attendance: dailyAttendance,
+      durationMin: dailySession?.durationMin ?? 0,
+      skills: dailyAssessedSkills,
+      wins: dailyWins,
+      homework: dailyHomework || null,
+      nextCue: dailyNextCue,
+      nextLesson: dailyNextLesson || null,
+      lang: shareLang,
+    })
+  }, [
+    exportMode,
+    student,
+    averageScore,
+    topGreenWinDisplays,
+    reportTarget,
+    shareLang,
+    dailySession,
+    dailyTopic,
+    dailyAttendance,
+    dailyAssessedSkills,
+    dailyWins,
+    dailyHomework,
+    dailyNextCue,
+    dailyNextLesson,
+  ])
 
   const shareFileName = () => {
     const slug = (student?.name ?? '')
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
-    return `sayarlog-${slug || 'student'}-${todayInputValue()}.png`
+    const suffix =
+      exportMode === 'daily' && dailySession ? dailySession.date : todayInputValue()
+    const kind = exportMode === 'daily' ? 'session' : 'progress'
+    return `sayarlog-${slug || 'student'}-${kind}-${suffix}.png`
   }
 
   const renderShareCard = async (): Promise<string> => {
     const node = shareCardRef.current
-    if (!node) throw new Error('The progress card is not ready yet.')
+    if (!node) throw new Error('The report card is not ready yet.')
     return toPng(node, {
       cacheBust: true,
       pixelRatio: 2,
@@ -429,6 +505,9 @@ export function StudentProfilePage() {
   const openExportModal = () => {
     setExportError(null)
     setShareNote(null)
+    setRecapCopied(false)
+    setExportMode('overall')
+    setSelectedSessionId(ownSessions[0]?.id ?? '')
     setExportOpen(true)
   }
 
@@ -437,6 +516,7 @@ export function StudentProfilePage() {
     setExportOpen(false)
     setExportError(null)
     setShareNote(null)
+    setRecapCopied(false)
   }
 
   const handleDownloadPng = async () => {
@@ -447,7 +527,7 @@ export function StudentProfilePage() {
     try {
       const dataUrl = await renderShareCard()
       downloadDataUrl(dataUrl, shareFileName())
-      setShareNote('PNG downloaded — attach it to Telegram or share it anywhere.')
+      setShareNote('PNG report card downloaded — attach it to Telegram or share it anywhere.')
       chime('success')
     } catch (error) {
       console.error('SayarLog: could not export the progress card.', error)
@@ -489,10 +569,12 @@ export function StudentProfilePage() {
         try {
           await navigator.share({
             files: [file],
-            title: `${student.name} — SayarLog progress`,
-            text: telegramRecap,
+            title: `${student.name} — SayarLog ${
+              exportMode === 'daily' ? 'session report' : 'progress report'
+            }`,
+            text: reportCaption,
           })
-          setShareNote('Progress card shared via your device’s share sheet.')
+          setShareNote('Report card shared via your device’s share sheet.')
           chime('success')
         } catch (error) {
           if ((error as DOMException | undefined)?.name === 'AbortError') {
@@ -507,7 +589,7 @@ export function StudentProfilePage() {
       downloadDataUrl(dataUrl, fileName)
       const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(
         window.location.origin,
-      )}&text=${encodeURIComponent(telegramRecap)}`
+      )}&text=${encodeURIComponent(reportCaption)}`
       if (telegramTab) {
         try {
           telegramTab.opener = null
@@ -516,14 +598,14 @@ export function StudentProfilePage() {
         }
         telegramTab.location.href = shareUrl
         setShareNote(
-          'PNG downloaded. Attach it in Telegram — the 3-line recap caption is pre-filled for you.',
+          'PNG downloaded. Attach it in Telegram — the caption is pre-filled for you.',
         )
       } else {
         const opened = window.open(shareUrl, '_blank', 'noopener,noreferrer')
         setShareNote(
           opened
-            ? 'PNG downloaded. Attach it in Telegram — the 3-line recap caption is pre-filled for you.'
-            : 'PNG downloaded. Pop-ups were blocked, so open Telegram yourself, attach the PNG and paste the recap.',
+            ? 'PNG downloaded. Attach it in Telegram — the caption is pre-filled for you.'
+            : 'PNG downloaded. Pop-ups were blocked, so open Telegram yourself, attach the PNG and paste the caption.',
         )
       }
       chime('success')
@@ -541,10 +623,10 @@ export function StudentProfilePage() {
     setExportError(null)
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(telegramRecap)
+        await navigator.clipboard.writeText(reportCaption)
       } else {
         const area = document.createElement('textarea')
-        area.value = telegramRecap
+        area.value = reportCaption
         area.setAttribute('readonly', '')
         area.style.position = 'fixed'
         area.style.opacity = '0'
@@ -559,7 +641,7 @@ export function StudentProfilePage() {
       recapTimer.current = window.setTimeout(() => setRecapCopied(false), 2400)
       chime('success')
     } catch (error) {
-      console.error('SayarLog: could not copy the Telegram recap.', error)
+      console.error('SayarLog: could not copy the Telegram caption.', error)
       setExportError('Could not copy to the clipboard. Please try again.')
       chime('error')
     }
@@ -598,6 +680,11 @@ export function StudentProfilePage() {
   const schedule = student.schedule || school?.schedule
   const timezone = student.scheduleTimezone || school?.timezone
   const recentAttendance = ownSessions.slice(0, 5)
+  const activeHistoryTag =
+    activeHistorySource === 'All' ? null : resolveSchoolTag(activeHistorySource, schoolTags)
+  const historyNotesAvailable = student.notes || (exportMode === 'daily' && dailySession?.notes)
+  const activeFlagList =
+    exportMode === 'overall' ? overallFlaggedErrors : (dailySession?.flaggedErrors ?? [])
 
   return (
     <PageTransition className="density-stack">
@@ -624,7 +711,9 @@ export function StudentProfilePage() {
               <p className="flex-1 leading-relaxed">
                 {banner === 'logged'
                   ? `Session saved and added to ${firstName}'s log.`
-                  : `${student.name} was added to ${school?.name ?? 'SayarLog'}.`}
+                  : banner === 'updated'
+                    ? `${firstName}'s profile was updated.`
+                    : `${student.name} was added to ${school?.name ?? 'SayarLog'}.`}
               </p>
               <button
                 type="button"
@@ -662,7 +751,7 @@ export function StudentProfilePage() {
                 <SourceBadge source={studentSource} />
                 <span className="chip">
                   <SchoolIcon size={12} aria-hidden="true" />
-                  {school?.name ?? 'Unassigned school'}
+                  {school?.name ?? 'No group'}
                 </span>
                 <span className="chip">
                   <CalendarDays size={12} aria-hidden="true" />
@@ -685,9 +774,6 @@ export function StudentProfilePage() {
               <div className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-ink-mute">
                 <span>Current</span>
                 <LevelBadge level={student.level} />
-                {student.subLevel ? (
-                  <span className="chip normal-case tracking-normal">{student.subLevel}</span>
-                ) : null}
                 <ArrowRight size={14} className="text-ink-mute" aria-hidden="true" />
                 <span>Target</span>
                 <LevelBadge level={student.targetLevel} className="opacity-85" />
@@ -707,11 +793,48 @@ export function StudentProfilePage() {
                   ))}
                 </div>
               ) : null}
+
+              {student.age || student.occupation || student.learningGoal ? (
+                <dl className="mt-4 grid gap-2 text-[12px] sm:grid-cols-3">
+                  {student.age ? (
+                    <div className="rounded-xl border border-line bg-input px-3 py-2">
+                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                        Age
+                      </dt>
+                      <dd className="mt-0.5 text-ink-soft">{student.age}</dd>
+                    </div>
+                  ) : null}
+                  {student.occupation ? (
+                    <div className="rounded-xl border border-line bg-input px-3 py-2">
+                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                        Occupation / study
+                      </dt>
+                      <dd className="mt-0.5 text-ink-soft">{student.occupation}</dd>
+                    </div>
+                  ) : null}
+                  {student.learningGoal ? (
+                    <div className="rounded-xl border border-line bg-input px-3 py-2">
+                      <dt className="text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                        Learning goal
+                      </dt>
+                      <dd className="mt-0.5 text-ink-soft">{student.learningGoal}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              ) : null}
             </div>
           </div>
 
           <div className="flex flex-col gap-2 lg:shrink-0 lg:items-end">
             <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setProfileEditOpen(true)}
+                className="btn btn-soft flex-1 sm:flex-none"
+              >
+                <Pencil size={14} aria-hidden="true" />
+                Edit profile
+              </button>
               <button
                 type="button"
                 onClick={openExportModal}
@@ -725,9 +848,9 @@ export function StudentProfilePage() {
                 Log session
               </Link>
             </div>
-            <p className="max-w-[260px] text-[11px] leading-snug text-ink-mute lg:text-right">
-              Preview a progress card, share it to Telegram or copy a 3-line recap. Private memos
-              stay hidden by default.
+            <p className="max-w-[280px] text-[11px] leading-snug text-ink-mute lg:text-right">
+              Build an Overall Progress or Daily Session card, send it to Telegram, or copy a
+              ready-to-paste caption. Private notes and error flags stay hidden by default.
             </p>
           </div>
         </div>
@@ -1059,21 +1182,21 @@ export function StudentProfilePage() {
             <span className="text-xs text-ink-mute">
               {filteredSessions.length} of {ownSessions.length} entr
               {ownSessions.length === 1 ? 'y' : 'ies'}
-              {activeHistorySource !== 'All' ? ` · ${activeHistorySource}` : ''}
+              {activeHistoryTag ? ` · ${activeHistoryTag.label}` : ''}
             </span>
           </div>
 
           {ownSessions.length > 0 ? (
             <div className="mt-3.5 flex flex-wrap items-center gap-2">
               <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-mute">
-                Class origin
+                School tag
               </span>
               <SourceFilterPills
                 value={activeHistorySource}
                 options={historySources}
                 counts={historySourceCounts}
                 onChange={setHistorySource}
-                label="Filter session history by class origin"
+                label="Filter session history by school tag"
               />
             </div>
           ) : null}
@@ -1095,10 +1218,10 @@ export function StudentProfilePage() {
           ) : filteredSessions.length === 0 ? (
             <div className="mt-5 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-line px-5 py-9 text-center">
               <p className="font-display text-[18px] font-medium text-ink">
-                No sessions from {activeHistorySource}
+                No sessions from {activeHistoryTag?.label ?? activeHistorySource}
               </p>
               <p className="mt-1 max-w-xs text-[13px] leading-relaxed text-ink-soft">
-                {firstName} has no logged sessions with this class origin yet. Clear the filter to
+                {firstName} has no logged sessions with this school tag yet. Clear the filter to
                 see every entry.
               </p>
               <button
@@ -1146,12 +1269,12 @@ export function StudentProfilePage() {
         </div>
       </section>
 
-      {/* Progress card modal with live preview + PNG / Telegram actions */}
+      {/* Report card modal: Overall Progress + Daily Session, preview & PNG / Telegram actions */}
       {exportOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
           <button
             type="button"
-            aria-label="Close progress card preview"
+            aria-label="Close report card preview"
             onClick={closeExportModal}
             className="absolute inset-0 cursor-default bg-[var(--overlay)] backdrop-blur-[3px]"
           />
@@ -1159,27 +1282,27 @@ export function StudentProfilePage() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="export-card-heading"
-            className="glass-strong relative z-10 flex max-h-[94vh] w-full max-w-[860px] flex-col overflow-hidden rounded-[28px]"
+            className="glass-strong relative z-10 flex max-h-[94vh] w-full max-w-[900px] flex-col overflow-hidden rounded-[28px]"
           >
             <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
               <div className="min-w-0">
-                <p className="eyebrow">Share progress</p>
+                <p className="eyebrow">Reports &amp; Telegram</p>
                 <h2
                   id="export-card-heading"
                   className="mt-0.5 font-display text-[22px] font-medium leading-tight text-ink"
                 >
-                  Progress card preview
+                  Report card preview
                 </h2>
                 <p className="mt-1 max-w-xl text-[12px] leading-snug text-ink-mute">
-                  Only assessed skills are shown. Internal error tags are never included, and
-                  private teacher notes stay off unless you tick the box below.
+                  Two matte-glass cards: Overall Progress and Daily Session. Only assessed skills
+                  appear. Internal error flags stay hidden unless you explicitly switch them on.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={closeExportModal}
                 disabled={exportBusy}
-                aria-label="Close progress card preview"
+                aria-label="Close report card preview"
                 className="btn btn-ghost h-8 w-8 shrink-0 rounded-full px-0 py-0"
               >
                 <X size={16} aria-hidden="true" />
@@ -1187,580 +1310,201 @@ export function StudentProfilePage() {
             </div>
 
             <div className="min-h-0 flex-1 overflow-auto bg-[var(--canvas)]/55 px-3 py-4 sm:px-6">
-              <div className="mx-auto flex w-full max-w-[760px] flex-wrap items-center justify-between gap-2 pb-3">
-                <span className="text-[12px] font-medium text-ink-soft">
-                  Share language · student-facing recap &amp; card
-                </span>
-                <div role="group" aria-label="Share language" className="segmented w-auto">
-                  {(['en', 'my'] as ShareLang[]).map((lang) => (
-                    <button
-                      key={lang}
-                      type="button"
-                      aria-pressed={shareLang === lang}
-                      onClick={() => {
-                        setShareLang(lang)
-                        setShareNote(null)
-                        setExportError(null)
-                      }}
-                      className={classNames('px-3 py-1.5 text-[12px]', lang === 'my' && 'font-myanmar')}
-                    >
-                      {SHARE_LANG_LABELS[lang]}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <label className="mx-auto flex w-full max-w-[760px] cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
-                <span className="text-[12px] leading-snug text-ink-soft">
-                  Include private teacher notes on the card
-                  {student.notes ? '' : ' (none saved for this student)'}
-                </span>
-                <input
-                  type="checkbox"
-                  checked={includeNotes}
-                  disabled={!student.notes}
-                  onChange={(event) => setIncludeNotes(event.target.checked)}
-                  className="h-4 w-4 shrink-0 accent-[var(--sage-strong)] disabled:opacity-40"
-                />
-              </label>
-
-              <div className="mt-3 overflow-x-auto pb-2">
-                <div
-                  ref={shareCardRef}
-                  style={{
-                    width: 760,
-                    margin: '0 auto',
-                    padding: 44,
-                    boxSizing: 'border-box',
-                    borderRadius: 34,
-                    background:
-                      'radial-gradient(520px 300px at 0% 0%, rgba(154,184,156,0.34), transparent 62%), radial-gradient(520px 300px at 100% 0%, rgba(236,178,164,0.30), transparent 62%), radial-gradient(520px 340px at 50% 100%, rgba(186,166,226,0.28), transparent 66%), linear-gradient(135deg, #fbf7f0 0%, #f1f6ef 50%, #f5eff7 100%)',
-                    fontFamily: shareFontStack,
-                    color: '#2b3038',
-                  }}
-                >
-                  {/* Card header */}
+              <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2.5 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 16,
-                    }}
+                    role="group"
+                    aria-label="Report card type"
+                    className="segmented w-auto"
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <span
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          width: 42,
-                          height: 42,
-                          borderRadius: 14,
-                          background: 'linear-gradient(135deg, #8cae89 0%, #547653 100%)',
-                          color: '#fbfdf9',
-                          fontWeight: 800,
-                          fontSize: 15,
-                          letterSpacing: '-0.02em',
+                    {(
+                      [
+                        { id: 'overall', label: 'Overall progress' },
+                        { id: 'daily', label: 'Daily session' },
+                      ] as Array<{ id: ExportMode; label: string }>
+                    ).map((mode) => (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        aria-pressed={exportMode === mode.id}
+                        disabled={mode.id === 'daily' && ownSessions.length === 0}
+                        title={
+                          mode.id === 'daily' && ownSessions.length === 0
+                            ? 'Log a session to build a daily report'
+                            : undefined
+                        }
+                        onClick={() => {
+                          setExportMode(mode.id)
+                          setShareNote(null)
+                          setExportError(null)
+                          setRecapCopied(false)
+                          if (mode.id === 'daily' && !selectedSessionId && ownSessions[0]) {
+                            setSelectedSessionId(ownSessions[0].id)
+                          }
                         }}
+                        className={classNames(
+                          'px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-45',
+                        )}
                       >
-                        SL
-                      </span>
-                      <div>
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: 11,
-                            letterSpacing: '0.16em',
-                            textTransform: 'uppercase',
-                            color: '#587756',
-                            fontWeight: 700,
-                          }}
-                        >
-                          SayarLog
-                        </p>
-                        <p style={{ margin: '2px 0 0', fontSize: 17, fontWeight: 600 }}>
-                          {shareCopy.brandSubtitle}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        borderRadius: 999,
-                        border: '1px solid rgba(70,76,68,0.16)',
-                        background: 'rgba(255,253,248,0.76)',
-                        padding: '6px 12px',
-                        fontSize: 11.5,
-                        color: '#5e665c',
-                      }}
-                    >
-                      {formatDate(todayInputValue())}
-                    </span>
-                  </div>
-
-                  {/* Student */}
-                  <div style={{ marginTop: 26 }}>
-                    <p
-                      style={{
-                        margin: 0,
-                        fontSize: 32,
-                        lineHeight: 1.12,
-                        fontWeight: 700,
-                        letterSpacing: '-0.02em',
-                        color: '#262b33',
-                      }}
-                    >
-                      {student.name}
-                    </p>
-                    {student.nameMy ? (
-                      <p lang="my" style={{ margin: '6px 0 0', fontSize: 16, color: '#6c746a' }}>
-                        {student.nameMy}
-                      </p>
-                    ) : null}
-                    <div
-                      style={{
-                        marginTop: 14,
-                        display: 'flex',
-                        flexWrap: 'wrap',
-                        gap: 8,
-                        fontSize: 12,
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span
-                        style={{
-                          borderRadius: 999,
-                          padding: '4px 10px',
-                          background: '#dfe9d8',
-                          color: '#445a3d',
-                        }}
-                      >
-                        {shareCopy.cefr(student.level, student.subLevel)}
-                      </span>
-                      <span
-                        style={{
-                          borderRadius: 999,
-                          padding: '4px 10px',
-                          background: '#f4e4dc',
-                          color: '#8b4f3f',
-                        }}
-                      >
-                        {shareCopy.target(student.targetLevel)}
-                      </span>
-                      <span
-                        style={{
-                          borderRadius: 999,
-                          padding: '4px 10px',
-                          background: '#e7e2f2',
-                          color: '#53467c',
-                        }}
-                      >
-                        {school?.name ?? shareCopy.unassignedSchool}
-                      </span>
-                      <span
-                        style={{
-                          borderRadius: 999,
-                          padding: '4px 10px',
-                          background: '#f6edd8',
-                          color: '#7a602c',
-                        }}
-                      >
-                        {studentSource}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Stats */}
-                  <div
-                    style={{
-                      marginTop: 22,
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-                      gap: 10,
-                    }}
-                  >
-                    {[
-                      {
-                        label: shareCopy.statLabels.average,
-                        value: averageScore === null ? '—' : `${averageScore}%`,
-                      },
-                      {
-                        label: shareCopy.statLabels.sessions,
-                        value: String(scored.length),
-                      },
-                      {
-                        label: shareCopy.statLabels.strongest,
-                        value: strongest ? skillLabel(strongest.skill, shareLang) : '—',
-                      },
-                      {
-                        label: shareCopy.statLabels.attendance,
-                        value: attendance.rate === null ? '—' : `${attendance.rate}%`,
-                      },
-                    ].map((item) => (
-                      <div
-                        key={item.label}
-                        style={{
-                          borderRadius: 18,
-                          border: '1px solid rgba(70,76,68,0.12)',
-                          background: 'rgba(255,253,248,0.76)',
-                          padding: '13px 14px 13px',
-                        }}
-                      >
-                        <p
-                          style={{
-                            margin: 0,
-                            fontSize: 10,
-                            fontWeight: 700,
-                            letterSpacing: '0.11em',
-                            textTransform: 'uppercase',
-                            color: '#7b8378',
-                          }}
-                        >
-                          {item.label}
-                        </p>
-                        <p
-                          style={{
-                            margin: '6px 0 0',
-                            fontSize: 21,
-                            fontWeight: 700,
-                            lineHeight: 1.1,
-                            color: '#2b3038',
-                          }}
-                        >
-                          {item.value}
-                        </p>
-                      </div>
+                        {mode.label}
+                      </button>
                     ))}
                   </div>
 
-                  {/* Progress chart: assessed sessions */}
-                  <div
-                    style={{
-                      marginTop: 22,
-                      borderRadius: 20,
-                      border: '1px solid rgba(94,109,184,0.20)',
-                      background: 'rgba(255,253,248,0.70)',
-                      padding: '16px 18px 14px',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'baseline',
-                        justifyContent: 'space-between',
-                        gap: 10,
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          letterSpacing: '0.14em',
-                          textTransform: 'uppercase',
-                          color: '#5d6db8',
-                        }}
-                      >
-                        {shareCopy.trendTitle}
-                      </p>
-                      <span style={{ fontSize: 11, color: '#7b8378' }}>
-                        {shareCopy.trendNote(recentTrend.length)}
-                      </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-ink-mute">Language</span>
+                    <div role="group" aria-label="Report language" className="segmented w-auto">
+                      {(['en', 'my'] as ShareLang[]).map((lang) => (
+                        <button
+                          key={lang}
+                          type="button"
+                          aria-pressed={shareLang === lang}
+                          onClick={() => {
+                            setShareLang(lang)
+                            setShareNote(null)
+                            setExportError(null)
+                            setRecapCopied(false)
+                          }}
+                          className={classNames(
+                            'px-3 py-1.5 text-[12px]',
+                            lang === 'my' && 'font-myanmar',
+                          )}
+                        >
+                          {SHARE_LANG_LABELS[lang]}
+                        </button>
+                      ))}
                     </div>
-
-                    {recentTrend.length > 0 ? (
-                      <div
-                        style={{
-                          marginTop: 12,
-                          display: 'flex',
-                          alignItems: 'flex-end',
-                          justifyContent: 'space-around',
-                          gap: 10,
-                          height: 126,
-                        }}
-                      >
-                        {recentTrend.map((point, index) => {
-                          const isLatest = index === recentTrend.length - 1
-                          return (
-                            <div
-                              key={`${point.label}-${index}`}
-                              style={{
-                                flex: '1 1 0',
-                                maxWidth: 64,
-                                display: 'flex',
-                                flexDirection: 'column',
-                                alignItems: 'center',
-                                gap: 5,
-                                height: '100%',
-                                justifyContent: 'flex-end',
-                              }}
-                            >
-                              <span
-                                style={{
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: isLatest ? '#3f4c8f' : '#6b7280',
-                                }}
-                              >
-                                {point.score}%
-                              </span>
-                              <div
-                                style={{
-                                  width: '100%',
-                                  height: 84,
-                                  display: 'flex',
-                                  alignItems: 'flex-end',
-                                  justifyContent: 'center',
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: '62%',
-                                    minWidth: 18,
-                                    height: `${Math.max(7, Math.min(100, point.score))}%`,
-                                    borderRadius: '8px 8px 4px 4px',
-                                    background: isLatest
-                                      ? 'linear-gradient(180deg, #7681c4 0%, #5d6db8 100%)'
-                                      : 'linear-gradient(180deg, #c3cbea 0%, #aab4df 100%)',
-                                  }}
-                                />
-                              </div>
-                              <span style={{ fontSize: 9.5, color: '#7b8378', whiteSpace: 'nowrap' }}>
-                                {point.label}
-                              </span>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <p style={{ margin: '10px 0 0', fontSize: 12, color: '#7b8378' }}>
-                        {shareCopy.noTrend}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Skill map: assessed skills only */}
-                  <div style={{ marginTop: 22 }}>
-                    <p
-                      style={{
-                        margin: '0 0 10px',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        letterSpacing: '0.16em',
-                        textTransform: 'uppercase',
-                        color: '#587756',
-                      }}
-                    >
-                      {shareCopy.assessedSkillsTitle}
-                    </p>
-                    {assessedSkills.length > 0 ? (
-                      <div
-                        style={{
-                          display: 'grid',
-                          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                          gap: '10px 22px',
-                        }}
-                      >
-                        {assessedSkills.map((stat) => {
-                          const color = SHARE_SKILL_COLORS[stat.skill]
-                          return (
-                            <div key={stat.skill}>
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  alignItems: 'baseline',
-                                  justifyContent: 'space-between',
-                                  gap: 8,
-                                  fontSize: 12.5,
-                                  fontWeight: 600,
-                                }}
-                              >
-                                <span style={{ color: '#333a36' }}>
-                                  {skillLabel(stat.skill, shareLang)}
-                                </span>
-                                <span style={{ color, fontWeight: 700 }}>{stat.average}%</span>
-                              </div>
-                              <div
-                                style={{
-                                  marginTop: 5,
-                                  height: 8,
-                                  borderRadius: 999,
-                                  background: 'rgba(70,76,68,0.10)',
-                                  overflow: 'hidden',
-                                }}
-                              >
-                                <div
-                                  style={{
-                                    width: `${stat.average}%`,
-                                    height: '100%',
-                                    borderRadius: 999,
-                                    background: color,
-                                  }}
-                                />
-                              </div>
-                            </div>
-                          )
-                        })}
-                      </div>
-                    ) : (
-                      <p
-                        style={{
-                          margin: 0,
-                          borderRadius: 16,
-                          border: '1px dashed rgba(70,76,68,0.2)',
-                          padding: '12px 14px',
-                          fontSize: 12,
-                          color: '#7b8378',
-                        }}
-                      >
-                        {shareCopy.noSkills}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* Wins & next focus */}
-                  <div
-                    style={{
-                      marginTop: 22,
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-                      gap: 12,
-                    }}
-                  >
-                    <div
-                      style={{
-                        borderRadius: 20,
-                        border: '1px solid rgba(111,139,99,0.28)',
-                        background: 'rgba(223,233,216,0.55)',
-                        padding: '15px 18px',
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          letterSpacing: '0.14em',
-                          textTransform: 'uppercase',
-                          color: '#566b50',
-                        }}
-                      >
-                        {shareCopy.winsTitle}
-                      </p>
-                      {topGreenWinDisplays.length > 0 ? (
-                        <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                          {topGreenWinDisplays.map((win) => (
-                            <span
-                              key={win}
-                              style={{
-                                borderRadius: 999,
-                                border: '1px solid rgba(111,139,99,0.32)',
-                                background: 'rgba(255,255,252,0.72)',
-                                padding: '4px 9px',
-                                fontSize: 11.5,
-                                color: '#3f4f3a',
-                              }}
-                            >
-                              {win}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6a7467' }}>
-                          {shareCopy.noWins}
-                        </p>
-                      )}
-                    </div>
-
-                    <div
-                      style={{
-                        borderRadius: 20,
-                        border: '1px solid rgba(181,113,95,0.26)',
-                        background: 'rgba(244,228,220,0.55)',
-                        padding: '15px 18px',
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          letterSpacing: '0.14em',
-                          textTransform: 'uppercase',
-                          color: '#8b4f3f',
-                        }}
-                      >
-                        {shareCopy.focusTitle}
-                      </p>
-                      <p
-                        style={{
-                          margin: '8px 0 0',
-                          fontSize: 15,
-                          fontWeight: 600,
-                          lineHeight: 1.35,
-                          color: '#3a2f2b',
-                        }}
-                      >
-                        {localisedNextFocus ?? shareCopy.focusFallback}
-                      </p>
-                    </div>
-                  </div>
-
-                  {includeNotes && student.notes ? (
-                    <div
-                      style={{
-                        marginTop: 12,
-                        borderRadius: 20,
-                        border: '1px solid rgba(70,76,68,0.14)',
-                        background: 'rgba(255,253,248,0.72)',
-                        padding: '14px 18px',
-                      }}
-                    >
-                      <p
-                        style={{
-                          margin: 0,
-                          fontSize: 10.5,
-                          fontWeight: 700,
-                          letterSpacing: '0.14em',
-                          textTransform: 'uppercase',
-                          color: '#7b8378',
-                        }}
-                      >
-                        {shareCopy.notesTitle}
-                      </p>
-                      <p
-                        style={{
-                          margin: '6px 0 0',
-                          fontSize: 12.5,
-                          lineHeight: 1.55,
-                          color: '#4b534b',
-                          whiteSpace: 'pre-wrap',
-                        }}
-                      >
-                        {student.notes}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <div
-                    style={{
-                      marginTop: 20,
-                      borderTop: '1px solid rgba(70,76,68,0.14)',
-                      paddingTop: 12,
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      fontSize: 10.5,
-                      color: '#81887d',
-                    }}
-                  >
-                    <span>{shareCopy.footerLeft}</span>
-                    <span>
-                      {includeNotes && student.notes
-                        ? shareCopy.footerNotesIncluded
-                        : shareCopy.footerNotesOmitted}
-                    </span>
                   </div>
                 </div>
+
+                {exportMode === 'daily' ? (
+                  <label className="flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft sm:flex-row sm:items-center sm:gap-2.5">
+                    <span className="shrink-0">Session to report</span>
+                    <select
+                      value={dailySession?.id ?? ''}
+                      onChange={(event) => {
+                        setSelectedSessionId(event.target.value)
+                        setShareNote(null)
+                        setExportError(null)
+                        setRecapCopied(false)
+                      }}
+                      className="field flex-1 py-2 text-[12.5px]"
+                      disabled={ownSessions.length === 0}
+                    >
+                      {ownSessions.length === 0 ? (
+                        <option value="">No sessions logged yet</option>
+                      ) : null}
+                      {ownSessions.slice(0, 40).map((session) => (
+                        <option key={session.id} value={session.id}>
+                          {formatDate(session.date)} ·{' '}
+                          {session.lessonTopic || session.task || 'Session'}
+                          {session.attendance ? ` · ${reportCopy.attendanceStatus[sessionAttendance(session)]}` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
+                    <span className="text-[12px] leading-snug text-ink-soft">
+                      Include private teacher notes on the card
+                      {!historyNotesAvailable ? ' (none saved)' : ''}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={includeNotes}
+                      disabled={!historyNotesAvailable}
+                      onChange={(event) => {
+                        setIncludeNotes(event.target.checked)
+                        setShareNote(null)
+                      }}
+                      className="h-4 w-4 shrink-0 accent-[var(--sage-strong)] disabled:opacity-40"
+                    />
+                  </label>
+                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
+                    <span className="text-[12px] leading-snug text-ink-soft">
+                      Include internal error flags{' '}
+                      <span className="text-ink-mute">
+                        ({activeFlagList.length} flagged · off by default)
+                      </span>
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={includeFlags}
+                      onChange={(event) => {
+                        setIncludeFlags(event.target.checked)
+                        setShareNote(null)
+                      }}
+                      className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto pb-2">
+                {exportMode === 'overall' ? (
+                  <ReportCard
+                    key="overall"
+                    ref={shareCardRef}
+                    variant="overall"
+                    student={student}
+                    groupName={school?.name}
+                    tag={resolveSchoolTag(studentSource, schoolTags)}
+                    lang={shareLang}
+                    teacherName={teacherName}
+                    fontFamily={shareFontStack}
+                    includeNotes={includeNotes && Boolean(student.notes)}
+                    includeFlags={includeFlags}
+                    updatedLabel={latest ? formatDate(latest.date) : formatDate(student.joinedAt)}
+                    averageScore={averageScore}
+                    sessionsCount={scored.length}
+                    attendanceRate={attendance.rate}
+                    assessedSkills={assessedSkills.map((stat) => ({
+                      skill: stat.skill,
+                      average: Math.round(stat.average),
+                    }))}
+                    strongest={
+                      strongest
+                        ? { skill: strongest.skill, average: Math.round(strongest.average) }
+                        : null
+                    }
+                    trend={recentTrend}
+                    strengths={topGreenWinDisplays}
+                    target={reportTarget}
+                    notes={student.notes}
+                    flaggedErrors={overallFlaggedErrors}
+                  />
+                ) : (
+                  <ReportCard
+                    key="daily"
+                    ref={shareCardRef}
+                    variant="daily"
+                    student={student}
+                    groupName={school?.name}
+                    tag={resolveSchoolTag(studentSource, schoolTags)}
+                    lang={shareLang}
+                    teacherName={teacherName}
+                    fontFamily={shareFontStack}
+                    includeNotes={includeNotes && Boolean(dailySession?.notes ?? student.notes)}
+                    includeFlags={includeFlags}
+                    dateLabel={
+                      dailySession
+                        ? formatDate(dailySession.date)
+                        : formatDate(todayInputValue())
+                    }
+                    durationMin={dailySession?.durationMin ?? 0}
+                    lessonTopic={dailyTopic}
+                    attendance={dailyAttendance}
+                    assessedSkills={dailyAssessedSkills}
+                    wins={dailyWins}
+                    homework={dailyHomework || undefined}
+                    nextClassCue={dailyNextCue ?? undefined}
+                    nextLessonTopic={dailyNextLesson || undefined}
+                    notes={dailySession?.notes ?? student.notes}
+                    flaggedErrors={dailySession?.flaggedErrors ?? []}
+                  />
+                )}
               </div>
             </div>
 
@@ -1776,7 +1520,8 @@ export function StudentProfilePage() {
                   </p>
                 ) : (
                   <p className="text-ink-mute">
-                    Copy a 3-line recap in one tap, or render the 760px card as a crisp 2× PNG.
+                    Prepared by {teacherName || 'Sayar Peter'} · renders at 760px as a crisp 2× PNG
+                    with a ready-to-paste Telegram caption.
                   </p>
                 )}
               </div>
@@ -1784,7 +1529,7 @@ export function StudentProfilePage() {
                 <button
                   type="button"
                   onClick={() => void handleCopyRecap()}
-                  title={telegramRecap}
+                  title={reportCaption}
                   className="btn btn-soft px-3.5 py-2 text-[12.5px]"
                 >
                   {recapCopied ? (
@@ -1792,7 +1537,7 @@ export function StudentProfilePage() {
                   ) : (
                     <Copy size={14} aria-hidden="true" />
                   )}
-                  {recapCopied ? 'Recap copied' : 'Copy Telegram Recap'}
+                  {recapCopied ? 'Caption copied' : 'Copy caption'}
                 </button>
                 <button
                   type="button"
@@ -1826,7 +1571,14 @@ export function StudentProfilePage() {
         </div>
       ) : null}
 
-      {/* Toast confirmation for 1-tap Telegram recap copy */}
+      <StudentProfileEditDialog
+        open={profileEditOpen}
+        student={student}
+        onClose={closeProfileEdit}
+        onSaved={() => setBanner('updated')}
+      />
+
+      {/* Toast confirmation for 1-tap Telegram caption copy */}
       <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
         <AnimatePresence>
           {recapCopied ? (
@@ -1839,7 +1591,7 @@ export function StudentProfilePage() {
               className="glass-strong flex items-center gap-2 rounded-full border-sage-strong/35 px-4 py-2.5 text-[12.5px] font-medium text-ink shadow-matte"
             >
               <CheckCircle2 size={15} className="text-sage-strong" aria-hidden="true" />
-              Telegram recap copied — 3 lines, ready to paste
+              Caption copied — ready to paste in Telegram
             </motion.div>
           ) : null}
         </AnimatePresence>
