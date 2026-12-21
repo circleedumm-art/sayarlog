@@ -1,3 +1,4 @@
+import { MY_COPY } from '../lib/copy/my'
 import {
   SKILLS,
   TRAFFIC_LIGHTS,
@@ -147,8 +148,8 @@ export const LESSON_REFLECTION_TEMPLATES: readonly string[] = [
   'Which sub-skill moved from red / yellow to green?',
   'Where did the learner need the most prompting?',
   'What will we recycle in the next lesson?',
-  'စာသင်ခန်းထဲမှာ အားသာသွားသည့်အချက် —',
-  'နောက်တစ်ခေါင်း ထပ်လေ့ကျင့်ရမည့်အချက် —',
+  // Burmese starters come from the central copy slot (`src/lib/copy/my.ts`).
+  ...MY_COPY.lessonReflectionTemplates,
 ]
 
 /* ----------------------------- checklist data ---------------------------- */

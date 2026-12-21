@@ -1,0 +1,194 @@
+import {
+  ATTENDANCE_STATUSES,
+  SKILLS,
+  TRAFFIC_LIGHTS,
+  type AttendanceStatus,
+  type ClassSource,
+  type Skill,
+  type TrafficLight,
+} from '../types'
+import type { SubskillDraftItem } from '../data/subskillChecklists'
+
+/**
+ * Per-student Log Session drafts (localStorage).
+ * A draft is written while the teacher is still filling in a session and
+ * restored the next time that student is selected on this device. Saving the
+ * session (or discarding the draft) clears it.
+ */
+
+export type LogReflectionMode = 'quick' | 'private' | 'telegram'
+export type LogDraftBySkill = Record<Skill, SubskillDraftItem[]>
+
+export interface StudentSessionDraft {
+  version: 1
+  savedAt: string
+  date: string
+  duration: string
+  attendance: AttendanceStatus
+  source: ClassSource
+  selectedSkills: Skill[]
+  drafts: LogDraftBySkill
+  lessonTopic: string
+  nextLessonTopic: string
+  task: string
+  notes: string
+  skillNotes: Partial<Record<Skill, string>>
+  homeworkNote: string
+  nextClassCue: string
+  flaggedErrors: string[]
+  reflectionMode: LogReflectionMode
+}
+
+export type StudentSessionDraftInput = Omit<StudentSessionDraft, 'version' | 'savedAt'>
+
+const KEY_PREFIX = 'sayarlog:log-draft:v1:'
+const REFLECTION_MODES: readonly LogReflectionMode[] = ['quick', 'private', 'telegram']
+
+export function studentDraftKey(studentId: string): string {
+  return `${KEY_PREFIX}${studentId}`
+}
+
+function text(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback
+}
+
+function sanitizeItem(raw: unknown): SubskillDraftItem | null {
+  if (!raw || typeof raw !== 'object') return null
+  const item = raw as Record<string, unknown>
+  const id = text(item.id)
+  const label = text(item.label)
+  if (!id || !label) return null
+  const rating =
+    typeof item.rating === 'string' && TRAFFIC_LIGHTS.includes(item.rating as TrafficLight)
+      ? (item.rating as TrafficLight)
+      : null
+  return {
+    id,
+    label,
+    prompt: text(item.prompt),
+    guidance: text(item.guidance),
+    checked: item.checked !== false ? true : false,
+    rating,
+    origin: item.origin === 'custom' ? 'custom' : item.origin === 'cefr' ? 'cefr' : 'core',
+  }
+}
+
+function sanitizeDrafts(raw: unknown): Partial<LogDraftBySkill> {
+  const result: Partial<LogDraftBySkill> = {}
+  if (!raw || typeof raw !== 'object') return result
+  const record = raw as Record<string, unknown>
+  SKILLS.forEach((skill) => {
+    const list = record[skill]
+    if (!Array.isArray(list)) return
+    const items = list
+      .map(sanitizeItem)
+      .filter((item): item is SubskillDraftItem => item !== null)
+    if (items.length > 0) result[skill] = items
+  })
+  return result
+}
+
+export function readStudentSessionDraft(studentId: string): StudentSessionDraft | null {
+  if (!studentId) return null
+  try {
+    const raw = window.localStorage.getItem(studentDraftKey(studentId))
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Record<string, unknown> | null
+    if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null
+    const savedAt = text(parsed.savedAt)
+    if (!savedAt) return null
+    const attendance = ATTENDANCE_STATUSES.includes(parsed.attendance as AttendanceStatus)
+      ? (parsed.attendance as AttendanceStatus)
+      : 'present'
+    const selectedSkills = Array.isArray(parsed.selectedSkills)
+      ? SKILLS.filter((skill) => (parsed.selectedSkills as unknown[]).includes(skill))
+      : []
+    const drafts = sanitizeDrafts(parsed.drafts)
+    const skillNotes: Partial<Record<Skill, string>> = {}
+    if (parsed.skillNotes && typeof parsed.skillNotes === 'object') {
+      const rawNotes = parsed.skillNotes as Record<string, unknown>
+      SKILLS.forEach((skill) => {
+        const value = text(rawNotes[skill])
+        if (value.trim()) skillNotes[skill] = value.slice(0, 400)
+      })
+    }
+    const reflectionMode = REFLECTION_MODES.includes(parsed.reflectionMode as LogReflectionMode)
+      ? (parsed.reflectionMode as LogReflectionMode)
+      : 'quick'
+    const flaggedErrors = Array.isArray(parsed.flaggedErrors)
+      ? (parsed.flaggedErrors as unknown[]).filter((tag): tag is string => typeof tag === 'string')
+      : []
+    const filledDrafts = SKILLS.reduce((acc, skill) => {
+      acc[skill] = drafts[skill] ?? []
+      return acc
+    }, {} as LogDraftBySkill)
+
+    return {
+      version: 1,
+      savedAt,
+      date: text(parsed.date),
+      duration: text(parsed.duration, '90'),
+      attendance,
+      source: text(parsed.source, 'school') as ClassSource,
+      selectedSkills,
+      drafts: filledDrafts,
+      lessonTopic: text(parsed.lessonTopic),
+      nextLessonTopic: text(parsed.nextLessonTopic),
+      task: text(parsed.task),
+      notes: text(parsed.notes),
+      skillNotes,
+      homeworkNote: text(parsed.homeworkNote),
+      nextClassCue: text(parsed.nextClassCue),
+      flaggedErrors,
+      reflectionMode,
+    }
+  } catch {
+    return null
+  }
+}
+
+export function writeStudentSessionDraft(
+  studentId: string,
+  draft: StudentSessionDraftInput,
+): void {
+  if (!studentId) return
+  try {
+    const payload: StudentSessionDraft = {
+      version: 1,
+      ...draft,
+      savedAt: new Date().toISOString(),
+    }
+    window.localStorage.setItem(studentDraftKey(studentId), JSON.stringify(payload))
+  } catch {
+    // Storage may be full or unavailable — drafting is best-effort.
+  }
+}
+
+export function clearStudentSessionDraft(studentId: string): void {
+  if (!studentId) return
+  try {
+    window.localStorage.removeItem(studentDraftKey(studentId))
+  } catch {
+    // ignore
+  }
+}
+
+/** Only treat a draft as worth recovering once the teacher has entered something. */
+export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean {
+  const hasText = [
+    draft.lessonTopic,
+    draft.task,
+    draft.notes,
+    draft.homeworkNote,
+    draft.nextClassCue,
+  ].some((value) => value.trim().length > 0)
+  if (hasText) return true
+  if (draft.flaggedErrors.length > 0) return true
+  if (draft.attendance !== 'present') return true
+  if (Object.values(draft.skillNotes).some((value) => typeof value === 'string' && value.trim())) {
+    return true
+  }
+  return SKILLS.some((skill) =>
+    (draft.drafts[skill] ?? []).some((item) => item.rating !== null),
+  )
+}

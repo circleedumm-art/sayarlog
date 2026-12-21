@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
+import { MY_COPY } from '../lib/copy/my'
 import {
   AlertTriangle,
   CalendarDays,
@@ -792,7 +793,7 @@ export function DashboardPage() {
                   navigate(`/students/${filteredStudents[0].id}`)
                 }
               }}
-              placeholder="Search students (English / မြန်မာ), groups, school tags, CEFR levels, focus skills…"
+              placeholder={MY_COPY.ui.searchPlaceholder}
               className="field !rounded-2xl !border-line-strong/70 !bg-glass-strong py-3 pl-12 pr-24 text-[15px] shadow-soft"
               autoComplete="off"
             />

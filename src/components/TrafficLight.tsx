@@ -1,7 +1,9 @@
 import type { ReactNode } from 'react'
+import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import { TRAFFIC_LIGHTS, type TrafficLight } from '../types'
 import { TRAFFIC_LIGHT_META, type LightCounts } from '../data/subskillChecklists'
+import { usePreferences } from '../lib/preferences'
 import { classNames } from '../lib/utils'
 
 interface TrafficLightControlProps {
@@ -21,6 +23,7 @@ export function TrafficLightControl({
   disabled = false,
   className,
 }: TrafficLightControlProps) {
+  const { motionEnabled } = usePreferences()
   return (
     <div
       role="group"
@@ -31,7 +34,7 @@ export function TrafficLightControl({
         const meta = TRAFFIC_LIGHT_META[light]
         const active = value === light
         return (
-          <button
+          <motion.button
             key={light}
             type="button"
             disabled={disabled}
@@ -40,9 +43,32 @@ export function TrafficLightControl({
             title={`${meta.label} · ${meta.percent}% — ${meta.description}`}
             onClick={() => onChange(light)}
             className={classNames('tl-dot', `tl-dot-${light}`, active && 'is-active')}
+            animate={motionEnabled ? { scale: active ? 1.08 : 1 } : { scale: 1 }}
+            whileHover={motionEnabled && !disabled ? { scale: active ? 1.11 : 1.07 } : undefined}
+            whileTap={motionEnabled && !disabled ? { scale: 0.88 } : undefined}
+            transition={
+              motionEnabled
+                ? active
+                  ? { type: 'spring', stiffness: 520, damping: 16, mass: 0.6 }
+                  : { type: 'spring', stiffness: 420, damping: 24 }
+                : { duration: 0 }
+            }
           >
-            {active ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : null}
-          </button>
+            {active ? (
+              <motion.span
+                className="inline-flex"
+                initial={motionEnabled ? { scale: 0.35, opacity: 0 } : false}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={
+                  motionEnabled
+                    ? { type: 'spring', stiffness: 500, damping: 18 }
+                    : { duration: 0 }
+                }
+              >
+                <Check size={11} strokeWidth={3} aria-hidden="true" />
+              </motion.span>
+            ) : null}
+          </motion.button>
         )
       })}
     </div>

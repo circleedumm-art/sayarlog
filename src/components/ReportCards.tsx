@@ -59,6 +59,25 @@ export interface DailyReportCardProps {
 
 export type ReportCardProps = OverallReportCardProps | DailyReportCardProps
 
+/**
+ * Safe Burmese (Myanmar Unicode) typography for the exported PNG cards.
+ * Stacked diacritics and vowel signs need extra line-box height plus a little
+ * block padding so glyphs never clip or collide with neighbouring content.
+ * English keeps the tight editorial rhythm it was designed with.
+ */
+function safeType(
+  lang: ShareLang,
+  lineHeight: number,
+  paddingBlock: number | string = '0.08em',
+): CSSProperties {
+  if (lang !== 'my') return { lineHeight }
+  return {
+    lineHeight: Math.max(lineHeight, 1.72),
+    paddingBlock,
+    overflowWrap: 'anywhere',
+  }
+}
+
 const cardShell: CSSProperties = {
   width: 760,
   margin: '0 auto',
@@ -94,21 +113,23 @@ function Pill({
   children,
   bg,
   color,
+  lang = 'en',
 }: {
   children: ReactNode
   bg: string
   color: string
+  lang?: ShareLang
 }) {
   return (
     <span
       style={{
         borderRadius: 999,
-        padding: '5px 11px',
+        padding: lang === 'my' ? '6px 12px' : '5px 11px',
         background: bg,
         color,
         fontSize: 11.5,
         fontWeight: 600,
-        lineHeight: 1.2,
+        ...safeType(lang, 1.2, lang === 'my' ? '0.06em' : 0),
       }}
     >
       {children}
@@ -138,8 +159,10 @@ function SkillMeter({
           fontWeight: 600,
         }}
       >
-        <span style={{ color: '#333a36' }}>{skillLabel(skill, lang)}</span>
-        <span style={{ color, fontWeight: 700 }}>{value}%</span>
+        <span style={{ color: '#333a36', ...safeType(lang, 1.3, '0.06em') }}>
+            {skillLabel(skill, lang)}
+          </span>
+        <span style={{ color, fontWeight: 700, ...safeType(lang, 1.3, '0.06em') }}>{value}%</span>
       </div>
       <div
         style={{
@@ -166,11 +189,13 @@ function SkillMeter({
 
 function CardFooter({
   copy,
+  lang,
   teacherName,
   includeNotes,
   includeFlags,
 }: {
   copy: (typeof REPORT_COPY)[ShareLang]
+  lang: ShareLang
   teacherName: string
   includeNotes: boolean
   includeFlags: boolean
@@ -189,8 +214,8 @@ function CardFooter({
         color: '#7b8378',
       }}
     >
-      <span style={{ maxWidth: 300, lineHeight: 1.5 }}>{copy.footerLeft}</span>
-      <div style={{ textAlign: 'right', lineHeight: 1.55 }}>
+      <span style={{ maxWidth: 300, ...safeType(lang, 1.5, '0.1em') }}>{copy.footerLeft}</span>
+      <div style={{ textAlign: 'right', ...safeType(lang, 1.55, '0.08em') }}>
         <div style={{ color: '#4a544a', fontWeight: 700, fontSize: 11.5 }}>
           {copy.preparedBy} {teacherName}
         </div>
@@ -208,11 +233,13 @@ function ReportHeader({
   title,
   badge,
   dateLabel,
+  lang,
 }: {
   copy: (typeof REPORT_COPY)[ShareLang]
   title: string
   badge: string
   dateLabel: string
+  lang: ShareLang
 }) {
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16 }}>
@@ -224,16 +251,28 @@ function ReportHeader({
             justifyContent: 'center',
             width: 44,
             height: 44,
+            flexShrink: 0,
             borderRadius: 15,
-            background: 'linear-gradient(135deg, #8cae89 0%, #547653 100%)',
-            color: '#fbfdf9',
-            fontWeight: 800,
-            fontSize: 15,
-            letterSpacing: '-0.02em',
-            boxShadow: '0 6px 16px rgba(84,118,83,0.24)',
+            overflow: 'hidden',
+            background: '#f2eee2',
+            border: '1px solid rgba(84,118,83,0.30)',
+            boxShadow: '0 6px 16px rgba(84,118,83,0.18)',
           }}
         >
-          SL
+          {/* Same cream-and-sage SayarLog mark as the app header (PWA icon file
+              keeps PNG export fast and reliable inside html-to-image). */}
+          <img
+            src="/icons/icon-192.png"
+            alt="SayarLog"
+            width={44}
+            height={44}
+            style={{
+              display: 'block',
+              width: '100%',
+              height: '100%',
+              objectFit: 'contain',
+            }}
+          />
         </span>
         <div>
           <p
@@ -244,11 +283,20 @@ function ReportHeader({
               textTransform: 'uppercase',
               color: '#587756',
               fontWeight: 700,
+              ...safeType(lang, 1.35, '0.05em'),
             }}
           >
             SayarLog · {copy.brandSubtitle}
           </p>
-          <p style={{ margin: '3px 0 0', fontSize: 18, fontWeight: 700, letterSpacing: '-0.01em' }}>
+          <p
+            style={{
+              margin: '3px 0 0',
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: '-0.01em',
+              ...safeType(lang, 1.25, '0.06em'),
+            }}
+          >
             {title}
           </p>
         </div>
@@ -265,11 +313,14 @@ function ReportHeader({
             letterSpacing: '0.08em',
             textTransform: 'uppercase',
             color: '#5e665c',
+            ...safeType(lang, 1.3, '0.06em'),
           }}
         >
           {badge}
         </span>
-        <span style={{ fontSize: 11, color: '#7b8378' }}>{dateLabel}</span>
+        <span style={{ fontSize: 11, color: '#7b8378', ...safeType(lang, 1.4, '0.06em') }}>
+          {dateLabel}
+        </span>
       </div>
     </div>
   )
@@ -280,11 +331,13 @@ function StudentIdentity({
   groupName,
   tag,
   copy,
+  lang,
 }: {
   student: Student
   groupName?: string
   tag: SchoolTag
   copy: (typeof REPORT_COPY)[ShareLang]
+  lang: ShareLang
 }) {
   return (
     <div style={{ marginTop: 24 }}>
@@ -292,10 +345,10 @@ function StudentIdentity({
         style={{
           margin: 0,
           fontSize: 31,
-          lineHeight: 1.12,
           fontWeight: 700,
           letterSpacing: '-0.02em',
           color: '#262b33',
+          ...safeType('en', 1.12, '0.04em'),
         }}
       >
         {student.name}
@@ -303,7 +356,13 @@ function StudentIdentity({
       {student.nameMy ? (
         <p
           lang="my"
-          style={{ margin: '7px 0 0', fontSize: 16, color: '#6c746a', fontFamily: 'inherit' }}
+          style={{
+            margin: '7px 0 0',
+            fontSize: 16,
+            color: '#6c746a',
+            fontFamily: 'inherit',
+            ...safeType('my', 1.7, '0.12em'),
+          }}
         >
           {student.nameMy}
         </p>
@@ -316,16 +375,16 @@ function StudentIdentity({
           gap: 7,
         }}
       >
-        <Pill bg="#dfe9d8" color="#445a3d">
+        <Pill bg="#dfe9d8" color="#445a3d" lang={lang}>
           {copy.cefr(student.level)}
         </Pill>
-        <Pill bg="#f4e4dc" color="#8b4f3f">
+        <Pill bg="#f4e4dc" color="#8b4f3f" lang={lang}>
           {copy.target(student.targetLevel)}
         </Pill>
-        <Pill bg="#e7e2f2" color="#53467c">
+        <Pill bg="#e7e2f2" color="#53467c" lang={lang}>
           {copy.groupLabel}: {groupName ?? copy.unassignedGroup}
         </Pill>
-        <Pill bg="#f6edd8" color="#7a602c">
+        <Pill bg="#f6edd8" color="#7a602c" lang={lang}>
           {tag.emoji} {tag.label}
         </Pill>
       </div>
@@ -335,6 +394,7 @@ function StudentIdentity({
 
 function NotesAndFlags({
   copy,
+  lang,
   includeNotes,
   notes,
   includeFlags,
@@ -342,6 +402,7 @@ function NotesAndFlags({
   accent = false,
 }: {
   copy: (typeof REPORT_COPY)[ShareLang]
+  lang: ShareLang
   includeNotes: boolean
   notes?: string
   includeFlags: boolean
@@ -354,14 +415,15 @@ function NotesAndFlags({
     <div style={{ marginTop: 14, display: 'grid', gap: 12 }}>
       {showNotes ? (
         <div style={{ ...matteCard, background: accent ? 'rgba(223,233,216,0.5)' : matteCard.background }}>
-          <p style={eyebrowStyle}>{copy.notesTitle}</p>
+          <p style={{ ...eyebrowStyle, ...safeType(lang, 1.35, '0.05em') }}>{copy.notesTitle}</p>
           <p
             style={{
               margin: '7px 0 0',
               fontSize: 12.5,
-              lineHeight: 1.6,
               color: '#4b534b',
               whiteSpace: 'pre-wrap',
+              overflowWrap: 'anywhere',
+              ...safeType(lang, 1.6, lang === 'my' ? '0.1em' : 0),
             }}
           >
             {notes}
@@ -376,7 +438,9 @@ function NotesAndFlags({
             background: 'rgba(244,228,220,0.42)',
           }}
         >
-          <p style={{ ...eyebrowStyle, color: '#8b4f3f' }}>{copy.errorFlagsTitle}</p>
+          <p style={{ ...eyebrowStyle, color: '#8b4f3f', ...safeType(lang, 1.35, '0.05em') }}>
+            {copy.errorFlagsTitle}
+          </p>
           {flaggedErrors.length > 0 ? (
             <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {flaggedErrors.map((flag) => (
@@ -386,9 +450,10 @@ function NotesAndFlags({
                     borderRadius: 999,
                     border: '1px solid rgba(181,113,95,0.32)',
                     background: 'rgba(255,253,248,0.75)',
-                    padding: '4px 9px',
+                    padding: lang === 'my' ? '5px 11px' : '4px 9px',
                     fontSize: 11.5,
                     color: '#7c4032',
+                    ...safeType(lang, 1.25, '0.04em'),
                   }}
                 >
                   {flag}
@@ -396,7 +461,14 @@ function NotesAndFlags({
               ))}
             </div>
           ) : (
-            <p style={{ margin: '7px 0 0', fontSize: 12, color: '#7b8378' }}>
+            <p
+              style={{
+                margin: '7px 0 0',
+                fontSize: 12,
+                color: '#7b8378',
+                ...safeType(lang, 1.5, '0.06em'),
+              }}
+            >
               {copy.noErrorFlags}
             </p>
           )}
@@ -435,14 +507,14 @@ function OverallBody(props: OverallReportCardProps) {
           },
         ].map((item) => (
           <div key={item.label} style={{ ...matteCard, padding: '13px 14px' }}>
-            <p style={eyebrowStyle}>{item.label}</p>
+            <p style={{ ...eyebrowStyle, ...safeType(props.lang, 1.35, '0.04em') }}>{item.label}</p>
             <p
               style={{
                 margin: '7px 0 0',
                 fontSize: 20,
                 fontWeight: 700,
-                lineHeight: 1.15,
                 color: '#2b3038',
+                ...safeType(props.lang, 1.15, '0.04em'),
               }}
             >
               {item.value}
@@ -453,8 +525,19 @@ function OverallBody(props: OverallReportCardProps) {
 
       <div style={{ ...matteCard, marginTop: 14, padding: '16px 18px 14px' }}>
         <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
-          <p style={{ ...eyebrowStyle, color: '#587756' }}>{copy.progressTrend}</p>
-          <span style={{ fontSize: 11, color: '#7b8378' }}>{copy.trendNote(trend.length)}</span>
+          <p style={{ ...eyebrowStyle, color: '#587756', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.progressTrend}
+          </p>
+          <span
+            style={{
+              fontSize: 11,
+              color: '#7b8378',
+              textAlign: 'right',
+              ...safeType(props.lang, 1.45, '0.04em'),
+            }}
+          >
+            {copy.trendNote(trend.length)}
+          </span>
         </div>
         {trend.length > 0 ? (
           <div
@@ -521,12 +604,30 @@ function OverallBody(props: OverallReportCardProps) {
             })}
           </div>
         ) : (
-          <p style={{ margin: '10px 0 0', fontSize: 12, color: '#7b8378' }}>{copy.noTrend}</p>
+          <p
+            style={{
+              margin: '10px 0 0',
+              fontSize: 12,
+              color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.noTrend}
+          </p>
         )}
       </div>
 
       <div style={{ marginTop: 18 }}>
-        <p style={{ ...eyebrowStyle, color: '#587756', marginBottom: 10 }}>{copy.assessedSkills}</p>
+        <p
+          style={{
+            ...eyebrowStyle,
+            color: '#587756',
+            marginBottom: 10,
+            ...safeType(props.lang, 1.35, '0.05em'),
+          }}
+        >
+          {copy.assessedSkills}
+        </p>
         {assessedSkills.length > 0 ? (
           <div
             style={{
@@ -553,6 +654,7 @@ function OverallBody(props: OverallReportCardProps) {
               padding: '12px 14px',
               fontSize: 12,
               color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
             }}
           >
             {copy.noSkills}
@@ -575,7 +677,9 @@ function OverallBody(props: OverallReportCardProps) {
             background: 'rgba(223,233,216,0.5)',
           }}
         >
-          <p style={{ ...eyebrowStyle, color: '#566b50' }}>{copy.keyStrengths}</p>
+          <p style={{ ...eyebrowStyle, color: '#566b50', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.keyStrengths}
+          </p>
           {props.strengths.length > 0 ? (
             <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {props.strengths.map((win) => (
@@ -585,9 +689,10 @@ function OverallBody(props: OverallReportCardProps) {
                     borderRadius: 999,
                     border: '1px solid rgba(111,139,99,0.32)',
                     background: 'rgba(255,255,252,0.75)',
-                    padding: '4px 9px',
+                    padding: props.lang === 'my' ? '5px 11px' : '4px 9px',
                     fontSize: 11.5,
                     color: '#3f4f3a',
+                    ...safeType(props.lang, 1.25, '0.04em'),
                   }}
                 >
                   {win}
@@ -595,7 +700,16 @@ function OverallBody(props: OverallReportCardProps) {
               ))}
             </div>
           ) : (
-            <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6a7467' }}>{copy.noStrengths}</p>
+            <p
+              style={{
+                margin: '8px 0 0',
+                fontSize: 12,
+                color: '#6a7467',
+                ...safeType(props.lang, 1.5, '0.06em'),
+              }}
+            >
+              {copy.noStrengths}
+            </p>
           )}
         </div>
         <div
@@ -605,14 +719,16 @@ function OverallBody(props: OverallReportCardProps) {
             background: 'rgba(244,228,220,0.48)',
           }}
         >
-          <p style={{ ...eyebrowStyle, color: '#8b4f3f' }}>{copy.targetTitle}</p>
+          <p style={{ ...eyebrowStyle, color: '#8b4f3f', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.targetTitle}
+          </p>
           <p
             style={{
               margin: '8px 0 0',
               fontSize: 14.5,
               fontWeight: 600,
-              lineHeight: 1.4,
               color: '#3a2f2b',
+              ...safeType(props.lang, 1.4, '0.06em'),
             }}
           >
             {props.target || copy.targetFallback}
@@ -622,6 +738,7 @@ function OverallBody(props: OverallReportCardProps) {
 
       <NotesAndFlags
         copy={copy}
+        lang={props.lang}
         includeNotes={props.includeNotes}
         notes={props.notes}
         includeFlags={props.includeFlags}
@@ -658,14 +775,14 @@ function DailyBody(props: DailyReportCardProps) {
           },
         ].map((item) => (
           <div key={item.label} style={{ ...matteCard, padding: '13px 14px' }}>
-            <p style={eyebrowStyle}>{item.label}</p>
+            <p style={{ ...eyebrowStyle, ...safeType(props.lang, 1.35, '0.04em') }}>{item.label}</p>
             <p
               style={{
                 margin: '7px 0 0',
                 fontSize: 17,
                 fontWeight: 700,
-                lineHeight: 1.2,
                 color: '#2b3038',
+                ...safeType(props.lang, 1.2, '0.04em'),
               }}
             >
               {item.value}
@@ -682,15 +799,17 @@ function DailyBody(props: DailyReportCardProps) {
           background: 'rgba(223,233,216,0.38)',
         }}
       >
-        <p style={{ ...eyebrowStyle, color: '#566b50' }}>{copy.daily.lessonTopic}</p>
+        <p style={{ ...eyebrowStyle, color: '#566b50', ...safeType(props.lang, 1.35, '0.05em') }}>
+          {copy.daily.lessonTopic}
+        </p>
         <p
           style={{
             margin: '6px 0 0',
             fontSize: 20,
             fontWeight: 700,
-            lineHeight: 1.3,
             letterSpacing: '-0.01em',
             color: '#263024',
+            ...safeType(props.lang, 1.3, '0.06em'),
           }}
         >
           {props.lessonTopic || copy.daily.noTopic}
@@ -698,7 +817,14 @@ function DailyBody(props: DailyReportCardProps) {
       </div>
 
       <div style={{ marginTop: 18 }}>
-        <p style={{ ...eyebrowStyle, color: '#587756', marginBottom: 10 }}>
+        <p
+          style={{
+            ...eyebrowStyle,
+            color: '#587756',
+            marginBottom: 10,
+            ...safeType(props.lang, 1.35, '0.05em'),
+          }}
+        >
           {copy.daily.skillsTitle}
         </p>
         {props.assessedSkills.length > 0 ? (
@@ -727,6 +853,7 @@ function DailyBody(props: DailyReportCardProps) {
               padding: '12px 14px',
               fontSize: 12,
               color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
             }}
           >
             {copy.daily.noSkills}
@@ -735,7 +862,9 @@ function DailyBody(props: DailyReportCardProps) {
       </div>
 
       <div style={{ ...matteCard, marginTop: 16, background: 'rgba(223,233,216,0.45)' }}>
-        <p style={{ ...eyebrowStyle, color: '#566b50' }}>{copy.daily.winsTitle}</p>
+        <p style={{ ...eyebrowStyle, color: '#566b50', ...safeType(props.lang, 1.35, '0.05em') }}>
+          {copy.daily.winsTitle}
+        </p>
         {props.wins.length > 0 ? (
           <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
             {props.wins.map((win) => (
@@ -745,9 +874,10 @@ function DailyBody(props: DailyReportCardProps) {
                   borderRadius: 999,
                   border: '1px solid rgba(111,139,99,0.32)',
                   background: 'rgba(255,255,252,0.78)',
-                  padding: '4px 9px',
+                  padding: props.lang === 'my' ? '5px 11px' : '4px 9px',
                   fontSize: 11.5,
                   color: '#3f4f3a',
+                  ...safeType(props.lang, 1.25, '0.04em'),
                 }}
               >
                 {win}
@@ -755,7 +885,14 @@ function DailyBody(props: DailyReportCardProps) {
             ))}
           </div>
         ) : (
-          <p style={{ margin: '8px 0 0', fontSize: 12, color: '#6a7467' }}>
+          <p
+            style={{
+              margin: '8px 0 0',
+              fontSize: 12,
+              color: '#6a7467',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
             {copy.daily.noWins}
           </p>
         )}
@@ -770,28 +907,32 @@ function DailyBody(props: DailyReportCardProps) {
         }}
       >
         <div style={{ ...matteCard, border: '1px solid rgba(177,141,75,0.26)', background: 'rgba(246,237,216,0.42)' }}>
-          <p style={{ ...eyebrowStyle, color: '#7a602c' }}>{copy.daily.homework}</p>
+          <p style={{ ...eyebrowStyle, color: '#7a602c', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.daily.homework}
+          </p>
           <p
             style={{
               margin: '8px 0 0',
               fontSize: 13,
-              lineHeight: 1.5,
               fontWeight: 500,
               color: '#4c4230',
+              ...safeType(props.lang, 1.5, '0.06em'),
             }}
           >
             {props.homework || copy.daily.noHomework}
           </p>
         </div>
         <div style={{ ...matteCard, border: '1px solid rgba(94,109,184,0.24)', background: 'rgba(231,226,242,0.4)' }}>
-          <p style={{ ...eyebrowStyle, color: '#53467c' }}>{copy.daily.nextCue}</p>
+          <p style={{ ...eyebrowStyle, color: '#53467c', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.daily.nextCue}
+          </p>
           <p
             style={{
               margin: '8px 0 0',
               fontSize: 13,
-              lineHeight: 1.5,
               fontWeight: 500,
               color: '#3b3550',
+              ...safeType(props.lang, 1.5, '0.06em'),
             }}
           >
             {props.nextClassCue || copy.daily.noCue}
@@ -802,8 +943,8 @@ function DailyBody(props: DailyReportCardProps) {
               paddingTop: 9,
               borderTop: '1px solid rgba(94,109,184,0.16)',
               fontSize: 11.5,
-              lineHeight: 1.5,
               color: '#5c5578',
+              ...safeType(props.lang, 1.5, '0.06em'),
             }}
           >
             <span style={{ fontWeight: 700 }}>{copy.daily.nextLesson}: </span>
@@ -814,6 +955,7 @@ function DailyBody(props: DailyReportCardProps) {
 
       <NotesAndFlags
         copy={copy}
+        lang={props.lang}
         includeNotes={props.includeNotes}
         notes={props.notes}
         includeFlags={props.includeFlags}
@@ -828,7 +970,7 @@ function DailyBody(props: DailyReportCardProps) {
 export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function ReportCard(props, ref) {
   const copy = REPORT_COPY[props.lang]
   return (
-    <div ref={ref} style={{ ...cardShell, fontFamily: props.fontFamily }}>
+    <div ref={ref} lang={props.lang} style={{ ...cardShell, fontFamily: props.fontFamily }}>
       <div
         aria-hidden="true"
         style={{
@@ -847,6 +989,7 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
           copy={copy}
           title={props.variant === 'overall' ? copy.overallTitle : copy.dailyTitle}
           badge={props.variant === 'overall' ? copy.overallBadge : copy.dailyBadge}
+          lang={props.lang}
           dateLabel={
             props.variant === 'overall'
               ? `${copy.updatedOn} ${props.updatedLabel}`
@@ -858,6 +1001,7 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
           groupName={props.groupName}
           tag={props.tag}
           copy={copy}
+          lang={props.lang}
         />
         {props.variant === 'overall' ? (
           <OverallBody {...props} />
@@ -866,6 +1010,7 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
         )}
         <CardFooter
           copy={copy}
+          lang={props.lang}
           teacherName={props.teacherName}
           includeNotes={props.includeNotes}
           includeFlags={props.includeFlags}

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
 import { LoaderCircle, Settings, UserPlus, X } from 'lucide-react'
+import { MY_COPY } from '../lib/copy/my'
 import { LEVEL_INFO, SKILLS, nextLevel } from '../data/cefr'
 import { DEFAULT_FOCUS_SKILLS, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
@@ -292,7 +293,7 @@ export function AddStudentDialog({
                   onChange={(event) => setNameMy(event.target.value)}
                   className="field font-myanmar"
                   lang="my"
-                  placeholder="ဥပမာ − သီရိအောင်"
+                  placeholder={MY_COPY.ui.myanmarNamePlaceholder}
                   autoComplete="off"
                 />
               </Field>

@@ -7,7 +7,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from 'react'
-import { motion } from 'framer-motion'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   CalendarDays,
@@ -66,6 +66,15 @@ import {
 } from '../data/subskillChecklists'
 import { DEFAULT_FOCUS_SKILLS, effectiveStudentSource, resolveSchoolTag, sourceHint } from '../data/sources'
 import { skillStyle } from '../data/skills'
+import { mergeCueBank, readCueBank, rememberCue } from '../lib/cueBank'
+import {
+  clearStudentSessionDraft,
+  hasSessionDraftContent,
+  readStudentSessionDraft,
+  writeStudentSessionDraft,
+  type LogReflectionMode,
+  type StudentSessionDraftInput,
+} from '../lib/sessionDraft'
 import { buildNextClassCue, buildSessionRecap, greenWinChecks } from '../lib/cues'
 import { RECAP_LABELS, SHARE_LANG_LABELS, subskillLabel, type ShareLang } from '../lib/i18n'
 import { usePreferences } from '../lib/preferences'
@@ -115,6 +124,52 @@ type LogMode = 'individual' | 'class'
 
 const CLASS_ATTENDANCE_DEFAULT: Record<string, AttendanceStatus> = {}
 
+const REFLECTION_MODES: ReadonlyArray<{
+  id: LogReflectionMode
+  label: string
+  hint: string
+  placeholder: string
+}> = [
+  {
+    id: 'quick',
+    label: 'Quick recap',
+    hint: 'A short in-class summary of what clicked and what to revisit.',
+    placeholder: 'What went well? Which sub-skill moved to green?',
+  },
+  {
+    id: 'private',
+    label: 'Private teacher note',
+    hint: 'Your own memo — prompting needed, L1 patterns and next steps. Internal only.',
+    placeholder: 'Private note — where did the learner need the most support?',
+  },
+  {
+    id: 'telegram',
+    label: 'Telegram note',
+    hint: 'A concise, parent-friendly note ready to paste into Telegram.',
+    placeholder: 'Short update for home — wins, homework and next focus.',
+  },
+]
+
+/** Which reflection starters to show for each note-taking mode. */
+const REFLECTION_TEMPLATE_INDICES: Record<LogReflectionMode, readonly number[]> = {
+  quick: [0, 3, 5, 6, 7],
+  private: [1, 4, 5],
+  telegram: [2, 0, 3],
+}
+
+const CATCH_CHIPS: readonly string[] = [
+  'Brave speaking',
+  'Helped a classmate',
+  'Used a new word',
+  'Self-corrected',
+  'Asked a great question',
+  'Clear pronunciation',
+  'Focused listening',
+  'Neat handwriting',
+]
+
+const CATCH_PREFIX = 'Catch of the class'
+
 export function LogSessionPage() {
   const { students, schools, sessions, status, addSession, updateStudent } = useData()
   const { chime, motionEnabled, schoolTags } = usePreferences()
@@ -158,7 +213,11 @@ export function LogSessionPage() {
   const [recapCopied, setRecapCopied] = useState(false)
   const [recapLang, setRecapLang] = useState<ShareLang>('en')
   const [presetNote, setPresetNote] = useState<string | null>(null)
+  const [reflectionMode, setReflectionMode] = useState<LogReflectionMode>('quick')
+  const [recoveredDraftAt, setRecoveredDraftAt] = useState<string | null>(null)
+  const [cueBank, setCueBank] = useState<string[]>(() => readCueBank())
 
+  const formRef = useRef<HTMLFormElement>(null)
   const appliedParam = useRef('')
   const appliedSchoolParam = useRef('')
   const injectedCarryoverRef = useRef('')
@@ -196,13 +255,12 @@ export function LogSessionPage() {
       const school = schoolById.get(student.schoolId)
       const focusSkills: Skill[] = student.focusSkills ?? []
       const band = bandForLevel(student.level)
+      const baseDrafts = createAllSkillDrafts(band)
+      const draft = readStudentSessionDraft(student.id)
 
       setStudentId(student.id)
-      setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
-      setDrafts(createAllSkillDrafts(band))
       setSource(effectiveStudentSource(student, school))
       setAttendance('present')
-      setLessonTopic('')
       setNextLessonTopic(student.nextLessonTopic ?? '')
       setTask('')
       setNotes('')
@@ -216,7 +274,38 @@ export function LogSessionPage() {
       setSaveError(null)
       setDuplicateNote(null)
       setPresetNote(null)
+      setRecoveredDraftAt(null)
       injectedCarryoverRef.current = ''
+
+      if (draft) {
+        // Restore the saved per-student draft (localStorage) instead of clearing.
+        const restoredDrafts = SKILLS.reduce((acc, skill) => {
+          const saved = draft.drafts[skill] ?? []
+          acc[skill] = saved.length > 0 ? saved : baseDrafts[skill]
+          return acc
+        }, {} as DraftBySkill)
+        setSelectedSkills(SKILLS.filter((skill) => draft.selectedSkills.includes(skill)))
+        setDrafts(restoredDrafts)
+        setDate(draft.date || todayInputValue())
+        setDuration(draft.duration || '90')
+        setAttendance(draft.attendance)
+        setSource(draft.source)
+        setLessonTopic(draft.lessonTopic)
+        setNextLessonTopic(draft.nextLessonTopic)
+        setTask(draft.task)
+        setNotes(draft.notes)
+        setSkillNotes(draft.skillNotes)
+        setHomeworkNote(draft.homeworkNote)
+        setNextClassCue(draft.nextClassCue)
+        setFlaggedErrors(draft.flaggedErrors)
+        setReflectionMode(draft.reflectionMode)
+        setRecoveredDraftAt(draft.savedAt)
+        return
+      }
+
+      setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
+      setDrafts(baseDrafts)
+      setLessonTopic('')
     },
     [schoolById],
   )
@@ -251,6 +340,7 @@ export function LogSessionPage() {
       setErrors({})
       setSaveError(null)
       setPresetNote(null)
+      setRecoveredDraftAt(null)
       injectedCarryoverRef.current = ''
     },
     [schoolById, students],
@@ -520,6 +610,35 @@ export function LogSessionPage() {
       ? (selectedSchool?.subskillPresets ?? [])
       : (classSchool?.subskillPresets ?? [])
 
+  const studentCueBank = useMemo(() => {
+    if (!selectedStudent) return []
+    const cues: string[] = []
+    const seen = new Set<string>()
+    const studentSessions = sortSessionsDesc(
+      sessions.filter((session) => session.studentId === selectedStudent.id),
+    )
+    for (const session of studentSessions) {
+      const cue = (session.nextClassCue ?? '').trim()
+      if (!cue) continue
+      const key = cue.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      cues.push(cue)
+      if (cues.length >= 4) break
+    }
+    return cues
+  }, [sessions, selectedStudent])
+
+  const availableCues = useMemo(
+    () => mergeCueBank(cueBank, studentCueBank),
+    [cueBank, studentCueBank],
+  )
+
+  const applyCueChip = (cue: string) => {
+    setNextClassCue((current) => (current.trim() === cue ? '' : cue))
+    chime('check')
+  }
+
   const applyPreset = (preset: SubSkillPreset) => {
     setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
     const existingItems = drafts[preset.skill] ?? []
@@ -619,6 +738,91 @@ export function LogSessionPage() {
 
   const activeSkillNotes = cleanSkillNotes()
 
+  const draftSnapshot = useMemo<StudentSessionDraftInput>(
+    () => ({
+      date,
+      duration,
+      attendance,
+      source,
+      selectedSkills,
+      drafts,
+      lessonTopic,
+      nextLessonTopic,
+      task,
+      notes,
+      skillNotes,
+      homeworkNote,
+      nextClassCue,
+      flaggedErrors,
+      reflectionMode,
+    }),
+    [
+      date,
+      duration,
+      attendance,
+      source,
+      selectedSkills,
+      drafts,
+      lessonTopic,
+      nextLessonTopic,
+      task,
+      notes,
+      skillNotes,
+      homeworkNote,
+      nextClassCue,
+      flaggedErrors,
+      reflectionMode,
+    ],
+  )
+
+  // Auto-save a per-student draft once the teacher has entered something.
+  useEffect(() => {
+    if (mode !== 'individual' || !selectedStudent || savedRecap || saving) return
+    const studentId = selectedStudent.id
+    const timer = window.setTimeout(() => {
+      if (hasSessionDraftContent(draftSnapshot)) {
+        writeStudentSessionDraft(studentId, draftSnapshot)
+      } else {
+        clearStudentSessionDraft(studentId)
+      }
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [mode, selectedStudent, savedRecap, saving, draftSnapshot])
+
+  // Desktop shortcuts: ⌘/Ctrl+Enter saves, Alt+1/2/3 switches note mode.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (savedRecap) return
+      if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+        if (saving) return
+        event.preventDefault()
+        formRef.current?.requestSubmit()
+        return
+      }
+      if (event.altKey && !event.metaKey && !event.ctrlKey) {
+        const byCode: Record<string, LogReflectionMode> = {
+          Digit1: 'quick',
+          Digit2: 'private',
+          Digit3: 'telegram',
+          Numpad1: 'quick',
+          Numpad2: 'private',
+          Numpad3: 'telegram',
+        }
+        const byKey: Record<string, LogReflectionMode> = {
+          '1': 'quick',
+          '2': 'private',
+          '3': 'telegram',
+        }
+        const nextMode = byCode[event.code] ?? byKey[event.key]
+        if (!nextMode) return
+        event.preventDefault()
+        setReflectionMode(nextMode)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [savedRecap, saving])
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     if (saving) return
@@ -687,6 +891,10 @@ export function LogSessionPage() {
         if (nextTopic !== (student.nextLessonTopic ?? '')) {
           await updateStudent(student.id, { nextLessonTopic: nextTopic })
         }
+        clearStudentSessionDraft(student.id)
+        setRecoveredDraftAt(null)
+        const savedCue = nextClassCue.trim()
+        if (savedCue) setCueBank(rememberCue(savedCue))
         chime('save')
         setSaving(false)
         setRecapCopied(false)
@@ -761,6 +969,8 @@ export function LogSessionPage() {
         saved += 1
         setSaveProgress(`Saving ${saved} of ${classStudents.length}…`)
       }
+      const savedCue = nextClassCue.trim()
+      if (savedCue) setCueBank(rememberCue(savedCue))
       chime('success')
       navigate('/', { state: { classLogged: saved } })
     } catch (error) {
@@ -777,6 +987,54 @@ export function LogSessionPage() {
   const noStudents = students.length === 0
   const selectedSkillLabels = SKILLS.filter((skill) => selectedSkills.includes(skill))
   const selectedTag = resolveSchoolTag(source, schoolTags)
+
+  const reflectionMeta =
+    REFLECTION_MODES.find((option) => option.id === reflectionMode) ?? REFLECTION_MODES[0]
+
+  const visibleReflectionTemplates = (REFLECTION_TEMPLATE_INDICES[reflectionMode] ?? [])
+    .map((index) => LESSON_REFLECTION_TEMPLATES[index])
+    .filter((value): value is string => typeof value === 'string')
+
+  const catchLine = (chip: string) => `${CATCH_PREFIX}: ${chip}`
+
+  const appendCatch = (chip: string) => {
+    const line = catchLine(chip)
+    setNotes((current) => {
+      if (current.toLowerCase().includes(line.toLowerCase())) return current
+      const trimmed = current.trimEnd()
+      return trimmed ? `${trimmed}\n${line}` : line
+    })
+  }
+
+  /** Clear a recovered draft and reset this student's composer to a fresh entry. */
+  const discardRecoveredDraft = () => {
+    if (!selectedStudent) return
+    const student = selectedStudent
+    const school = schoolById.get(student.schoolId)
+    clearStudentSessionDraft(student.id)
+    setSelectedSkills(SKILLS.filter((skill) => (student.focusSkills ?? []).includes(skill)))
+    setDrafts(createAllSkillDrafts(bandForLevel(student.level)))
+    setSource(effectiveStudentSource(student, school))
+    setAttendance('present')
+    setDate(todayInputValue())
+    setDuration('90')
+    setLessonTopic('')
+    setNextLessonTopic(student.nextLessonTopic ?? '')
+    setTask('')
+    setNotes('')
+    setSkillNotes({})
+    setHomeworkNote('')
+    setNextClassCue('')
+    setFlaggedErrors([])
+    setCustomFlag('')
+    setReflectionMode('quick')
+    setRecoveredDraftAt(null)
+    setDuplicateNote(null)
+    setPresetNote(null)
+    setErrors({})
+    setSaveError(null)
+    injectedCarryoverRef.current = ''
+  }
 
   if (status === 'loading') return <PageLoader />
 
@@ -1034,6 +1292,26 @@ export function LogSessionPage() {
     )
   }
 
+  const previousOverall =
+    lastSession && lastSession.attendanceOnly !== true
+      ? sessionOverallPercentage(lastSession)
+      : null
+  const previousCounts = lastSession
+    ? countTrafficLights(lastSession.subskillChecks ?? [])
+    : null
+  const overallDelta =
+    selectedChecks.length > 0 && overallPercentage !== null && previousOverall !== null
+      ? overallPercentage - previousOverall
+      : null
+  const recoveredDraftLabel = recoveredDraftAt
+    ? new Date(recoveredDraftAt).toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+      })
+    : ''
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -1061,19 +1339,50 @@ export function LogSessionPage() {
         />
       ) : (
         <form
+          ref={formRef}
           onSubmit={handleSubmit}
           noValidate
           className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start"
         >
           {/* ------------------------------ form ------------------------------ */}
           <div className="glass min-w-0 space-y-6 rounded-[28px] p-5 sm:p-7">
+            <AnimatePresence initial={false}>
+              {mode === 'individual' && selectedStudent && recoveredDraftAt ? (
+                <motion.section
+                  aria-label="Recovered draft"
+                  initial={motionEnabled ? { opacity: 0, y: -8 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -6 }}
+                  transition={{ duration: motionEnabled ? 0.24 : 0, ease: [0.22, 1, 0.36, 1] }}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-sage-strong/30 bg-sage-soft/50 px-3.5 py-2.5"
+                >
+                  <p className="text-[12px] leading-snug text-ink-soft">
+                    <span className="font-medium text-ink">Draft recovered</span> for{' '}
+                    {selectedStudent.name.split(' ')[0]}{' '}
+                    {recoveredDraftLabel ? `from ${recoveredDraftLabel}` : 'from this device'} —
+                    saved automatically while you were typing.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={discardRecoveredDraft}
+                    className="btn btn-ghost px-2.5 py-1 text-[11.5px]"
+                  >
+                    Discard draft
+                  </button>
+                </motion.section>
+              ) : null}
+            </AnimatePresence>
+
             {mode === 'individual' &&
             selectedStudent &&
             lastCheckedSession &&
             presentOrLate &&
             carryoverChecks.length > 0 ? (
-              <section
+              <motion.section
                 aria-label="Re-check from last class"
+                initial={motionEnabled ? { opacity: 0, y: -8 } : false}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: motionEnabled ? 0.3 : 0, ease: [0.22, 1, 0.36, 1] }}
                 className="rounded-2xl border border-[color-mix(in_srgb,var(--amber)_34%,var(--line))] bg-input p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1092,11 +1401,22 @@ export function LogSessionPage() {
                   </span>
                 </div>
                 <ul className="mt-2.5 grid gap-1.5">
-                  {carryoverChecks.map((check) => {
+                  {carryoverChecks.map((check, index) => {
                     const current = carryoverRatingFor(check)
                     return (
-                      <li
+                      <motion.li
                         key={`${check.skill}-${check.id}`}
+                        initial={motionEnabled ? { opacity: 0, x: -14 } : false}
+                        animate={{ opacity: 1, x: 0 }}
+                        transition={
+                          motionEnabled
+                            ? {
+                                duration: 0.32,
+                                delay: 0.05 + index * 0.055,
+                                ease: [0.22, 1, 0.36, 1],
+                              }
+                            : { duration: 0 }
+                        }
                         className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1132,11 +1452,11 @@ export function LogSessionPage() {
                             label={`Re-rate ${check.label}`}
                           />
                         </div>
-                      </li>
+                      </motion.li>
                     )
                   })}
                 </ul>
-              </section>
+              </motion.section>
             ) : null}
 
             <div className="flex flex-col gap-3 rounded-2xl border border-line bg-input p-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -1210,6 +1530,78 @@ export function LogSessionPage() {
                         `Reuses duration, skills, task and checks from the last session (${formatRelativeDate(lastSession.date)}).`}
                     </span>
                   </div>
+                ) : null}
+
+                {lastSession && selectedStudent && presentOrLate ? (
+                  <motion.section
+                    aria-label="Since last session"
+                    initial={motionEnabled ? { opacity: 0, y: 8 } : false}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{
+                      duration: motionEnabled ? 0.28 : 0,
+                      delay: motionEnabled ? 0.04 : 0,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="rounded-2xl border border-line bg-input px-3.5 py-3"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="eyebrow">Since last session</p>
+                      <span className="text-[10.5px] text-ink-mute">
+                        {formatRelativeDate(lastSession.date)} ·{' '}
+                        {lastSession.lessonTopic || lastSession.task || 'Session'}
+                      </span>
+                    </div>
+                    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                      <span className="chip px-2.5 py-1 text-[11px]">
+                        Last overall{' '}
+                        {previousOverall === null ? 'attendance only' : `${previousOverall}%`}
+                      </span>
+                      {overallDelta !== null && overallPercentage !== null ? (
+                        <span
+                          className={classNames(
+                            'chip px-2.5 py-1 text-[11px] font-medium',
+                            overallDelta > 0
+                              ? 'border-sage-strong/40 bg-sage-soft text-sage-strong'
+                              : overallDelta < 0
+                                ? 'text-danger'
+                                : 'text-ink-soft',
+                          )}
+                        >
+                          Now {overallPercentage}% ({overallDelta > 0 ? '+' : ''}
+                          {overallDelta})
+                        </span>
+                      ) : null}
+                      {selectedChecks.length > 0 && previousCounts ? (
+                        <>
+                          <span className="chip gap-1 px-2.5 py-1 text-[11px]">
+                            <span
+                              className="tl-legend-dot tl-legend-dot-green"
+                              aria-hidden="true"
+                            />
+                            Green {previousCounts.green} → {lightCounts.green}
+                          </span>
+                          <span className="chip gap-1 px-2.5 py-1 text-[11px]">
+                            <span
+                              className="tl-legend-dot tl-legend-dot-yellow"
+                              aria-hidden="true"
+                            />
+                            Yellow {previousCounts.yellow} → {lightCounts.yellow}
+                          </span>
+                          <span className="chip gap-1 px-2.5 py-1 text-[11px]">
+                            <span
+                              className="tl-legend-dot tl-legend-dot-red"
+                              aria-hidden="true"
+                            />
+                            Red {previousCounts.red} → {lightCounts.red}
+                          </span>
+                        </>
+                      ) : (
+                        <span className="text-[11px] leading-snug text-ink-mute">
+                          Rate a sub-skill below to compare against this baseline.
+                        </span>
+                      )}
+                    </div>
+                  </motion.section>
                 ) : null}
 
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -1732,6 +2124,40 @@ export function LogSessionPage() {
               </Field>
             </div>
 
+            <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                  <Sparkles size={13} className="text-sage-strong" aria-hidden="true" />
+                  Next-class cue bank
+                </p>
+                <span className="text-[10.5px] text-ink-mute">
+                  Tap to apply · custom cues are remembered on save
+                </span>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {availableCues.map((cue) => {
+                  const active = nextClassCue.trim() === cue
+                  return (
+                    <button
+                      key={cue}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => applyCueChip(cue)}
+                      className={classNames(
+                        'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[transform,border-color,background-color] duration-150 active:scale-[0.97]',
+                        active
+                          ? 'border-sage-strong/50 bg-sage-soft text-sage-strong'
+                          : 'border-line bg-glass text-ink-soft hover:border-line-strong hover:text-ink',
+                      )}
+                    >
+                      {active ? '✓ ' : '+ '}
+                      {cue}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
             <Field
               label="Teacher notes"
               htmlFor="session-notes"
@@ -1742,20 +2168,71 @@ export function LogSessionPage() {
                 </span>
               }
             >
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div
+                  role="group"
+                  aria-label="Reflection mode"
+                  className="segmented w-auto max-w-full flex-wrap"
+                >
+                  {REFLECTION_MODES.map((option, index) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      aria-pressed={reflectionMode === option.id}
+                      onClick={() => setReflectionMode(option.id)}
+                      title={`${option.hint} (Alt+${index + 1})`}
+                      className="px-2.5 py-1 text-[11.5px]"
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="hidden text-[10.5px] text-ink-mute sm:inline">
+                  Alt+1/2/3 · ⌘/Ctrl+Enter to save
+                </span>
+              </div>
+              <p className="mb-2 text-[11px] leading-snug text-ink-mute">{reflectionMeta.hint}</p>
               <textarea
                 id="session-notes"
                 value={notes}
                 onChange={(event) => setNotes(event.target.value)}
                 rows={3}
                 className="field min-h-[88px] resize-y"
-                placeholder="What went well? What should the next session focus on?"
+                placeholder={reflectionMeta.placeholder}
               />
+              <div className="mt-2">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                  Catch of the class · tap to add
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {CATCH_CHIPS.map((chip) => {
+                    const active = notes.toLowerCase().includes(catchLine(chip).toLowerCase())
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => appendCatch(chip)}
+                        className={classNames(
+                          'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[transform,border-color,background-color] duration-150 active:scale-[0.97]',
+                          active
+                            ? 'border-sage-strong/50 bg-sage-soft text-sage-strong'
+                            : 'border-line bg-glass text-ink-soft hover:border-sage hover:text-sage-strong',
+                        )}
+                      >
+                        {active ? '✓ ' : '+ '}
+                        {chip}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
               <div className="mt-2">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
                   Reflection starters · tap to add
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {LESSON_REFLECTION_TEMPLATES.map((template) => (
+                  {visibleReflectionTemplates.map((template) => (
                     <button
                       key={template}
                       type="button"
@@ -1898,21 +2375,38 @@ export function LogSessionPage() {
               <Link to="/" className="btn btn-ghost self-start sm:self-auto">
                 Cancel
               </Link>
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? (
-                  <>
-                    <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-                    {mode === 'class' ? (saveProgress ?? 'Saving register…') : 'Saving…'}
-                  </>
-                ) : (
-                  <>
-                    <Check size={16} aria-hidden="true" />
-                    {mode === 'class'
-                      ? `Save class register${classStudents.length > 0 ? ` (${classStudents.length})` : ''}`
-                      : 'Save session'}
-                  </>
-                )}
-              </button>
+              <motion.button
+                type="submit"
+                className="btn btn-primary"
+                disabled={saving}
+                whileTap={motionEnabled && !saving ? { scale: 0.975 } : undefined}
+                transition={{ duration: 0.12 }}
+              >
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.span
+                    key={saving ? 'saving' : 'idle'}
+                    initial={motionEnabled ? { opacity: 0, y: 4 } : false}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={motionEnabled ? { opacity: 0, y: -4 } : undefined}
+                    transition={{ duration: motionEnabled ? 0.14 : 0 }}
+                    className="inline-flex items-center gap-2"
+                  >
+                    {saving ? (
+                      <>
+                        <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                        {mode === 'class' ? (saveProgress ?? 'Saving register…') : 'Saving…'}
+                      </>
+                    ) : (
+                      <>
+                        <Check size={16} aria-hidden="true" />
+                        {mode === 'class'
+                          ? `Save class register${classStudents.length > 0 ? ` (${classStudents.length})` : ''}`
+                          : 'Save session'}
+                      </>
+                    )}
+                  </motion.span>
+                </AnimatePresence>
+              </motion.button>
             </div>
           </div>
 

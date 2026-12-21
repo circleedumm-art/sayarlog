@@ -153,9 +153,12 @@ export function StudentProfilePage() {
   const [selectedSessionId, setSelectedSessionId] = useState('')
   const [profileEditOpen, setProfileEditOpen] = useState(false)
   const [shareLang, setShareLang] = useState<ShareLang>('en')
+  const [exportScale, setExportScale] = useState<1 | 2>(2)
   const [shareNote, setShareNote] = useState<string | null>(null)
   const [recapCopied, setRecapCopied] = useState(false)
+  const [imageCopied, setImageCopied] = useState(false)
   const recapTimer = useRef<number | null>(null)
+  const imageTimer = useRef<number | null>(null)
 
   const flash = (location.state as { logged?: boolean; created?: boolean } | null) ?? null
   const student = students.find((item) => item.id === id)
@@ -177,6 +180,7 @@ export function StudentProfilePage() {
     setShareNote(null)
     setShareLang('en')
     setRecapCopied(false)
+    setImageCopied(false)
   }, [id])
 
   // Open the profile editor from a deep link (?edit=profile or ?edit=1).
@@ -207,6 +211,7 @@ export function StudentProfilePage() {
   useEffect(
     () => () => {
       if (recapTimer.current) window.clearTimeout(recapTimer.current)
+      if (imageTimer.current) window.clearTimeout(imageTimer.current)
     },
     [],
   )
@@ -480,15 +485,15 @@ export function StudentProfilePage() {
     const suffix =
       exportMode === 'daily' && dailySession ? dailySession.date : todayInputValue()
     const kind = exportMode === 'daily' ? 'session' : 'progress'
-    return `sayarlog-${slug || 'student'}-${kind}-${suffix}.png`
+    return `sayarlog-${slug || 'student'}-${kind}-${suffix}-${exportScale}x.png`
   }
 
-  const renderShareCard = async (): Promise<string> => {
+  const renderShareCard = async (pixelRatio: 1 | 2 = exportScale): Promise<string> => {
     const node = shareCardRef.current
     if (!node) throw new Error('The report card is not ready yet.')
     return toPng(node, {
       cacheBust: true,
-      pixelRatio: 2,
+      pixelRatio,
       backgroundColor: '#f7f2ea',
     })
   }
@@ -506,6 +511,7 @@ export function StudentProfilePage() {
     setExportError(null)
     setShareNote(null)
     setRecapCopied(false)
+    setImageCopied(false)
     setExportMode('overall')
     setSelectedSessionId(ownSessions[0]?.id ?? '')
     setExportOpen(true)
@@ -517,6 +523,7 @@ export function StudentProfilePage() {
     setExportError(null)
     setShareNote(null)
     setRecapCopied(false)
+    setImageCopied(false)
   }
 
   const handleDownloadPng = async () => {
@@ -637,6 +644,7 @@ export function StudentProfilePage() {
         if (!copied) throw new Error('Copy command was rejected.')
       }
       setRecapCopied(true)
+      setImageCopied(false)
       if (recapTimer.current) window.clearTimeout(recapTimer.current)
       recapTimer.current = window.setTimeout(() => setRecapCopied(false), 2400)
       chime('success')
@@ -644,6 +652,49 @@ export function StudentProfilePage() {
       console.error('SayarLog: could not copy the Telegram caption.', error)
       setExportError('Could not copy to the clipboard. Please try again.')
       chime('error')
+    }
+  }
+
+  /**
+   * Render the card and place the PNG directly on the clipboard.
+   * Falls back to a normal download when the async clipboard image API is
+   * unsupported or blocked by the browser, so the fallback always yields a
+   * usable image with a clear status note.
+   */
+  const handleCopyImage = async () => {
+    if (exportBusy || !student) return
+    setExportBusy(true)
+    setExportError(null)
+    setShareNote(null)
+    let dataUrl: string | null = null
+    try {
+      dataUrl = await renderShareCard()
+      const canCopyImage =
+        typeof ClipboardItem !== 'undefined' &&
+        typeof navigator.clipboard?.write === 'function'
+      if (!canCopyImage) throw new Error('Clipboard image API unavailable.')
+      const blob = await (await fetch(dataUrl)).blob()
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      setImageCopied(true)
+      setRecapCopied(false)
+      setShareNote('Report card image copied — paste it into Telegram, Docs or a chat.')
+      if (imageTimer.current) window.clearTimeout(imageTimer.current)
+      imageTimer.current = window.setTimeout(() => setImageCopied(false), 2400)
+      chime('success')
+    } catch (error) {
+      console.error('SayarLog: could not copy the report card image.', error)
+      if (dataUrl) {
+        downloadDataUrl(dataUrl, shareFileName())
+        setShareNote(
+          'Clipboard image copy is not available in this browser — the PNG was downloaded instead.',
+        )
+        chime('success')
+      } else {
+        setExportError('Could not create the PNG to copy. Please try Download PNG.')
+        chime('error')
+      }
+    } finally {
+      setExportBusy(false)
     }
   }
 
@@ -1364,13 +1415,37 @@ export function StudentProfilePage() {
                             setShareNote(null)
                             setExportError(null)
                             setRecapCopied(false)
+                            setImageCopied(false)
                           }}
                           className={classNames(
                             'px-3 py-1.5 text-[12px]',
-                            lang === 'my' && 'font-myanmar',
+                            lang === 'my' && 'font-myanmar my-safe',
                           )}
                         >
                           {SHARE_LANG_LABELS[lang]}
+                        </button>
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-medium text-ink-mute">PNG size</span>
+                    <div role="group" aria-label="PNG export scale" className="segmented w-auto">
+                      {([1, 2] as const).map((scale) => (
+                        <button
+                          key={scale}
+                          type="button"
+                          aria-pressed={exportScale === scale}
+                          onClick={() => {
+                            setExportScale(scale)
+                            setShareNote(null)
+                            setExportError(null)
+                          }}
+                          title={
+                            scale === 2
+                              ? 'Sharper 2× PNG — best for Telegram & printing'
+                              : 'Smaller 1× PNG — faster to share'
+                          }
+                          className="px-2.5 py-1.5 text-[12px] tabular-nums"
+                        >
+                          {scale}×
                         </button>
                       ))}
                     </div>
@@ -1520,8 +1595,8 @@ export function StudentProfilePage() {
                   </p>
                 ) : (
                   <p className="text-ink-mute">
-                    Prepared by {teacherName || 'Sayar Peter'} · renders at 760px as a crisp 2× PNG
-                    with a ready-to-paste Telegram caption.
+                    Prepared by {teacherName || 'Sayar Peter'} · renders at 760px as a crisp{' '}
+                    {exportScale}× PNG with a ready-to-paste Telegram caption.
                   </p>
                 )}
               </div>
@@ -1538,6 +1613,20 @@ export function StudentProfilePage() {
                     <Copy size={14} aria-hidden="true" />
                   )}
                   {recapCopied ? 'Caption copied' : 'Copy caption'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyImage()}
+                  disabled={exportBusy}
+                  title="Copy the rendered PNG to the clipboard"
+                  className="btn btn-soft px-3.5 py-2 text-[12.5px]"
+                >
+                  {imageCopied ? (
+                    <Check size={14} aria-hidden="true" />
+                  ) : (
+                    <Copy size={14} aria-hidden="true" />
+                  )}
+                  {imageCopied ? 'Image copied' : 'Copy image'}
                 </button>
                 <button
                   type="button"
@@ -1581,7 +1670,7 @@ export function StudentProfilePage() {
       {/* Toast confirmation for 1-tap Telegram caption copy */}
       <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex justify-center px-4">
         <AnimatePresence>
-          {recapCopied ? (
+          {recapCopied || imageCopied ? (
             <motion.div
               role="status"
               initial={{ opacity: 0, y: 12, scale: 0.97 }}
@@ -1591,7 +1680,9 @@ export function StudentProfilePage() {
               className="glass-strong flex items-center gap-2 rounded-full border-sage-strong/35 px-4 py-2.5 text-[12.5px] font-medium text-ink shadow-matte"
             >
               <CheckCircle2 size={15} className="text-sage-strong" aria-hidden="true" />
-              Caption copied — ready to paste in Telegram
+              {imageCopied && !recapCopied
+                ? 'Report image copied — ready to paste in Telegram'
+                : 'Caption copied — ready to paste in Telegram'}
             </motion.div>
           ) : null}
         </AnimatePresence>

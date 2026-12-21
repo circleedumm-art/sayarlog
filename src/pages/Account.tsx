@@ -42,8 +42,7 @@ function readProfile(): LocalProfile {
 }
 
 function initialsFor(name: string, email: string): string {
-  const source = name.trim() || email.trim()
-  if (!source) return 'SL'
+  const source = name.trim() || email.trim() || 'Local teacher'
   const parts = source.split(/[\s@._-]+/).filter(Boolean)
   return parts
     .slice(0, 2)

@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { MY_COPY } from '../lib/copy/my'
 import {
   Activity,
   AlertCircle,
@@ -897,7 +898,7 @@ export function SettingsPage() {
     setLogoDraft('')
     setLogoUrl('')
     setLogoError(null)
-    setLogoNote('Custom logo removed — the SL monogram is back.')
+    setLogoNote('Custom logo removed — the SayarLog brand mark is back.')
     if (logoFileRef.current) logoFileRef.current.value = ''
     chime('toggle')
   }
@@ -1358,15 +1359,17 @@ export function SettingsPage() {
               Logo &amp; Myanmar typography
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-              Add your own mark for the top bar and footer. Without one, SayarLog shows the matte
-              sage <span className="font-semibold text-ink">SL</span> monogram. PWA home-screen
-              icons in <code className="rounded bg-input px-1 py-0.5 text-[11px]">public/icons</code>{' '}
-              always stay untouched.
+              Add your own mark for the top bar and footer. Without one, SayarLog shows its
+              cream-and-sage brand mark from{' '}
+              <code className="rounded bg-input px-1 py-0.5 text-[11px]">public/icon.svg</code>. PWA
+              home-screen icons in{' '}
+              <code className="rounded bg-input px-1 py-0.5 text-[11px]">public/icons</code> always
+              stay untouched.
             </p>
           </div>
           <span className="chip border-dashed px-2.5 py-1 text-[11.5px] text-ink-soft">
             <ImageIcon size={13} aria-hidden="true" />
-            {logoUrl ? 'Custom logo active' : 'SL fallback'}
+            {logoUrl ? 'Custom logo active' : 'Default brand mark'}
           </span>
         </div>
 
@@ -1374,7 +1377,7 @@ export function SettingsPage() {
           <div className="rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">Custom logo slot</p>
             <div className="mt-3 flex items-center gap-3">
-              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[28%] border border-line bg-sage-soft shadow-soft">
+              <span className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[28%] border border-sage/40 bg-[#f2eee2] shadow-soft">
                 {logoDraft.trim() ? (
                   <img
                     src={logoDraft.trim()}
@@ -1383,9 +1386,12 @@ export function SettingsPage() {
                     onError={() => setLogoError('That image URL could not be loaded. Check the link or upload a file.')}
                   />
                 ) : (
-                  <span className="font-display text-[17px] font-extrabold tracking-tight text-sage-strong">
-                    SL
-                  </span>
+                  <img
+                    src="/icon.svg"
+                    alt="SayarLog brand mark"
+                    className="h-full w-full object-contain"
+                    draggable={false}
+                  />
                 )}
               </span>
               <div className="min-w-0 flex-1">
@@ -1464,7 +1470,7 @@ export function SettingsPage() {
                 className="btn btn-ghost mt-3 px-3 py-1.5 text-[12px] text-danger"
               >
                 <RotateCcw size={13} aria-hidden="true" />
-                Reset to SL monogram
+                Reset to default mark
               </button>
             ) : null}
           </div>
@@ -1472,7 +1478,7 @@ export function SettingsPage() {
           <div className="rounded-2xl border border-line bg-input p-4">
             <p className="detail-label flex items-center gap-1.5">
               <Type size={13} aria-hidden="true" />
-              Burmese (မြန်မာ) font family
+              {MY_COPY.ui.myanmarFontFamilyLabel}
             </p>
             <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
               Optional. Name any Myanmar font installed on this device (for example{' '}
@@ -1508,7 +1514,7 @@ export function SettingsPage() {
               </button>
             </div>
             <p className="mt-3 font-myanmar text-[13.5px] leading-relaxed text-ink-soft">
-              နမူနာ — ယနေ့ သင်ခန်းစာ ကောင်းမွန်စွာ ပြီးမြောက်ပါသည်။
+              {MY_COPY.ui.myanmarFontSample}
             </p>
             {fontNote ? (
               <p role="status" className="mt-2 flex items-start gap-1.5 text-[12px] text-sage-strong">
@@ -2132,10 +2138,19 @@ export function SettingsPage() {
             <div>
               <p className="detail-label">Brand mark</p>
               <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-                {logoUrl ? 'Custom logo active' : 'SL monogram fallback'}
+                {logoUrl ? 'Custom logo active' : 'Default brand mark'}
               </p>
             </div>
-            <span className="chip border-sage-strong/30 px-2.5 py-1 text-[11px]">SayarLog · SL</span>
+            <span className="chip border-sage-strong/30 gap-1.5 px-2.5 py-1 text-[11px]">
+              <img
+                src="/icon.svg"
+                alt=""
+                aria-hidden="true"
+                className="h-3.5 w-3.5 rounded-[28%] object-contain"
+                draggable={false}
+              />
+              SayarLog
+            </span>
           </div>
         </div>
 

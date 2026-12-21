@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
-import { AnimatePresence } from 'framer-motion'
+import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
 import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
@@ -65,14 +65,16 @@ function AppShell() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <PreferencesProvider>
-        <DataProvider>
-          <BrowserRouter>
-            <AppShell />
-          </BrowserRouter>
-        </DataProvider>
-      </PreferencesProvider>
-    </ThemeProvider>
+    <MotionConfig reducedMotion="user">
+      <ThemeProvider>
+        <PreferencesProvider>
+          <DataProvider>
+            <BrowserRouter>
+              <AppShell />
+            </BrowserRouter>
+          </DataProvider>
+        </PreferencesProvider>
+      </ThemeProvider>
+    </MotionConfig>
   )
 }

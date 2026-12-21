@@ -1453,6 +1453,21 @@
   transform: none;
 }
 
+/* Myanmar (Burmese) typography safety — stacked diacritics and vowel signs
+   need extra line-box height and block padding so glyphs never clip. */
+.font-myanmar,
+[lang="my"] {
+  font-family: var(--font-myanmar-stack);
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+
+/* Compact Burmese chips, pills and labels: tiny vertical breathing room. */
+.my-safe {
+  line-height: 1.7;
+  padding-block: 0.12em;
+}
+
 /* Settings section anchors */
 .settings-nav a {
   display: inline-flex;
