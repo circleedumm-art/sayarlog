@@ -105,6 +105,38 @@ export const MY_COPY = {
     'writing-word-order': 'ဝါကျအစီအစဉ် မှန်ကန်မှု',
     'writing-discourse-markers': 'စကားဆက် စကားလုံးများ အသုံးပြုမှု',
     'writing-functional': 'လက်တွေ့သုံး စာရေးသားနိုင်မှု',
+    // Cambridge Tier 2 sub-skills — Speaking
+    'speaking-fluency-pace': 'စကားပြော သွက်လက်ချောမွေ့မှုနှင့် အရှိန်',
+    'speaking-coherence-flow': 'အကြောင်းအရာ ဆက်စပ်ပြီး ချောမွေ့စွာ ပြောဆိုနိုင်မှု',
+    'speaking-pronunciation-stress': 'အသံထွက်၊ အလေးပေးအသံ မှန်ကန်မှု',
+    'speaking-pragmatics-interaction': 'နေ့စဉ်သုံး ဆက်ဆံပြောဆိုမှုနှင့် အလှည့်ကျ ပြောဆိုနိုင်မှု',
+    'speaking-accuracy-pressure': 'ချက်ချင်းပြောရာတွင် တိကျမှု',
+    // Cambridge Tier 2 sub-skills — Listening
+    'listening-for-gist': 'အဓိကဆိုလိုရင်း ခြုံငုံနားလည်မှု',
+    'listening-specific-information': 'တိကျသော အချက်အလက် ဖမ်းဆီးနားလည်မှု',
+    'listening-detailed-understanding': 'အသေးစိတ် အကြောင်းအရာ နားလည်မှု',
+    'listening-inferencing': 'ဆိုလိုရင်းကို ခန့်မှန်းနားလည်မှု',
+    // Cambridge Tier 2 sub-skills — Reading
+    'reading-skimming-gist': 'အမြန်ဖတ်၍ အဓိကအချက် ရယူနိုင်မှု',
+    'reading-for-detail': 'အသေးစိတ် ဖတ်ရှုနားလည်မှု',
+    'reading-inferencing': 'စာသား၏ ဆိုလိုရင်းကို ခန့်မှန်းနားလည်မှု',
+    'reading-context-clues': 'အခြေအနေမှ စကားလုံးအဓိပ္ပာယ် ခန့်မှန်းနိုင်မှု',
+    // Cambridge Tier 2 sub-skills — Writing
+    'writing-task-achievement': 'ပေးထားသော တာဝန် ပြီးမြောက်မှု',
+    'writing-organization-cohesion': 'စာပိုဒ်ဖွဲ့စည်းပုံနှင့် အချိတ်အဆက်',
+    'writing-register-tone': 'အသုံးအနှုန်းဆီလျော်မှုနှင့် လေသံ',
+    'writing-drafting-editing': 'မူကြမ်းရေးဆွဲခြင်းနှင့် ပြန်လည်ပြင်ဆင်ခြင်း',
+    // Cambridge Tier 2 sub-skills — Vocabulary
+    'vocab-meaning-nuance': 'အဓိပ္ပာယ်နှင့် အသေးစိတ်ကွာခြားချက်',
+    'vocab-collocations-chunks': 'စကားလုံးတွဲဖက်နှင့် အသင့်သုံးစကားစုများ',
+    'vocab-register': 'အသုံးအနှုန်း ဆီလျော်မှု',
+    'vocab-active-recall': 'ဝေါဟာရကို အလွယ်တကူ ပြန်လည်အသုံးချနိုင်မှု',
+    // Cambridge Tier 2 sub-skills — Grammar
+    'grammar-form-structure': 'သဒ္ဒါပုံစံနှင့် ဝါကျဖွဲ့စည်းပုံ',
+    'grammar-meaning-function': 'အဓိပ္ပာယ်နှင့် အသုံးချနိုင်မှု',
+    'grammar-tense-time-control': 'ကာလ (Tense) နှင့် အချိန်ဖော်ပြမှု ထိန်းချုပ်နိုင်မှု',
+    'grammar-sentence-complexity': 'ရှုပ်ထွေးသော ဝါကျများ ဖွဲ့စည်းနိုင်မှု',
+    'grammar-self-monitoring': 'ကိုယ်တိုင် စစ်ဆေးတွေ့ရှိပြင်ဆင်နိုင်မှု',
   } satisfies Record<string, string>,
 
   /** Saved-session recap on the Log Session screen. */
@@ -198,6 +230,16 @@ export const MY_COPY = {
     notesTitle: 'ဆရာ့မှတ်ချက်',
     errorFlagsTitle: 'သတိပြုရန် အမှားအမှတ်များ',
     noErrorFlags: 'သတိပြုရန် အမှားအမှတ် မရှိပါ။',
+    selectedSubskillsTitle: 'ရွေးချယ်ထားသော ကျွမ်းကျင်မှုအပိုင်းများ',
+    noSelectedSubskills: 'ကျွမ်းကျင်မှုအပိုင်း မရွေးချယ်ရသေးပါ။',
+    flaggedDiagnosticsTitle: 'သတိပြုရန် စစ်ဆေးတွေ့ရှိချက်များ',
+    noFlaggedDiagnostics: 'သတိပြုရန် စစ်ဆေးတွေ့ရှိချက် မရှိပါ။',
+    focusLabels: {
+      communicative: 'ဆက်သွယ်ပြောဆိုနိုင်မှု',
+      discourse: 'စကားအဖွဲ့အစည်း',
+      pronunciation: 'အသံထွက်',
+      'language-control': 'ဘာသာစကား ထိန်းချုပ်မှု',
+    },
     footerLeft: 'SayarLog · သင်ယူမှု တိုးတက်ရေး မှတ်တမ်း',
     footerNotesIncluded: 'ဆရာ့မှတ်ချက်များ ပါဝင်သည်',
     footerNotesOmitted: 'ကိုယ်ပိုင်မှတ်ချက်များ ဖယ်ထားသည်',

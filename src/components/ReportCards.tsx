@@ -1,6 +1,13 @@
 import { forwardRef, type CSSProperties, type ReactNode } from 'react'
 import { formatBand } from '../data/cefr'
-import { REPORT_COPY, skillLabel, type ShareLang } from '../lib/i18n'
+import { getDiagnosticCheck } from '../lib/assessmentChecklist'
+import {
+  REPORT_COPY,
+  assessmentSubskillLabel,
+  diagnosticLabel,
+  skillLabel,
+  type ShareLang,
+} from '../lib/i18n'
 import type { AttendanceStatus, HomeworkStatus, Skill, Student, SchoolTag } from '../types'
 
 export const REPORT_SKILL_COLORS: Record<Skill, string> = {
@@ -42,6 +49,10 @@ export interface OverallReportCardProps {
   homeworkItems?: ReportHomeworkItem[]
   notes?: string
   flaggedErrors: string[]
+  /** Tier 2 sub-skill ids selected across the report's sessions */
+  selectedSubskills?: string[]
+  /** Tier 3 diagnostic check ids flagged across the report's sessions */
+  flaggedDiagnosticIds?: string[]
 }
 
 export interface DailyReportCardProps {
@@ -66,6 +77,10 @@ export interface DailyReportCardProps {
   nextLessonTopic?: string
   notes?: string
   flaggedErrors: string[]
+  /** Tier 2 sub-skill ids selected for this session */
+  selectedSubskills?: string[]
+  /** Tier 3 diagnostic check ids flagged for this session */
+  flaggedDiagnosticIds?: string[]
 }
 
 export type ReportCardProps = OverallReportCardProps | DailyReportCardProps
@@ -402,6 +417,43 @@ function StudentIdentity({
   )
 }
 
+function SelectedSubskillsCard({
+  copy,
+  lang,
+  ids,
+}: {
+  copy: (typeof REPORT_COPY)[ShareLang]
+  lang: ShareLang
+  ids?: string[]
+}) {
+  if (!ids || ids.length === 0) return null
+  return (
+    <div style={{ ...matteCard, marginTop: 14, background: 'rgba(231,236,244,0.38)' }}>
+      <p style={{ ...eyebrowStyle, color: '#4d5f73', ...safeType(lang, 1.35, '0.05em') }}>
+        {copy.selectedSubskillsTitle}
+      </p>
+      <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+        {ids.map((id) => (
+          <span
+            key={id}
+            style={{
+              borderRadius: 999,
+              border: '1px solid rgba(77,95,115,0.24)',
+              background: 'rgba(255,255,252,0.78)',
+              padding: lang === 'my' ? '5px 11px' : '4px 9px',
+              fontSize: 11.5,
+              color: '#3f4d5c',
+              ...safeType(lang, 1.25, '0.04em'),
+            }}
+          >
+            {assessmentSubskillLabel(id, lang)}
+          </span>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function NotesAndFlags({
   copy,
   lang,
@@ -409,6 +461,7 @@ function NotesAndFlags({
   notes,
   includeFlags,
   flaggedErrors,
+  flaggedDiagnosticIds = [],
   accent = false,
 }: {
   copy: (typeof REPORT_COPY)[ShareLang]
@@ -417,6 +470,7 @@ function NotesAndFlags({
   notes?: string
   includeFlags: boolean
   flaggedErrors: string[]
+  flaggedDiagnosticIds?: string[]
   accent?: boolean
 }) {
   const showNotes = includeNotes && Boolean(notes)
@@ -482,6 +536,82 @@ function NotesAndFlags({
               {copy.noErrorFlags}
             </p>
           )}
+          <div
+            style={{
+              marginTop: 11,
+              paddingTop: 10,
+              borderTop: '1px solid rgba(181,113,95,0.18)',
+            }}
+          >
+            <p
+              style={{
+                ...eyebrowStyle,
+                fontSize: 9.5,
+                color: '#8b4f3f',
+                ...safeType(lang, 1.35, '0.05em'),
+              }}
+            >
+              {copy.flaggedDiagnosticsTitle}
+            </p>
+            {flaggedDiagnosticIds.length > 0 ? (
+              <div style={{ marginTop: 7, display: 'grid', gap: 5 }}>
+                {flaggedDiagnosticIds.map((id) => {
+                  const entry = getDiagnosticCheck(id)
+                  const focus = entry ? copy.focusLabels[entry.check.cambridgeFocus] : null
+                  return (
+                    <div
+                      key={id}
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 6,
+                        fontSize: 11.5,
+                        color: '#5e3f35',
+                        ...safeType(lang, 1.4, '0.04em'),
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 5,
+                          height: 5,
+                          borderRadius: 999,
+                          background: '#b5715f',
+                          flexShrink: 0,
+                        }}
+                      />
+                      <span>{diagnosticLabel(id, lang)}</span>
+                      {focus ? (
+                        <span
+                          style={{
+                            borderRadius: 999,
+                            border: '1px solid rgba(181,113,95,0.25)',
+                            background: 'rgba(255,253,248,0.7)',
+                            padding: '2px 7px',
+                            fontSize: 9.5,
+                            color: '#8b4f3f',
+                          }}
+                        >
+                          {focus}
+                        </span>
+                      ) : null}
+                    </div>
+                  )
+                })}
+              </div>
+            ) : (
+              <p
+                style={{
+                  margin: '6px 0 0',
+                  fontSize: 11.5,
+                  color: '#7b8378',
+                  ...safeType(lang, 1.5, '0.06em'),
+                }}
+              >
+                {copy.noFlaggedDiagnostics}
+              </p>
+            )}
+          </div>
         </div>
       ) : null}
     </div>
@@ -874,6 +1004,12 @@ function OverallBody(props: OverallReportCardProps) {
         </div>
       ) : null}
 
+      <SelectedSubskillsCard
+        copy={copy}
+        lang={props.lang}
+        ids={props.selectedSubskills}
+      />
+
       <NotesAndFlags
         copy={copy}
         lang={props.lang}
@@ -881,6 +1017,7 @@ function OverallBody(props: OverallReportCardProps) {
         notes={props.notes}
         includeFlags={props.includeFlags}
         flaggedErrors={props.flaggedErrors}
+        flaggedDiagnosticIds={props.flaggedDiagnosticIds}
       />
     </>
   )
@@ -1099,6 +1236,12 @@ function DailyBody(props: DailyReportCardProps) {
         </div>
       </div>
 
+      <SelectedSubskillsCard
+        copy={copy}
+        lang={props.lang}
+        ids={props.selectedSubskills}
+      />
+
       <NotesAndFlags
         copy={copy}
         lang={props.lang}
@@ -1106,6 +1249,7 @@ function DailyBody(props: DailyReportCardProps) {
         notes={props.notes}
         includeFlags={props.includeFlags}
         flaggedErrors={props.flaggedErrors}
+        flaggedDiagnosticIds={props.flaggedDiagnosticIds}
         accent
       />
     </>

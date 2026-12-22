@@ -1,5 +1,6 @@
 import { SKILL_META } from '../data/cefr'
 import type { SessionLog, Skill, Student, SubskillCheck, TrafficLight } from '../types'
+import { canonicalizeSubskillCheck } from './assessmentChecklist'
 import { overdueHomework, pendingHomework } from './homework'
 import { scoredSessions, sessionsForStudent, skillAverages, sortSessionsDesc } from './progress'
 import { todayInputValue } from './utils'
@@ -58,8 +59,9 @@ export function stuckSubskills(sessions: SessionLog[], threshold = 3): StuckSubs
 
   desc.forEach((session) => {
     const seen = new Set<string>()
-    ;(session.subskillChecks ?? []).forEach((check) => {
-      const key = `${check.skill}|${check.label.trim().toLowerCase()}`
+    ;(session.subskillChecks ?? []).forEach((rawCheck) => {
+      const check = canonicalizeSubskillCheck(rawCheck)
+      const key = `${check.skill}|${check.id}`
       if (seen.has(key)) return
       seen.add(key)
       const state = streaks.get(key)
@@ -148,12 +150,11 @@ export function suggestNextTopic(
   // 2. Red / yellow sub-skills carried over from the last rated session
   const lastRated = scoredDesc.find((session) => (session.subskillChecks?.length ?? 0) > 0)
   const carryover = (lastRated?.subskillChecks ?? [])
+    .map(canonicalizeSubskillCheck)
     .filter((check) => check.rating === 'red' || check.rating === 'yellow')
     .filter((check, index, list) => {
-      const key = `${check.skill}|${check.label.trim().toLowerCase()}`
-      return list.findIndex(
-        (item) => `${item.skill}|${item.label.trim().toLowerCase()}` === key,
-      ) === index
+      const key = `${check.skill}|${check.id}`
+      return list.findIndex((item) => `${item.skill}|${item.id}` === key) === index
     })
   if (carryover.length > 0) {
     const top = carryover[0]

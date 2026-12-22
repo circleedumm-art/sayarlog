@@ -61,15 +61,22 @@ import {
   buildSkillPercentages,
   calculateOverallPercentage,
   checksNeedingImprovement,
+  collectSelectedSubskillIds,
   collectSubskillChecks,
   countTrafficLights,
   createAllSkillDrafts,
   createPresetDraftItem,
   createSubskillDraft,
+  normalizeDraftToAssessment,
   refreshDraftGuidance,
   SKILL_TEACHING_GUIDES,
   type SubskillDraftItem,
 } from '../data/subskillChecklists'
+import {
+  ASSESSMENT_SUBSKILLS,
+  canonicalizeSubskillCheck,
+  getDiagnosticCheck,
+} from '../lib/assessmentChecklist'
 import { DEFAULT_FOCUS_SKILLS, effectiveStudentSource, resolveSchoolTag, sourceHint } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import { mergeCueBank, readCueBank, rememberCue } from '../lib/cueBank'
@@ -88,7 +95,13 @@ import {
   pendingHomework,
 } from '../lib/homework'
 import { suggestNextTopic } from '../lib/nextTopicSuggestion'
-import { RECAP_LABELS, SHARE_LANG_LABELS, subskillLabel, type ShareLang } from '../lib/i18n'
+import {
+  RECAP_LABELS,
+  REPORT_COPY,
+  SHARE_LANG_LABELS,
+  subskillLabel,
+  type ShareLang,
+} from '../lib/i18n'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import {
@@ -214,6 +227,8 @@ export function LogSessionPage() {
   const [homeworkNote, setHomeworkNote] = useState('')
   const [nextClassCue, setNextClassCue] = useState('')
   const [flaggedErrors, setFlaggedErrors] = useState<string[]>([])
+  const [checkedDiagnosticIds, setCheckedDiagnosticIds] = useState<string[]>([])
+  const [flaggedDiagnosticIds, setFlaggedDiagnosticIds] = useState<string[]>([])
   const [customFlag, setCustomFlag] = useState('')
   const [flagDrawerOpen, setFlagDrawerOpen] = useState(false)
   const [classSchoolId, setClassSchoolId] = useState('')
@@ -290,6 +305,8 @@ export function LogSessionPage() {
       setHomeworkNote('')
       setNextClassCue('')
       setFlaggedErrors([])
+      setCheckedDiagnosticIds([])
+      setFlaggedDiagnosticIds([])
       setCustomFlag('')
       setFlagDrawerOpen(false)
       setErrors({})
@@ -304,10 +321,12 @@ export function LogSessionPage() {
       injectedCarryoverRef.current = ''
 
       if (draft) {
-        // Restore the saved per-student draft (localStorage) instead of clearing.
+        // Restore the saved per-student draft (localStorage), upgrading any
+        // legacy checklist ids onto the 5-sub-skill Cambridge Tier 2 list.
         const restoredDrafts = SKILLS.reduce((acc, skill) => {
           const saved = draft.drafts[skill] ?? []
-          acc[skill] = saved.length > 0 ? saved : baseDrafts[skill]
+          acc[skill] =
+            saved.length > 0 ? normalizeDraftToAssessment(skill, saved, band) : baseDrafts[skill]
           return acc
         }, {} as DraftBySkill)
         setSelectedSkills(SKILLS.filter((skill) => draft.selectedSkills.includes(skill)))
@@ -324,6 +343,8 @@ export function LogSessionPage() {
         setHomeworkNote(draft.homeworkNote)
         setNextClassCue(draft.nextClassCue)
         setFlaggedErrors(draft.flaggedErrors)
+        setCheckedDiagnosticIds(draft.checkedDiagnosticIds)
+        setFlaggedDiagnosticIds(draft.flaggedDiagnosticIds)
         setReflectionMode(draft.reflectionMode)
         if (draft.confidencePulse) setPulseDraft(draft.confidencePulse)
         if (draft.pinnedChecks) setPinnedChecks(draft.pinnedChecks)
@@ -360,6 +381,8 @@ export function LogSessionPage() {
       setHomeworkNote('')
       setNextClassCue('')
       setFlaggedErrors([])
+      setCheckedDiagnosticIds([])
+      setFlaggedDiagnosticIds([])
       setCustomFlag('')
       setFlagDrawerOpen(false)
       setClassAttendance(
@@ -406,6 +429,10 @@ export function LogSessionPage() {
 
   const selectedChecks = useMemo(
     () => collectSubskillChecks(drafts, selectedSkills),
+    [drafts, selectedSkills],
+  )
+  const selectedSubskills = useMemo(
+    () => collectSelectedSubskillIds(drafts, selectedSkills),
     [drafts, selectedSkills],
   )
   const skillPercentages = useMemo(
@@ -514,6 +541,13 @@ export function LogSessionPage() {
       ...current,
       [skill]: createSubskillDraft(skill, effectiveBand),
     }))
+    const diagnosticIds = new Set(
+      ASSESSMENT_SUBSKILLS[skill].flatMap((subskill) =>
+        subskill.tier3Checks.map((check) => check.id),
+      ),
+    )
+    setCheckedDiagnosticIds((current) => current.filter((id) => !diagnosticIds.has(id)))
+    setFlaggedDiagnosticIds((current) => current.filter((id) => !diagnosticIds.has(id)))
   }
 
   // Most recent session for the selected learner — powers "Duplicate last setup".
@@ -533,6 +567,7 @@ export function LogSessionPage() {
     setHomeworkNote(lastSession.homeworkNote ?? '')
     setNextClassCue(lastSession.nextClassCue ?? '')
     setFlaggedErrors(lastSession.flaggedErrors ?? [])
+    setFlaggedDiagnosticIds(lastSession.flaggedDiagnosticIds ?? [])
     setAttendance('present')
     setErrors({})
     setSaveError(null)
@@ -560,11 +595,26 @@ export function LogSessionPage() {
     if (!lastCheckedSession) return []
     const seen = new Set<string>()
     return checksNeedingImprovement(lastCheckedSession.subskillChecks ?? [])
+      .map(canonicalizeSubskillCheck)
       .filter((check) => {
         const key = `${check.skill}|${check.label.trim().toLowerCase()}`
         if (seen.has(key)) return false
         seen.add(key)
         return true
+      })
+      .slice(0, 6)
+  }, [lastCheckedSession])
+
+  // Tier 3 diagnostics flagged during the last checked session, carried forward.
+  const carryoverDiagnostics = useMemo(() => {
+    if (!lastCheckedSession) return []
+    const seen = new Set<string>()
+    return (lastCheckedSession.flaggedDiagnosticIds ?? [])
+      .flatMap((id) => {
+        const entry = getDiagnosticCheck(id)
+        if (!entry || seen.has(id)) return []
+        seen.add(id)
+        return [entry]
       })
       .slice(0, 6)
   }, [lastCheckedSession])
@@ -596,6 +646,7 @@ export function LogSessionPage() {
     status,
     motionEnabled,
     carryoverChecks.length,
+    carryoverDiagnostics.length,
     pendingHomeworkItems.length,
   ])
 
@@ -949,6 +1000,37 @@ export function LogSessionPage() {
     })
   }
 
+  /** Tier 3 quick-check / flag toggles and 1-tap reflection insertion. */
+  const toggleDiagnosticCheck = (id: string) => {
+    setCheckedDiagnosticIds((current) =>
+      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+    )
+  }
+
+  const toggleDiagnosticFlag = (id: string) => {
+    setFlaggedDiagnosticIds((current) =>
+      current.includes(id) ? current.filter((entry) => entry !== id) : [...current, id],
+    )
+    setCheckedDiagnosticIds((current) => (current.includes(id) ? current : [...current, id]))
+  }
+
+  const addDiagnosticReflection = (text: string) => {
+    const lines = text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+    if (lines.length === 0) return
+    setNotes((current) => {
+      const existing = current.toLowerCase()
+      const fresh = lines.filter((line) => !existing.includes(line.toLowerCase()))
+      if (fresh.length === 0) return current
+      const trimmed = current.trimEnd()
+      return trimmed ? `${trimmed}\n${fresh.join('\n')}` : fresh.join('\n')
+    })
+    setHelperNote('Added diagnostic check to the reflection notes.')
+    chime('check')
+  }
+
   const cleanSkillNotes = (): Partial<Record<Skill, string>> | undefined => {
     const cleaned: Partial<Record<Skill, string>> = {}
     ;(Object.keys(skillNotes) as Skill[]).forEach((skill) => {
@@ -967,7 +1049,10 @@ export function LogSessionPage() {
       attendance,
       source,
       selectedSkills,
+      selectedSubskills,
       drafts,
+      flaggedDiagnosticIds,
+      checkedDiagnosticIds,
       lessonTopic,
       nextLessonTopic,
       task,
@@ -993,7 +1078,10 @@ export function LogSessionPage() {
       attendance,
       source,
       selectedSkills,
+      selectedSubskills,
       drafts,
+      flaggedDiagnosticIds,
+      checkedDiagnosticIds,
       lessonTopic,
       nextLessonTopic,
       task,
@@ -1116,6 +1204,9 @@ export function LogSessionPage() {
           level: effectiveLevel,
           source,
           subskillChecks: attendanceOnly ? [] : selectedChecks,
+          selectedSubskills: attendanceOnly ? undefined : selectedSubskills,
+          flaggedDiagnosticIds:
+            attendanceOnly || flaggedDiagnosticIds.length === 0 ? undefined : flaggedDiagnosticIds,
           skillPercentages: attendanceOnly ? {} : skillPercentages,
           overallPercentage: overall,
           ratings: attendanceOnly ? {} : { ...skillPercentages },
@@ -1197,6 +1288,9 @@ export function LogSessionPage() {
           level: effectiveLevel,
           source,
           subskillChecks: scored ? selectedChecks : [],
+          selectedSubskills: scored ? selectedSubskills : undefined,
+          flaggedDiagnosticIds:
+            scored && flaggedDiagnosticIds.length > 0 ? flaggedDiagnosticIds : undefined,
           skillPercentages: scored ? skillPercentages : {},
           overallPercentage: overall,
           ratings: scored ? { ...skillPercentages } : {},
@@ -1271,6 +1365,8 @@ export function LogSessionPage() {
     setHomeworkNote('')
     setNextClassCue('')
     setFlaggedErrors([])
+    setCheckedDiagnosticIds([])
+    setFlaggedDiagnosticIds([])
     setCustomFlag('')
     setReflectionMode('quick')
     setPulseDraft({ accuracy: null, hesitation: null })
@@ -1478,6 +1574,8 @@ export function LogSessionPage() {
                 setHomeworkNote('')
                 setNextClassCue('')
                 setFlaggedErrors([])
+                setCheckedDiagnosticIds([])
+                setFlaggedDiagnosticIds([])
                 setPulseDraft({ accuracy: null, hesitation: null })
                 setPinnedChecks([])
                 setHelperNote(null)
@@ -1510,13 +1608,16 @@ export function LogSessionPage() {
         minute: '2-digit',
       })
     : ''
-  const canJumpToCarryover = carryoverChecks.length > 0 || pendingHomeworkItems.length > 0
+  const canJumpToCarryover =
+    carryoverChecks.length > 0 ||
+    carryoverDiagnostics.length > 0 ||
+    pendingHomeworkItems.length > 0
   const topNote = recoveredDraftAt
     ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
     : pendingHomeworkItems.length > 0
       ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
-      : carryoverChecks.length > 0
-        ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'} carried over from last class.`
+      : carryoverChecks.length > 0 || carryoverDiagnostics.length > 0
+        ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'}${carryoverDiagnostics.length > 0 ? ` + ${carryoverDiagnostics.length} flagged diagnostic${carryoverDiagnostics.length === 1 ? '' : 's'}` : ''} carried over from last class.`
         : suggestion
           ? `Suggested next topic: “${suggestion.topic}”.`
           : 'Rate sub-skills as you go — readiness updates live in the preview.'
@@ -1635,7 +1736,9 @@ export function LogSessionPage() {
             {mode === 'individual' &&
             selectedStudent &&
             presentOrLate &&
-            (carryoverChecks.length > 0 || pendingHomeworkItems.length > 0) ? (
+            (carryoverChecks.length > 0 ||
+              carryoverDiagnostics.length > 0 ||
+              pendingHomeworkItems.length > 0) ? (
               <motion.section
                 ref={carryoverRef}
                 id="log-carryover"
@@ -1653,8 +1756,18 @@ export function LogSessionPage() {
                       Carryover from last class
                     </p>
                     <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
-                      {lastCheckedSession && carryoverChecks.length > 0
-                        ? `${formatRelativeDate(lastCheckedSession.date)} · red & yellow sub-skills carried over — tap a light to re-rate for this session.`
+                      {lastCheckedSession &&
+                      (carryoverChecks.length > 0 || carryoverDiagnostics.length > 0)
+                        ? `${formatRelativeDate(lastCheckedSession.date)} · ${[
+                            carryoverChecks.length > 0
+                              ? 'red & yellow sub-skills — tap a light to re-rate'
+                              : null,
+                            carryoverDiagnostics.length > 0
+                              ? 'flagged Tier 3 diagnostic checks'
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' + ')} carried over.`
                         : 'Unreviewed or overdue homework carried forward to this class.'}
                     </p>
                   </div>
@@ -1662,6 +1775,12 @@ export function LogSessionPage() {
                     {carryoverChecks.length > 0 ? (
                       <span className="chip px-2 py-0.5 text-[10.5px]">
                         {carryoverChecks.length} sub-skill{carryoverChecks.length === 1 ? '' : 's'}
+                      </span>
+                    ) : null}
+                    {carryoverDiagnostics.length > 0 ? (
+                      <span className="chip px-2 py-0.5 text-[10.5px]">
+                        {carryoverDiagnostics.length} flagged diagnostic
+                        {carryoverDiagnostics.length === 1 ? '' : 's'}
                       </span>
                     ) : null}
                     {pendingHomeworkItems.length > 0 ? (
@@ -1747,6 +1866,47 @@ export function LogSessionPage() {
                       })}
                     </ul>
                   </>
+                ) : null}
+
+                {carryoverDiagnostics.length > 0 ? (
+                  <div className="mt-2.5 rounded-xl border border-[color-mix(in_srgb,var(--amber)_30%,var(--line))] bg-[var(--chip-bg)] px-2.5 py-2">
+                    <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink-soft">
+                      <Flag size={11} aria-hidden="true" />
+                      Flagged diagnostic checks from last class
+                    </p>
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      {carryoverDiagnostics.map(({ check, subskill }) => (
+                        <li
+                          key={check.id}
+                          className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line bg-input px-2 py-1 text-[11px] text-ink-soft"
+                        >
+                          <span
+                            className="skill-chip shrink-0"
+                            data-skill={subskill.skill}
+                            style={skillStyle(subskill.skill)}
+                          >
+                            <SkillIcon skill={subskill.skill} size={10} />
+                            {subskill.skill}
+                          </span>
+                          <span className="min-w-0 truncate" title={check.labelEn}>
+                            {check.labelEn}
+                          </span>
+                          <span className="chip shrink-0 px-1.5 py-0 text-[9.5px]">
+                            {REPORT_COPY.en.focusLabels[check.cambridgeFocus]}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => addDiagnosticReflection(`• ${check.labelEn}`)}
+                            aria-label={`Add ${check.labelEn} to reflection`}
+                            title="Add to reflection notes"
+                            className="shrink-0 rounded-full p-0.5 text-ink-mute transition-colors hover:text-sage-strong"
+                          >
+                            <Plus size={11} aria-hidden="true" />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
                 ) : null}
 
                 {pendingHomeworkItems.length > 0 ? (
@@ -2295,12 +2455,12 @@ export function LogSessionPage() {
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <span className="text-[13px] font-medium text-ink-soft" id="session-skills-label">
                       {mode === 'class'
-                        ? 'Shared checklist skills (optional)'
-                        : 'Skills assessed in this session'}
+                        ? 'Tier 1 · Shared checklist skills (optional)'
+                        : 'Tier 1 · Skills assessed in this session'}
                     </span>
                     <span className="text-[11px] text-ink-mute">
                       {selectedSkillLabels.length > 0
-                        ? `${selectedSkillLabels.length} selected · ${selectedChecks.length} sub-skill${selectedChecks.length === 1 ? '' : 's'} rated`
+                        ? `${selectedSkillLabels.length} skill${selectedSkillLabels.length === 1 ? '' : 's'} · ${selectedSubskills.length} sub-skill${selectedSubskills.length === 1 ? '' : 's'} selected · ${selectedChecks.length} rated`
                         : 'Choose one or more'}
                     </span>
                   </div>
@@ -2389,7 +2549,9 @@ export function LogSessionPage() {
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="eyebrow">
-                        {mode === 'class' ? 'Shared sub-skill checklist' : 'Sub-skill checklists'}
+                        {mode === 'class'
+                          ? 'Tier 2 & 3 · Shared sub-skill checklist'
+                          : 'Tier 2 & 3 · Sub-skill checklists'}
                       </span>
                       <div className="flex flex-wrap items-center gap-2">
                         {yellowChecks.length > 0 ? (
@@ -2456,6 +2618,11 @@ export function LogSessionPage() {
                             percentage={skillPercentages[skill] ?? null}
                             onChange={(update) => updateSkillDraft(skill, update)}
                             onReset={() => resetSkillDraft(skill)}
+                            checkedDiagnosticIds={checkedDiagnosticIds}
+                            flaggedDiagnosticIds={flaggedDiagnosticIds}
+                            onToggleDiagnosticCheck={toggleDiagnosticCheck}
+                            onToggleDiagnosticFlag={toggleDiagnosticFlag}
+                            onAddReflection={addDiagnosticReflection}
                           />
                           {mode === 'individual' ? (
                             <div

@@ -41,6 +41,7 @@ import {
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import { effectiveStudentSource, resolveSchoolTag } from '../data/sources'
 import { countTrafficLights } from '../data/subskillChecklists'
+import { legacySubskillIdToAssessmentId } from '../lib/assessmentChecklist'
 import {
   buildDailyCaption,
   buildProgressCaption,
@@ -462,6 +463,45 @@ export function StudentProfilePage() {
     scored.forEach((session) => (session.flaggedErrors ?? []).forEach((flag) => flags.add(flag)))
     return [...flags]
   }, [scored])
+
+  const overallSelectedSubskills = useMemo(() => {
+    const seen = new Set<string>()
+    const ids: string[] = []
+    scored.forEach((session) => {
+      const raw = session.selectedSubskills?.length
+        ? session.selectedSubskills
+        : (session.subskillChecks ?? []).map((check) => check.id)
+      raw.forEach((id) => {
+        const canonical = legacySubskillIdToAssessmentId(id) ?? id
+        if (seen.has(canonical)) return
+        seen.add(canonical)
+        ids.push(canonical)
+      })
+    })
+    return ids
+  }, [scored])
+
+  const overallFlaggedDiagnostics = useMemo(() => {
+    const flags = new Set<string>()
+    scored.forEach((session) =>
+      (session.flaggedDiagnosticIds ?? []).forEach((id) => flags.add(id)),
+    )
+    return [...flags]
+  }, [scored])
+
+  const dailySelectedSubskills = useMemo(() => {
+    if (!dailySession) return []
+    const raw = dailySession.selectedSubskills?.length
+      ? dailySession.selectedSubskills
+      : (dailySession.subskillChecks ?? []).map((check) => check.id)
+    const seen = new Set<string>()
+    return raw.flatMap((id) => {
+      const canonical = legacySubskillIdToAssessmentId(id) ?? id
+      if (seen.has(canonical)) return []
+      seen.add(canonical)
+      return [canonical]
+    })
+  }, [dailySession])
 
   const reportTarget =
     shareLang === 'en'
@@ -1932,6 +1972,8 @@ export function StudentProfilePage() {
                     homeworkItems={reportHomeworkItems}
                     notes={student.notes}
                     flaggedErrors={overallFlaggedErrors}
+                    selectedSubskills={overallSelectedSubskills}
+                    flaggedDiagnosticIds={overallFlaggedDiagnostics}
                   />
                 ) : (
                   <ReportCard
@@ -1962,6 +2004,8 @@ export function StudentProfilePage() {
                     nextLessonTopic={dailyNextLesson || undefined}
                     notes={dailySession?.notes ?? student.notes}
                     flaggedErrors={dailySession?.flaggedErrors ?? []}
+                    selectedSubskills={dailySelectedSubskills}
+                    flaggedDiagnosticIds={dailySession?.flaggedDiagnosticIds ?? []}
                   />
                 )}
                 </motion.div>

@@ -428,6 +428,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       attendance,
       attendanceOnly: attendanceOnly ? true : undefined,
       subskillChecks: attendanceOnly ? [] : checks,
+      selectedSubskills: attendanceOnly ? undefined : input.selectedSubskills,
+      flaggedDiagnosticIds: attendanceOnly ? undefined : input.flaggedDiagnosticIds,
       skillPercentages,
       overallPercentage,
       score: Math.round(overallPercentage),

@@ -13,6 +13,7 @@ import {
   countTrafficLights,
   type LightCounts,
 } from '../data/subskillChecklists'
+import { canonicalizeSubskillCheck } from './assessmentChecklist'
 import { parseSchedule, weekdayFor } from './schedule'
 import { average, parseISODate, toDateInput } from './utils'
 
@@ -237,6 +238,7 @@ export function skillSubskillMastery(sessions: SessionLog[], skill: Skill): Subs
     const seenInSession = new Set<string>()
     ;(session.subskillChecks ?? [])
       .filter((check) => check.skill === skill)
+      .map(canonicalizeSubskillCheck)
       .forEach((check) => {
         if (seenInSession.has(check.id)) return
         seenInSession.add(check.id)
@@ -358,8 +360,9 @@ export function studentsNeedingDrilling(sessions: SessionLog[], recentLimit = 6)
     const streaks = new Map<string, { reds: number; stopped: boolean }>()
     for (const session of recent) {
       const seenThisSession = new Set<string>()
-      for (const check of session.subskillChecks ?? []) {
-        const key = `${check.skill}|${check.label.trim().toLowerCase()}`
+      for (const rawCheck of session.subskillChecks ?? []) {
+        const check = canonicalizeSubskillCheck(rawCheck)
+        const key = `${check.skill}|${check.id}`
         if (seenThisSession.has(key)) continue
         seenThisSession.add(key)
         const streak = streaks.get(key) ?? { reds: 0, stopped: false }

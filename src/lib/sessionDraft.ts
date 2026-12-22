@@ -30,7 +30,13 @@ export interface StudentSessionDraft {
   attendance: AttendanceStatus
   source: ClassSource
   selectedSkills: Skill[]
+  /** Tier 2 sub-skill ids selected (checked) for this session draft. */
+  selectedSubskills: string[]
   drafts: LogDraftBySkill
+  /** Tier 3 diagnostic check ids flagged during this draft. */
+  flaggedDiagnosticIds: string[]
+  /** Tier 3 diagnostic check ids quick-checked during this draft. */
+  checkedDiagnosticIds: string[]
   lessonTopic: string
   nextLessonTopic: string
   task: string
@@ -78,6 +84,15 @@ function sanitizeItem(raw: unknown): SubskillDraftItem | null {
   }
 }
 
+function sanitizeIdList(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  raw.forEach((entry) => {
+    if (typeof entry === 'string' && entry.trim()) seen.add(entry.trim())
+  })
+  return [...seen]
+}
+
 function sanitizeDrafts(raw: unknown): Partial<LogDraftBySkill> {
   const result: Partial<LogDraftBySkill> = {}
   if (!raw || typeof raw !== 'object') return result
@@ -109,6 +124,9 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       ? SKILLS.filter((skill) => (parsed.selectedSkills as unknown[]).includes(skill))
       : []
     const drafts = sanitizeDrafts(parsed.drafts)
+    const selectedSubskills = sanitizeIdList(parsed.selectedSubskills)
+    const flaggedDiagnosticIds = sanitizeIdList(parsed.flaggedDiagnosticIds)
+    const checkedDiagnosticIds = sanitizeIdList(parsed.checkedDiagnosticIds)
     const skillNotes: Partial<Record<Skill, string>> = {}
     if (parsed.skillNotes && typeof parsed.skillNotes === 'object') {
       const rawNotes = parsed.skillNotes as Record<string, unknown>
@@ -166,7 +184,10 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       attendance,
       source: text(parsed.source, 'school') as ClassSource,
       selectedSkills,
+      selectedSubskills,
       drafts: filledDrafts,
+      flaggedDiagnosticIds,
+      checkedDiagnosticIds,
       lessonTopic: text(parsed.lessonTopic),
       nextLessonTopic: text(parsed.nextLessonTopic),
       task: text(parsed.task),
@@ -221,6 +242,9 @@ export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean
   ].some((value) => value.trim().length > 0)
   if (hasText) return true
   if (draft.flaggedErrors.length > 0) return true
+  if (draft.flaggedDiagnosticIds.length > 0) return true
+  if (draft.checkedDiagnosticIds.length > 0) return true
+  if (draft.selectedSubskills.length > 0) return true
   if (draft.attendance !== 'present') return true
   if (draft.confidencePulse) return true
   if ((draft.pinnedChecks?.length ?? 0) > 0) return true

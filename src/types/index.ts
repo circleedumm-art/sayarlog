@@ -259,6 +259,10 @@ export interface SessionLog {
   source: ClassSource
   /** Checked + rated sub-skills across the selected skills of this session */
   subskillChecks: SubskillCheck[]
+  /** Tier 2 sub-skill ids selected for this session (includes unrated selections) */
+  selectedSubskills?: string[]
+  /** Tier 3 diagnostic check ids flagged for reflection / carryover */
+  flaggedDiagnosticIds?: string[]
   /** Rounded 0–100 percentage for each assessed skill only */
   skillPercentages: Partial<Record<Skill, number>>
   /** Average across checked sub-skills in selected skills (0–100) */

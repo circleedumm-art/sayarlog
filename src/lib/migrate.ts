@@ -612,6 +612,12 @@ export function normalizeSession(
       ? raw.nextClassCue
       : undefined,
   )
+  const selectedSubskills = parseStringList(raw.selectedSubskills)
+  if (selectedSubskills) session.selectedSubskills = selectedSubskills
+  else delete session.selectedSubskills
+  const flaggedDiagnosticIds = parseStringList(raw.flaggedDiagnosticIds)
+  if (flaggedDiagnosticIds) session.flaggedDiagnosticIds = flaggedDiagnosticIds
+  else delete session.flaggedDiagnosticIds
   const flaggedErrors = parseStringList(raw.flaggedErrors)
   if (flaggedErrors) session.flaggedErrors = flaggedErrors
   else delete session.flaggedErrors

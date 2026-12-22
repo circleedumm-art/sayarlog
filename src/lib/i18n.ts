@@ -1,4 +1,10 @@
 import type { AttendanceStatus, HomeworkStatus, Skill, SubskillCheck } from '../types'
+import {
+  getAssessmentSubskill,
+  getDiagnosticCheck,
+  legacySubskillIdToAssessmentId,
+  type CambridgeFocus,
+} from './assessmentChecklist'
 import { MY_COPY } from './copy/my'
 
 /**
@@ -34,6 +40,8 @@ export function subskillLabel(
   if (lang === 'en') return typeof check === 'string' ? check : check.label
   const key = typeof check === 'string' ? check : check.id
   if (key && SUBSKILL_LABELS_MY[key]) return SUBSKILL_LABELS_MY[key]
+  const canonical = key ? legacySubskillIdToAssessmentId(key) : null
+  if (canonical && SUBSKILL_LABELS_MY[canonical]) return SUBSKILL_LABELS_MY[canonical]
   // Tolerate legacy/custom checks whose id is missing by matching the English label.
   if (typeof check !== 'string') {
     const match = Object.entries(SUBSKILL_LABELS_MY).find(([, value]) => value === check.label)
@@ -43,7 +51,23 @@ export function subskillLabel(
 }
 
 export function myanmarCheckLabel(check: Pick<SubskillCheck, 'id' | 'label'>): string {
-  return SUBSKILL_LABELS_MY[check.id] ?? check.label
+  if (SUBSKILL_LABELS_MY[check.id]) return SUBSKILL_LABELS_MY[check.id]
+  const canonical = legacySubskillIdToAssessmentId(check.id)
+  if (canonical && SUBSKILL_LABELS_MY[canonical]) return SUBSKILL_LABELS_MY[canonical]
+  return check.label
+}
+
+/** English label for a Tier 3 diagnostic check (Burmese falls back to English). */
+export function diagnosticLabel(id: string, _lang: ShareLang = 'en'): string {
+  return getDiagnosticCheck(id)?.check.labelEn ?? id
+}
+
+/** Canonical Tier 2 sub-skill label for an id (supports legacy ids). */
+export function assessmentSubskillLabel(id: string, lang: ShareLang): string {
+  const subskill = getAssessmentSubskill(id)
+  const label = subskill?.labelEn ?? id
+  if (lang === 'my') return SUBSKILL_LABELS_MY[subskill?.id ?? id] ?? label
+  return label
 }
 
 /** Copy for the saved-session recap on the Log Session screen. */
@@ -146,6 +170,11 @@ export interface ReportCopy {
   notesTitle: string
   errorFlagsTitle: string
   noErrorFlags: string
+  selectedSubskillsTitle: string
+  noSelectedSubskills: string
+  flaggedDiagnosticsTitle: string
+  noFlaggedDiagnostics: string
+  focusLabels: Record<CambridgeFocus, string>
   footerLeft: string
   footerNotesIncluded: string
   footerNotesOmitted: string
@@ -237,6 +266,16 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     notesTitle: 'Teacher notes',
     errorFlagsTitle: 'Internal error flags',
     noErrorFlags: 'No error flags recorded.',
+    selectedSubskillsTitle: 'Selected sub-skills',
+    noSelectedSubskills: 'No sub-skills selected yet.',
+    flaggedDiagnosticsTitle: 'Flagged diagnostic checks',
+    noFlaggedDiagnostics: 'No flagged diagnostic checks.',
+    focusLabels: {
+      communicative: 'Communicative',
+      discourse: 'Discourse',
+      pronunciation: 'Pronunciation',
+      'language-control': 'Language control',
+    },
     footerLeft: 'SayarLog · Calm records for thoughtful teaching',
     footerNotesIncluded: 'Teacher notes included by choice',
     footerNotesOmitted: 'Private memos omitted',
