@@ -517,6 +517,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         'scheduleTimezone',
         'nextLessonTopic',
         'notes',
+        'homework',
+        'exams',
       ] as const
       const removed = removable.filter((key) => {
         if (!(key in patch)) return false

@@ -68,6 +68,72 @@ export type ClassSource = string
 export const TRAFFIC_LIGHTS = ['red', 'yellow', 'green'] as const
 export type TrafficLight = (typeof TRAFFIC_LIGHTS)[number]
 
+/* ------------------- homework / assignments tracker --------------------- */
+
+export const HOMEWORK_STATUSES = ['assigned', 'submitted', 'reviewed', 'overdue'] as const
+export type HomeworkStatus = (typeof HOMEWORK_STATUSES)[number]
+
+/** Bilingual teacher feedback captured on homework records. */
+export interface BilingualFeedback {
+  en: string
+  my: string
+}
+
+export interface HomeworkRecord {
+  id: string
+  title: string
+  /** YYYY-MM-DD */
+  dueDate: string
+  status: HomeworkStatus
+  /** Optional score, grade or mark (e.g. "8/10", "A-") */
+  scoreOrGrade?: string
+  teacherFeedback?: BilingualFeedback
+  linkedSkill?: Skill
+  /** Pinned for a quick revisit in the next class */
+  pinnedForNextClass?: boolean
+  createdAt: string
+  updatedAt?: string
+}
+
+/* -------------------- exam / quiz score tracker ------------------------- */
+
+export interface ExamRecord {
+  id: string
+  name: string
+  /** YYYY-MM-DD */
+  date: string
+  /** Assessed skill or scope label (e.g. "Speaking", "Unit 3 grammar") */
+  skillOrScope: string
+  /** Raw points scored (optional when percentage was entered directly) */
+  score?: number
+  /** Raw maximum points (optional when percentage was entered directly) */
+  maxScore?: number
+  /** Canonical 0–100 result used for trends & comparisons */
+  percentage: number
+  cefrTag: CEFRLevel
+  feedback?: string
+  errorNotes?: string
+  createdAt: string
+}
+
+/* -------------------- 30-sec rubric / confidence pulse ------------------ */
+
+export type HesitationLevel = 'low' | 'medium' | 'high'
+
+export interface ConfidencePulse {
+  accuracy: TrafficLight
+  hesitation: HesitationLevel
+}
+
+/* -------------------- pinned next-class sub-skills --------------------- */
+
+export interface PinnedCheck {
+  id: string
+  skill: Skill
+  label: string
+  prompt: string
+}
+
 /** One checked (included + rated) sub-skill inside a single session entry. */
 export interface SubskillCheck {
   /** Stable template id, CEFR suggestion id, or custom id */
@@ -147,6 +213,10 @@ export interface Student {
   scheduleTimezone?: string
   /** Planned topic for the next lesson */
   nextLessonTopic?: string
+  /** Per-student homework / assignment tracker */
+  homework?: HomeworkRecord[]
+  /** Per-student exam / quiz score history */
+  exams?: ExamRecord[]
   /** YYYY-MM-DD */
   joinedAt: string
   notes?: string
@@ -203,6 +273,10 @@ export interface SessionLog {
   nextClassCue?: string
   /** L1 interference / error tags flagged by the teacher (internal by default) */
   flaggedErrors?: string[]
+  /** Compact 30-second accuracy vs. hesitation pulse */
+  confidencePulse?: ConfidencePulse
+  /** Sub-skills pinned for a quick revisit in the next class */
+  pinnedChecks?: PinnedCheck[]
   createdAt: string
 }
 

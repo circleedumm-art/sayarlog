@@ -12,8 +12,10 @@ import {
   YAxis,
 } from 'recharts'
 import {
+  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
+  ArrowUpRight,
   Award,
   BookOpen,
   CalendarDays,
@@ -24,7 +26,9 @@ import {
   Copy,
   Download,
   GraduationCap,
+  Lightbulb,
   LoaderCircle,
+  Minus,
   NotebookPen,
   Pencil,
   Plus,
@@ -69,6 +73,15 @@ import {
 import { useData } from '../lib/store'
 import { useTheme } from '../lib/theme'
 import {
+  effectiveHomeworkStatus,
+  homeworkFeedbackText,
+  pendingHomework,
+  reportHomework,
+} from '../lib/homework'
+import { examPercentage, summarizeExams } from '../lib/exams'
+import { suggestNextTopic } from '../lib/nextTopicSuggestion'
+import { cefrReadiness, trackedSkillDeltas } from '../lib/skillProgress'
+import {
   average,
   classNames,
   formatDate,
@@ -79,7 +92,9 @@ import {
 import type { ClassSource, Skill } from '../types'
 import { AttendancePill, AttendanceSummaryChips } from '../components/Attendance'
 import { Avatar } from '../components/Avatar'
-import { ReportCard } from '../components/ReportCards'
+import { ExamTracker } from '../components/ExamTracker'
+import { HomeworkTracker } from '../components/HomeworkTracker'
+import { ReportCard, type ReportHomeworkItem } from '../components/ReportCards'
 import { StudentProfileEditDialog } from '../components/StudentProfileEditDialog'
 import { EmptyState } from '../components/EmptyState'
 import { LevelBadge } from '../components/LevelBadge'
@@ -135,7 +150,7 @@ export function StudentProfilePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { students, schools, sessions, status } = useData()
+  const { students, schools, sessions, status, updateStudent } = useData()
   const { palette, theme } = useTheme()
   const { chime, myanmarFont, teacherName, schoolTags } = usePreferences()
   const shareCardRef = useRef<HTMLDivElement>(null)
@@ -157,6 +172,11 @@ export function StudentProfilePage() {
   const [shareNote, setShareNote] = useState<string | null>(null)
   const [recapCopied, setRecapCopied] = useState(false)
   const [imageCopied, setImageCopied] = useState(false)
+  const [showAllSkills, setShowAllSkills] = useState(false)
+  const [includeHomework, setIncludeHomework] = useState(false)
+  const [suggestionWhy, setSuggestionWhy] = useState(false)
+  const [topicNote, setTopicNote] = useState<string | null>(null)
+  const [applyingTopic, setApplyingTopic] = useState(false)
   const recapTimer = useRef<number | null>(null)
   const imageTimer = useRef<number | null>(null)
 
@@ -181,6 +201,11 @@ export function StudentProfilePage() {
     setShareLang('en')
     setRecapCopied(false)
     setImageCopied(false)
+    setShowAllSkills(false)
+    setIncludeHomework(false)
+    setSuggestionWhy(false)
+    setTopicNote(null)
+    setApplyingTopic(false)
   }, [id])
 
   // Open the profile editor from a deep link (?edit=profile or ?edit=1).
@@ -188,6 +213,17 @@ export function StudentProfilePage() {
     const edit = searchParams.get('edit')
     if (edit === 'profile' || edit === '1') setProfileEditOpen(true)
   }, [searchParams])
+
+  // Open the export modal from a deep link (?export=overall or ?export=daily).
+  useEffect(() => {
+    const exportParam = searchParams.get('export')
+    if (!exportParam) return
+    setExportMode(searchParams.get('export') === 'daily' ? 'daily' : 'overall')
+    setExportOpen(true)
+    const next = new URLSearchParams(searchParams)
+    next.delete('export')
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
 
   const closeProfileEdit = () => {
     setProfileEditOpen(false)
@@ -433,6 +469,41 @@ export function StudentProfilePage() {
   const dailyNextLesson = dailySession?.nextLessonTopic || plannedNextTopic || ''
   const dailyHomework = dailySession?.homeworkNote ?? ''
   const dailyAttendance = dailySession ? sessionAttendance(dailySession) : 'present'
+
+  const todayIso = todayInputValue()
+  const visibleSkillStats = showAllSkills
+    ? skillStats
+    : skillStats.filter((stat) => stat.average !== null)
+  const untrackedSkillCount = skillStats.length - assessedSkills.length
+  const trackedDeltas = useMemo(() => trackedSkillDeltas(ownSessions), [ownSessions])
+  const readiness = useMemo(
+    () => (student ? cefrReadiness(student, sessions, student.exams) : null),
+    [student, sessions],
+  )
+  const suggestion = useMemo(
+    () => (student ? suggestNextTopic(student, sessions, todayIso) : null),
+    [student, sessions, todayIso],
+  )
+  const examSummary = useMemo(
+    () =>
+      student ? summarizeExams(student.exams, student.targetLevel) : null,
+    [student],
+  )
+  const pendingHomeworkCount = useMemo(
+    () => (student ? pendingHomework(student.homework, todayIso).length : 0),
+    [student, todayIso],
+  )
+  const reportHomeworkItems = useMemo<ReportHomeworkItem[]>(
+    () =>
+      reportHomework(student?.homework, todayIso, 4).map((record) => ({
+        id: record.id,
+        title: record.title,
+        dueDate: formatDate(record.dueDate),
+        status: effectiveHomeworkStatus(record, todayIso),
+        feedback: homeworkFeedbackText(record, shareLang) || undefined,
+      })),
+    [student?.homework, todayIso, shareLang],
+  )
 
   // Ready-to-paste Telegram caption for the currently selected card.
   const reportCaption = useMemo(() => {
@@ -698,6 +769,23 @@ export function StudentProfilePage() {
     }
   }
 
+  const applySuggestedTopic = async () => {
+    if (!student || !suggestion || applyingTopic) return
+    setApplyingTopic(true)
+    setTopicNote(null)
+    try {
+      await updateStudent(student.id, { nextLessonTopic: suggestion.topic })
+      chime('success')
+      setTopicNote('Suggested topic applied as the next lesson plan.')
+    } catch (error) {
+      console.error('SayarLog: could not apply suggested topic.', error)
+      setTopicNote('Could not save the suggested topic. Check your connection and try again.')
+      chime('error')
+    } finally {
+      setApplyingTopic(false)
+    }
+  }
+
   if (status === 'loading') {
     return <PageLoader label="Loading student profile…" />
   }
@@ -832,6 +920,68 @@ export function StudentProfilePage() {
                   <GraduationCap size={13} aria-hidden="true" />
                   CEFR pathway
                 </span>
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                {examSummary?.latest ? (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-input px-2.5 py-1 text-[11px] text-ink-soft"
+                    title={`${examSummary.latest.name} · ${formatDate(examSummary.latest.date)} · average ${examSummary.average}%`}
+                  >
+                    <GraduationCap size={12} className="text-sage-strong" aria-hidden="true" />
+                    <span className="font-semibold tabular-nums text-ink">
+                      {examPercentage(examSummary.latest)}%
+                    </span>
+                    <span className="text-ink-mute">
+                      latest exam · {examSummary.latest.cefrTag}
+                    </span>
+                    {examSummary.delta !== null ? (
+                      <span
+                        className={classNames(
+                          'inline-flex items-center gap-0.5 font-medium tabular-nums',
+                          examSummary.delta > 0
+                            ? 'text-sage-strong'
+                            : examSummary.delta < 0
+                              ? 'text-danger'
+                              : 'text-ink-mute',
+                        )}
+                      >
+                        {examSummary.delta > 0 ? (
+                          <ArrowUpRight size={11} aria-hidden="true" />
+                        ) : examSummary.delta < 0 ? (
+                          <ArrowDownRight size={11} aria-hidden="true" />
+                        ) : (
+                          <Minus size={11} aria-hidden="true" />
+                        )}
+                        {examSummary.delta > 0 ? '+' : ''}
+                        {examSummary.delta}
+                      </span>
+                    ) : null}
+                  </span>
+                ) : null}
+                {pendingHomeworkCount > 0 ? (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber/40 bg-amber-soft px-2.5 py-1 text-[11px] font-medium text-amber">
+                    <NotebookPen size={12} aria-hidden="true" />
+                    {pendingHomeworkCount} pending homework
+                  </span>
+                ) : null}
+                {readiness ? (
+                  <span
+                    className="inline-flex items-center gap-2 rounded-full border border-line bg-input px-2.5 py-1 text-[11px] text-ink-soft"
+                    title={`${student.level} → ${student.targetLevel} · ${readiness.detail}`}
+                  >
+                    <span
+                      className="relative h-1.5 w-10 overflow-hidden rounded-full bg-sage-soft"
+                      aria-hidden="true"
+                    >
+                      <span
+                        className="absolute inset-y-0 left-0 rounded-full bg-sage-strong"
+                        style={{ width: `${readiness.percent}%` }}
+                      />
+                    </span>
+                    <span>{readiness.label}</span>
+                  </span>
+                ) : null}
               </div>
 
               {focusSkills.length > 0 ? (
@@ -1061,6 +1211,72 @@ export function StudentProfilePage() {
             )}
           </div>
 
+          {suggestion ? (
+            <div className="mt-3 rounded-2xl border border-sage-strong/30 bg-sage-soft/40 p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="detail-label flex items-center gap-1.5">
+                    <Lightbulb size={12} aria-hidden="true" />
+                    Suggested next topic
+                    {suggestion.review ? (
+                      <span className="chip px-2 py-0.5 text-[10px] font-normal">review</span>
+                    ) : null}
+                  </p>
+                  <p className="mt-1.5 text-[13px] font-medium leading-snug text-ink">
+                    {suggestion.topic}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setSuggestionWhy((value) => !value)}
+                    aria-expanded={suggestionWhy}
+                    className="btn btn-ghost px-2.5 py-1 text-[11px]"
+                  >
+                    Why this?
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void applySuggestedTopic()}
+                    disabled={applyingTopic || plannedNextTopic === suggestion.topic}
+                    title={suggestion.topic}
+                    className="btn btn-primary px-2.5 py-1 text-[11px]"
+                  >
+                    {plannedNextTopic === suggestion.topic ? (
+                      <Check size={12} aria-hidden="true" />
+                    ) : applyingTopic ? (
+                      <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Plus size={12} aria-hidden="true" />
+                    )}
+                    {plannedNextTopic === suggestion.topic
+                      ? 'Applied'
+                      : applyingTopic
+                        ? 'Applying…'
+                        : 'Apply suggested topic'}
+                  </button>
+                </div>
+              </div>
+              {suggestionWhy ? (
+                <div className="mt-2.5 rounded-xl border border-line bg-input px-3 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
+                  <p>{suggestion.reason}</p>
+                  {suggestion.signals.length > 0 ? (
+                    <ul className="mt-1.5 space-y-0.5 text-[11px] text-ink-mute">
+                      {suggestion.signals.slice(0, 4).map((signal) => (
+                        <li key={`${signal.kind}-${signal.label}`}>· {signal.label}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              ) : null}
+              {topicNote ? (
+                <p role="status" className="mt-2 text-[11px] leading-snug text-ink-soft">
+                  {topicNote}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="mt-3 rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">Last taught topic</p>
             {lastLessonTopic ? (
@@ -1094,6 +1310,22 @@ export function StudentProfilePage() {
             </p>
           )}
         </div>
+      </section>
+
+      {/* Homework & exams */}
+      <section
+        aria-label="Homework and exams"
+        className="density-grid grid gap-4 xl:grid-cols-2"
+      >
+        <HomeworkTracker
+          records={student.homework}
+          onSave={(next) => updateStudent(student.id, { homework: next })}
+        />
+        <ExamTracker
+          exams={student.exams}
+          targetLevel={student.targetLevel}
+          onSave={(next) => updateStudent(student.id, { exams: next })}
+        />
       </section>
 
       {/* Overall trend */}
@@ -1200,24 +1432,112 @@ export function StudentProfilePage() {
           <div>
             <p className="eyebrow">Skill maps</p>
             <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
-              Six-skill mastery
+              Tracked skills first
             </h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-mute">
-              Each skill has its own accent, trend line, sub-skill mastery map and latest
-              traffic-light cues. Skills without rated sub-skills stay muted as{' '}
-              <span className="font-medium italic text-ink-soft">Unassessed</span> — never 0%.
+              Only assessed / tracked skills are shown by default, with a first-vs-latest delta for
+              each one. Unassessed skills stay hidden (never 0%) until you choose{' '}
+              <span className="font-medium text-ink-soft">Show all skills</span>.
             </p>
           </div>
-          {rankedSkills.length === 0 ? (
-            <span className="unassessed-label">Awaiting first assessment</span>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {rankedSkills.length === 0 ? (
+              <span className="unassessed-label">Awaiting first assessment</span>
+            ) : null}
+            {untrackedSkillCount > 0 || showAllSkills ? (
+              <button
+                type="button"
+                onClick={() => setShowAllSkills((value) => !value)}
+                aria-pressed={showAllSkills}
+                className="btn btn-soft px-3 py-1.5 text-[12px]"
+              >
+                {showAllSkills
+                  ? `Show tracked only (${assessedSkills.length})`
+                  : `Show all skills (${skillStats.length})`}
+              </button>
+            ) : null}
+          </div>
         </div>
 
-        <div className="density-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {skillStats.map((item) => (
-            <SkillMapCard key={item.skill} skill={item.skill} sessions={ownSessions} stat={item} />
-          ))}
-        </div>
+        {assessedSkills.length > 0 ? (
+          <div
+            className="mb-4 flex flex-wrap gap-1.5"
+            aria-label="Tracked skill first-to-latest delta"
+          >
+            {assessedSkills.map((stat) => {
+              const delta = trackedDeltas[stat.skill]
+              return (
+                <span
+                  key={stat.skill}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-input px-2.5 py-1 text-[11px]"
+                  data-skill={stat.skill}
+                >
+                  <SkillIcon skill={stat.skill} size={11} />
+                  <span className="font-medium text-ink">{stat.skill}</span>
+                  {delta ? (
+                    <>
+                      <span className="text-ink-mute tabular-nums">{delta.first}%</span>
+                      <ArrowRight size={10} className="text-ink-mute" aria-hidden="true" />
+                      <span className="font-semibold text-ink tabular-nums">{delta.latest}%</span>
+                      <span
+                        className={classNames(
+                          'inline-flex items-center gap-0.5 font-medium tabular-nums',
+                          delta.delta > 0
+                            ? 'text-sage-strong'
+                            : delta.delta < 0
+                              ? 'text-danger'
+                              : 'text-ink-mute',
+                        )}
+                        title={`First tracked ${delta.first}% → latest ${delta.latest}% across ${delta.count} check-in${delta.count === 1 ? '' : 's'}`}
+                      >
+                        {delta.delta > 0 ? (
+                          <ArrowUpRight size={10} aria-hidden="true" />
+                        ) : delta.delta < 0 ? (
+                          <ArrowDownRight size={10} aria-hidden="true" />
+                        ) : (
+                          <Minus size={10} aria-hidden="true" />
+                        )}
+                        {delta.delta > 0 ? '+' : ''}
+                        {delta.delta}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="font-semibold text-ink tabular-nums">
+                      {Math.round(stat.average)}%
+                    </span>
+                  )}
+                </span>
+              )
+            })}
+          </div>
+        ) : null}
+
+        {visibleSkillStats.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-line bg-input px-4 py-8 text-center">
+            <p className="text-[13px] font-medium text-ink-soft">
+              No tracked skills yet
+            </p>
+            <p className="mt-1 max-w-xs text-[12px] leading-relaxed text-ink-mute">
+              Score a few sub-skills in a session and only those assessed skills will appear here —
+              unassessed skills never clutter the default view.
+            </p>
+            {skillStats.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setShowAllSkills(true)}
+                className="btn btn-soft mt-3 px-3 py-1.5 text-[12px]"
+              >
+                Show all skills ({skillStats.length})
+              </button>
+            ) : null}
+          </div>
+        ) : (
+          <div className="density-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {visibleSkillStats.map((item) => (
+              <SkillMapCard key={item.skill} skill={item.skill} sessions={ownSessions} stat={item} />
+            ))}
+          </div>
+        )}
       </section>
 
       {/* History */}
@@ -1514,6 +1834,25 @@ export function StudentProfilePage() {
                       className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
                     />
                   </label>
+                  {exportMode === 'overall' ? (
+                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
+                      <span className="text-[12px] leading-snug text-ink-soft">
+                        Include recent homework status &amp; feedback{' '}
+                        <span className="text-ink-mute">
+                          ({reportHomeworkItems.length} tracked)
+                        </span>
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={includeHomework}
+                        onChange={(event) => {
+                          setIncludeHomework(event.target.checked)
+                          setShareNote(null)
+                        }}
+                        className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
+                      />
+                    </label>
+                  ) : null}
                 </div>
               </div>
 
@@ -1547,6 +1886,8 @@ export function StudentProfilePage() {
                     trend={recentTrend}
                     strengths={topGreenWinDisplays}
                     target={reportTarget}
+                    includeHomework={includeHomework}
+                    homeworkItems={reportHomeworkItems}
                     notes={student.notes}
                     flaggedErrors={overallFlaggedErrors}
                   />
@@ -1574,6 +1915,7 @@ export function StudentProfilePage() {
                     assessedSkills={dailyAssessedSkills}
                     wins={dailyWins}
                     homework={dailyHomework || undefined}
+                    homeworkItems={reportHomeworkItems.slice(0, 2)}
                     nextClassCue={dailyNextCue ?? undefined}
                     nextLessonTopic={dailyNextLesson || undefined}
                     notes={dailySession?.notes ?? student.notes}

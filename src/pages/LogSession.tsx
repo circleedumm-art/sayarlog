@@ -8,19 +8,24 @@ import {
   type KeyboardEvent,
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   CalendarDays,
   Check,
+  CheckCheck,
   CheckCircle2,
   ChevronDown,
   Clock,
   Copy,
+  Download,
   Flag,
+  GraduationCap,
   Languages,
+  Lightbulb,
   ListChecks,
   LoaderCircle,
   NotebookPen,
+  Pin,
   Plus,
   RotateCcw,
   School as SchoolIcon,
@@ -41,6 +46,8 @@ import {
   type AttendanceStatus,
   type CEFRLevel,
   type ClassSource,
+  type HomeworkRecord,
+  type PinnedCheck,
   type Skill,
   type SessionLog,
   type Student,
@@ -76,6 +83,12 @@ import {
   type StudentSessionDraftInput,
 } from '../lib/sessionDraft'
 import { buildNextClassCue, buildSessionRecap, greenWinChecks } from '../lib/cues'
+import {
+  effectiveHomeworkStatus,
+  nextHomeworkStatus,
+  pendingHomework,
+} from '../lib/homework'
+import { suggestNextTopic } from '../lib/nextTopicSuggestion'
 import { RECAP_LABELS, SHARE_LANG_LABELS, subskillLabel, type ShareLang } from '../lib/i18n'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
@@ -92,11 +105,13 @@ import {
 } from '../lib/utils'
 import { AttendancePill, AttendanceSelector, ATTENDANCE_META } from '../components/Attendance'
 import { Avatar } from '../components/Avatar'
+import { ConfidencePulse, type ConfidencePulseDraft } from '../components/ConfidencePulse'
 import { EmptyState } from '../components/EmptyState'
 import { Field } from '../components/Field'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
+import { SayarBot, type SayarBotState } from '../components/SayarBot'
 import { ScoreRing } from '../components/ScoreRing'
 import { SkillChecklistSection } from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
@@ -174,6 +189,7 @@ export function LogSessionPage() {
   const { students, schools, sessions, status, addSession, updateStudent } = useData()
   const { chime, motionEnabled, schoolTags } = usePreferences()
   const navigate = useNavigate()
+  const location = useLocation()
   const [searchParams] = useSearchParams()
   const studentParam = searchParams.get('student') ?? ''
   const schoolParam = searchParams.get('school') ?? ''
@@ -216,11 +232,21 @@ export function LogSessionPage() {
   const [reflectionMode, setReflectionMode] = useState<LogReflectionMode>('quick')
   const [recoveredDraftAt, setRecoveredDraftAt] = useState<string | null>(null)
   const [cueBank, setCueBank] = useState<string[]>(() => readCueBank())
+  const [pulseDraft, setPulseDraft] = useState<ConfidencePulseDraft>({
+    accuracy: null,
+    hesitation: null,
+  })
+  const [pinnedChecks, setPinnedChecks] = useState<PinnedCheck[]>([])
+  const [helperNote, setHelperNote] = useState<string | null>(null)
+  const [suggestionWhy, setSuggestionWhy] = useState(false)
+  const [botFlash, setBotFlash] = useState<{ state: SayarBotState; message: string } | null>(null)
 
   const formRef = useRef<HTMLFormElement>(null)
   const appliedParam = useRef('')
   const appliedSchoolParam = useRef('')
   const injectedCarryoverRef = useRef('')
+  const carryoverRef = useRef<HTMLElement>(null)
+  const botFlashTimer = useRef<number | null>(null)
 
   const schoolById = useMemo(
     () => new Map(schools.map((school) => [school.id, school])),
@@ -275,6 +301,11 @@ export function LogSessionPage() {
       setDuplicateNote(null)
       setPresetNote(null)
       setRecoveredDraftAt(null)
+      setPulseDraft({ accuracy: null, hesitation: null })
+      setPinnedChecks([])
+      setHelperNote(null)
+      setSuggestionWhy(false)
+      setBotFlash(null)
       injectedCarryoverRef.current = ''
 
       if (draft) {
@@ -299,6 +330,8 @@ export function LogSessionPage() {
         setNextClassCue(draft.nextClassCue)
         setFlaggedErrors(draft.flaggedErrors)
         setReflectionMode(draft.reflectionMode)
+        if (draft.confidencePulse) setPulseDraft(draft.confidencePulse)
+        if (draft.pinnedChecks) setPinnedChecks(draft.pinnedChecks)
         setRecoveredDraftAt(draft.savedAt)
         return
       }
@@ -341,6 +374,11 @@ export function LogSessionPage() {
       setSaveError(null)
       setPresetNote(null)
       setRecoveredDraftAt(null)
+      setPulseDraft({ accuracy: null, hesitation: null })
+      setPinnedChecks([])
+      setHelperNote(null)
+      setSuggestionWhy(false)
+      setBotFlash(null)
       injectedCarryoverRef.current = ''
     },
     [schoolById, students],
@@ -450,6 +488,16 @@ export function LogSessionPage() {
     chime('check')
   }
 
+  const bulkSetClassAttendance = (next: AttendanceStatus) => {
+    setClassAttendance(
+      Object.fromEntries(classStudents.map((student) => [student.id, next])) as Record<
+        string,
+        AttendanceStatus
+      >,
+    )
+    chime('check')
+  }
+
   const toggleSkill = (skill: Skill) => {
     setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
     setSelectedSkills((previous) =>
@@ -527,6 +575,36 @@ export function LogSessionPage() {
       .slice(0, 6)
   }, [lastCheckedSession])
 
+  const pendingHomeworkItems = useMemo(
+    () => (selectedStudent ? pendingHomework(selectedStudent.homework, today) : []),
+    [selectedStudent, today],
+  )
+  const suggestion = useMemo(
+    () => (selectedStudent ? suggestNextTopic(selectedStudent, sessions, today) : null),
+    [selectedStudent, sessions, today],
+  )
+
+  // Scroll to the carryover strip when arriving from a Dashboard "Jump to carryover" prompt.
+  useEffect(() => {
+    if (location.hash !== '#log-carryover' || status === 'loading') return
+    if (mode !== 'individual' || !selectedStudent) return
+    const timer = window.setTimeout(() => {
+      carryoverRef.current?.scrollIntoView({
+        behavior: motionEnabled ? 'smooth' : 'auto',
+        block: 'start',
+      })
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [
+    location.hash,
+    mode,
+    selectedStudent,
+    status,
+    motionEnabled,
+    carryoverChecks.length,
+    pendingHomeworkItems.length,
+  ])
+
   const carryoverDraftId = (check: SubskillCheck) =>
     `carryover-${check.skill.toLowerCase()}-${check.id}`.replace(/[^a-zA-Z0-9_-]+/g, '-')
 
@@ -603,6 +681,169 @@ export function LogSessionPage() {
       return { ...current, [check.skill]: [...items, toCarryoverDraft(check, rating)] }
     })
     chime('check')
+  }
+
+  const yellowChecks = useMemo(
+    () => selectedChecks.filter((check) => check.rating === 'yellow'),
+    [selectedChecks],
+  )
+  const cautionChecks = useMemo(() => {
+    const seen = new Set<string>()
+    return selectedChecks
+      .filter((check) => check.rating === 'red' || check.rating === 'yellow')
+      .filter((check) => {
+        const key = `${check.skill}|${check.label.trim().toLowerCase()}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      .slice(0, 6)
+  }, [selectedChecks])
+
+  const flashBot = (state: SayarBotState, message: string) => {
+    if (botFlashTimer.current) window.clearTimeout(botFlashTimer.current)
+    setBotFlash({ state, message })
+    botFlashTimer.current = window.setTimeout(() => setBotFlash(null), 2600)
+  }
+
+  useEffect(
+    () => () => {
+      if (botFlashTimer.current) window.clearTimeout(botFlashTimer.current)
+    },
+    [],
+  )
+
+  const bulkRateCarryover = (rating: TrafficLight) => {
+    if (carryoverChecks.length === 0) return
+    setErrors((current) => ({ ...current, skills: undefined, checks: undefined }))
+    setSelectedSkills((previous) =>
+      SKILLS.filter(
+        (skill) =>
+          previous.includes(skill) || carryoverChecks.some((check) => check.skill === skill),
+      ),
+    )
+    setDrafts((current) => {
+      const next: DraftBySkill = { ...current }
+      carryoverChecks.forEach((check) => {
+        const items = next[check.skill] ?? []
+        const carriedId = carryoverDraftId(check)
+        const label = check.label.trim().toLowerCase()
+        const index = items.findIndex(
+          (item) => item.id === carriedId || item.label.trim().toLowerCase() === label,
+        )
+        if (index >= 0) {
+          next[check.skill] = items.map((item, itemIndex) =>
+            itemIndex === index ? { ...item, checked: true, rating } : item,
+          )
+        } else {
+          next[check.skill] = [...items, toCarryoverDraft(check, rating)]
+        }
+      })
+      return next
+    })
+    setHelperNote(
+      rating === 'green'
+        ? `Marked all ${carryoverChecks.length} carried-over item${carryoverChecks.length === 1 ? '' : 's'} green.`
+        : `Kept all ${carryoverChecks.length} carried-over item${carryoverChecks.length === 1 ? '' : 's'} at yellow to revisit.`,
+    )
+    chime('check')
+  }
+
+  const promoteYellowToGreen = () => {
+    if (yellowChecks.length === 0) return
+    const skillsWithYellow = new Set(yellowChecks.map((check) => check.skill))
+    setDrafts((current) => {
+      const next: DraftBySkill = { ...current }
+      ;(Object.keys(next) as Skill[]).forEach((skill) => {
+        if (!skillsWithYellow.has(skill)) return
+        next[skill] = (next[skill] ?? []).map((item) =>
+          item.checked && item.rating === 'yellow' ? { ...item, rating: 'green' } : item,
+        )
+      })
+      return next
+    })
+    setHelperNote(
+      `Promoted ${yellowChecks.length} yellow sub-skill${yellowChecks.length === 1 ? '' : 's'} to green.`,
+    )
+    chime('check')
+  }
+
+  const pinKeyFor = (check: Pick<SubskillCheck, 'skill' | 'label'>) =>
+    `${check.skill}|${check.label.trim().toLowerCase()}`
+
+  const togglePinnedCheck = (check: PinnedCheck) => {
+    const key = pinKeyFor(check)
+    const exists = pinnedChecks.some((item) => pinKeyFor(item) === key)
+    if (exists) {
+      setPinnedChecks(pinnedChecks.filter((item) => pinKeyFor(item) !== key))
+      setHelperNote(`Unpinned “${check.label}” from the next class.`)
+    } else {
+      setPinnedChecks([
+        ...pinnedChecks,
+        {
+          id: check.id,
+          skill: check.skill,
+          label: check.label,
+          prompt: check.prompt,
+        },
+      ])
+      setHelperNote(`Pinned “${check.label}” for a quick revisit next class.`)
+    }
+    chime('check')
+  }
+
+  const applySuggestedTopic = () => {
+    if (!suggestion) return
+    setNextLessonTopic(suggestion.topic)
+    setHelperNote('Suggested topic applied to the next lesson plan.')
+    chime('check')
+  }
+
+  const jumpToCarryover = () => {
+    carryoverRef.current?.scrollIntoView({
+      behavior: motionEnabled ? 'smooth' : 'auto',
+      block: 'start',
+    })
+  }
+
+  const handleHomeworkCycle = async (record: HomeworkRecord) => {
+    if (!selectedStudent) return
+    const current = effectiveHomeworkStatus(record, today)
+    const next = nextHomeworkStatus(current)
+    const now = new Date().toISOString()
+    const nextList = (selectedStudent.homework ?? []).map((item) =>
+      item.id === record.id ? { ...item, status: next, updatedAt: now } : item,
+    )
+    try {
+      await updateStudent(selectedStudent.id, { homework: nextList })
+      chime('check')
+    } catch (error) {
+      console.error('SayarLog: failed to update homework status.', error)
+      setSaveError('Could not update homework status. Check your connection and try again.')
+      chime('error')
+    }
+  }
+
+  const toggleHomeworkPin = async (record: HomeworkRecord) => {
+    if (!selectedStudent) return
+    const now = new Date().toISOString()
+    const nextList = (selectedStudent.homework ?? []).map((item) =>
+      item.id === record.id
+        ? {
+            ...item,
+            pinnedForNextClass: item.pinnedForNextClass ? undefined : true,
+            updatedAt: now,
+          }
+        : item,
+    )
+    try {
+      await updateStudent(selectedStudent.id, { homework: nextList })
+      chime('check')
+    } catch (error) {
+      console.error('SayarLog: failed to pin homework.', error)
+      setSaveError('Could not pin homework. Check your connection and try again.')
+      chime('error')
+    }
   }
 
   const activePresets =
@@ -755,6 +996,15 @@ export function LogSessionPage() {
       nextClassCue,
       flaggedErrors,
       reflectionMode,
+      ...(pulseDraft.accuracy && pulseDraft.hesitation
+        ? {
+            confidencePulse: {
+              accuracy: pulseDraft.accuracy,
+              hesitation: pulseDraft.hesitation,
+            },
+          }
+        : {}),
+      ...(pinnedChecks.length > 0 ? { pinnedChecks } : {}),
     }),
     [
       date,
@@ -772,6 +1022,8 @@ export function LogSessionPage() {
       nextClassCue,
       flaggedErrors,
       reflectionMode,
+      pulseDraft,
+      pinnedChecks,
     ],
   )
 
@@ -861,6 +1113,10 @@ export function LogSessionPage() {
         'Speaking'
       const overall = attendanceOnly ? 0 : (overallPercentage ?? 0)
       const nextTopic = nextLessonTopic.trim()
+      const confidencePulse =
+        pulseDraft.accuracy && pulseDraft.hesitation
+          ? { accuracy: pulseDraft.accuracy, hesitation: pulseDraft.hesitation }
+          : undefined
 
       try {
         const saved = await addSession({
@@ -887,6 +1143,8 @@ export function LogSessionPage() {
           homeworkNote: homeworkNote.trim() || undefined,
           nextClassCue: nextClassCue.trim() || undefined,
           flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
+          confidencePulse,
+          pinnedChecks: pinnedChecks.length > 0 ? pinnedChecks : undefined,
         })
         if (nextTopic !== (student.nextLessonTopic ?? '')) {
           await updateStudent(student.id, { nextLessonTopic: nextTopic })
@@ -923,6 +1181,10 @@ export function LogSessionPage() {
 
     const sharedSkills = SKILLS.filter((skill) => selectedSkills.includes(skill))
     const nextTopic = nextLessonTopic.trim()
+    const classConfidencePulse =
+      pulseDraft.accuracy && pulseDraft.hesitation
+        ? { accuracy: pulseDraft.accuracy, hesitation: pulseDraft.hesitation }
+        : undefined
     let saved = 0
 
     try {
@@ -962,6 +1224,8 @@ export function LogSessionPage() {
           homeworkNote: homeworkNote.trim() || undefined,
           nextClassCue: nextClassCue.trim() || undefined,
           flaggedErrors: scored && flaggedErrors.length > 0 ? flaggedErrors : undefined,
+          confidencePulse: scored ? classConfidencePulse : undefined,
+          pinnedChecks: scored && pinnedChecks.length > 0 ? pinnedChecks : undefined,
         })
         if (nextTopic && nextTopic !== (member.nextLessonTopic ?? '')) {
           await updateStudent(member.id, { nextLessonTopic: nextTopic })
@@ -1028,6 +1292,11 @@ export function LogSessionPage() {
     setFlaggedErrors([])
     setCustomFlag('')
     setReflectionMode('quick')
+    setPulseDraft({ accuracy: null, hesitation: null })
+    setPinnedChecks([])
+    setHelperNote(null)
+    setSuggestionWhy(false)
+    setBotFlash(null)
     setRecoveredDraftAt(null)
     setDuplicateNote(null)
     setPresetNote(null)
@@ -1095,6 +1364,20 @@ export function LogSessionPage() {
           eyebrow="Session saved"
           title="Nice and calm — it's logged"
           subtitle={`${savedRecap.student.name}${recapSession.lessonTopic ? ` · ${recapSession.lessonTopic}` : ''}`}
+        />
+
+        <SayarBot
+          state="celebrate"
+          compact
+          message={`Session logged for ${savedRecap.student.name.split(' ')[0]} — recap is ready to copy.`}
+          prompts={[
+            {
+              id: 'recap-profile',
+              label: 'Open profile',
+              icon: <GraduationCap size={12} aria-hidden="true" />,
+              onClick: () => navigate(`/students/${savedRecap.student.id}`),
+            },
+          ]}
         />
 
         <section
@@ -1280,6 +1563,11 @@ export function LogSessionPage() {
                 setHomeworkNote('')
                 setNextClassCue('')
                 setFlaggedErrors([])
+                setPulseDraft({ accuracy: null, hesitation: null })
+                setPinnedChecks([])
+                setHelperNote(null)
+                setSuggestionWhy(false)
+                setBotFlash(null)
                 setDuplicateNote(null)
               }}
               className="btn btn-ghost"
@@ -1312,6 +1600,28 @@ export function LogSessionPage() {
       })
     : ''
 
+  const botState: SayarBotState =
+    botFlash?.state ??
+    (recoveredDraftAt
+      ? 'draft-recovered'
+      : saving
+        ? 'thinking'
+        : carryoverChecks.length > 0 || pendingHomeworkItems.length > 0
+          ? 'carryover'
+          : 'idle')
+  const botMessage =
+    botFlash?.message ??
+    (recoveredDraftAt
+      ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
+      : pendingHomeworkItems.length > 0
+        ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
+        : carryoverChecks.length > 0
+          ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'} carried over from last class.`
+          : suggestion
+            ? `Suggested next topic: “${suggestion.topic}”.`
+            : undefined)
+  const canJumpToCarryover = carryoverChecks.length > 0 || pendingHomeworkItems.length > 0
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 10 }}
@@ -1325,6 +1635,55 @@ export function LogSessionPage() {
         title="One session, focused skills"
         subtitle="Log an individual micro-assessment or a whole group/class register with attendance, lesson topics and traffic-light checks."
       />
+
+      {!noStudents ? (
+        <SayarBot
+          state={botState}
+          message={botMessage}
+          className="max-w-2xl"
+          prompts={[
+            {
+              id: 'suggest-next-topic',
+              label: 'Suggest next topic',
+              icon: <Lightbulb size={12} aria-hidden="true" />,
+              disabled: !suggestion,
+              title: suggestion
+                ? `Apply “${suggestion.topic}” as the next lesson topic`
+                : 'Select a student to get a suggestion',
+              onClick: () => {
+                applySuggestedTopic()
+                if (suggestion) {
+                  flashBot('idle', `Applied “${suggestion.topic}” as the next lesson topic.`)
+                }
+              },
+            },
+            {
+              id: 'jump-carryover',
+              label: 'Jump to carryover',
+              icon: <RotateCcw size={12} aria-hidden="true" />,
+              disabled: !canJumpToCarryover,
+              title: canJumpToCarryover
+                ? 'Scroll to carried-over sub-skills and homework'
+                : 'Nothing carried over for this learner',
+              onClick: jumpToCarryover,
+            },
+            {
+              id: 'export-png',
+              label: 'Export PNG',
+              icon: <Download size={12} aria-hidden="true" />,
+              disabled: !selectedStudent,
+              title: selectedStudent
+                ? 'Open the profile card export for this student'
+                : 'Select a student first',
+              onClick: () => {
+                if (selectedStudent) {
+                  navigate(`/students/${selectedStudent.id}?export=overall`)
+                }
+              },
+            },
+          ]}
+        />
+      ) : null}
 
       {noStudents ? (
         <EmptyState
@@ -1375,87 +1734,197 @@ export function LogSessionPage() {
 
             {mode === 'individual' &&
             selectedStudent &&
-            lastCheckedSession &&
             presentOrLate &&
-            carryoverChecks.length > 0 ? (
+            (carryoverChecks.length > 0 || pendingHomeworkItems.length > 0) ? (
               <motion.section
-                aria-label="Re-check from last class"
+                ref={carryoverRef}
+                id="log-carryover"
+                aria-label="Carryover from last class"
                 initial={motionEnabled ? { opacity: 0, y: -8 } : false}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: motionEnabled ? 0.3 : 0, ease: [0.22, 1, 0.36, 1] }}
-                className="rounded-2xl border border-[color-mix(in_srgb,var(--amber)_34%,var(--line))] bg-input p-3.5"
+                className="scroll-mt-24 rounded-2xl border border-[color-mix(in_srgb,var(--amber)_34%,var(--line))] bg-input p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
                       <RotateCcw size={14} className="text-[var(--warm)]" aria-hidden="true" />
-                      Re-check from last class
+                      Carryover from last class
                     </p>
                     <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
-                      {formatRelativeDate(lastCheckedSession.date)} · red &amp; yellow sub-skills
-                      carried over — tap a light to re-rate for this session.
+                      {lastCheckedSession && carryoverChecks.length > 0
+                        ? `${formatRelativeDate(lastCheckedSession.date)} · red & yellow sub-skills carried over — tap a light to re-rate for this session.`
+                        : 'Unreviewed or overdue homework carried forward to this class.'}
                     </p>
                   </div>
-                  <span className="chip px-2 py-0.5 text-[10.5px]">
-                    {carryoverChecks.length} item{carryoverChecks.length === 1 ? '' : 's'}
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {carryoverChecks.length > 0 ? (
+                      <span className="chip px-2 py-0.5 text-[10.5px]">
+                        {carryoverChecks.length} sub-skill{carryoverChecks.length === 1 ? '' : 's'}
+                      </span>
+                    ) : null}
+                    {pendingHomeworkItems.length > 0 ? (
+                      <span className="chip px-2 py-0.5 text-[10.5px]">
+                        {pendingHomeworkItems.length} homework
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
-                <ul className="mt-2.5 grid gap-1.5">
-                  {carryoverChecks.map((check, index) => {
-                    const current = carryoverRatingFor(check)
-                    return (
-                      <motion.li
-                        key={`${check.skill}-${check.id}`}
-                        initial={motionEnabled ? { opacity: 0, x: -14 } : false}
-                        animate={{ opacity: 1, x: 0 }}
-                        transition={
-                          motionEnabled
-                            ? {
-                                duration: 0.32,
-                                delay: 0.05 + index * 0.055,
-                                ease: [0.22, 1, 0.36, 1],
-                              }
-                            : { duration: 0 }
-                        }
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
+
+                {carryoverChecks.length > 0 ? (
+                  <>
+                    <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => bulkRateCarryover('green')}
+                        title="Quick-fill: rate every carried-over sub-skill green"
+                        className="btn btn-soft px-2.5 py-1 text-[11px]"
                       >
-                        <div className="flex min-w-0 flex-1 items-center gap-2">
-                          <span
-                            className="skill-chip shrink-0"
-                            data-skill={check.skill}
-                            style={skillStyle(check.skill)}
+                        <CheckCheck size={12} aria-hidden="true" />
+                        All green
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => bulkRateCarryover('yellow')}
+                        title="Quick-fill: keep every carried-over sub-skill yellow"
+                        className="btn btn-soft px-2.5 py-1 text-[11px]"
+                      >
+                        <RotateCcw size={12} aria-hidden="true" />
+                        Keep all yellow
+                      </button>
+                      <span className="text-[10.5px] text-ink-mute">
+                        bulk re-check · keyboard friendly
+                      </span>
+                    </div>
+                    <ul className="mt-2.5 grid gap-1.5">
+                      {carryoverChecks.map((check, index) => {
+                        const current = carryoverRatingFor(check)
+                        return (
+                          <motion.li
+                            key={`${check.skill}-${check.id}`}
+                            initial={motionEnabled ? { opacity: 0, x: -14 } : false}
+                            animate={{ opacity: 1, x: 0 }}
+                            transition={
+                              motionEnabled
+                                ? {
+                                    duration: 0.32,
+                                    delay: 0.05 + index * 0.055,
+                                    ease: [0.22, 1, 0.36, 1],
+                                  }
+                                : { duration: 0 }
+                            }
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
                           >
-                            <SkillIcon skill={check.skill} size={11} />
-                            {check.skill}
-                          </span>
-                          <span
-                            className="min-w-0 truncate text-[12px] font-medium text-ink-soft"
-                            title={check.label}
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <span
+                                className="skill-chip shrink-0"
+                                data-skill={check.skill}
+                                style={skillStyle(check.skill)}
+                              >
+                                <SkillIcon skill={check.skill} size={11} />
+                                {check.skill}
+                              </span>
+                              <span
+                                className="min-w-0 truncate text-[12px] font-medium text-ink-soft"
+                                title={check.label}
+                              >
+                                {check.label}
+                              </span>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-2">
+                              <span
+                                className="inline-flex items-center gap-1 text-[10.5px] text-ink-mute"
+                                title={`Rated ${check.rating} last class`}
+                              >
+                                <span
+                                  className={`tl-legend-dot tl-legend-dot-${check.rating}`}
+                                  aria-hidden="true"
+                                />
+                                was {check.rating}
+                              </span>
+                              <TrafficLightControl
+                                value={current}
+                                onChange={(rating) => rateCarryover(check, rating)}
+                                label={`Re-rate ${check.label}`}
+                              />
+                            </div>
+                          </motion.li>
+                        )
+                      })}
+                    </ul>
+                  </>
+                ) : null}
+
+                {pendingHomeworkItems.length > 0 ? (
+                  <div className="mt-2.5 rounded-xl border border-amber/30 bg-amber-soft/35 px-2.5 py-2">
+                    <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+                      <NotebookPen size={12} aria-hidden="true" />
+                      Pending homework · tap status to cycle
+                    </p>
+                    <ul className="mt-1.5 grid gap-1.5">
+                      {pendingHomeworkItems.slice(0, 5).map((record) => {
+                        const status = effectiveHomeworkStatus(record, today)
+                        const next = nextHomeworkStatus(status)
+                        return (
+                          <li
+                            key={record.id}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-input px-2.5 py-1.5"
                           >
-                            {check.label}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-2">
-                          <span
-                            className="inline-flex items-center gap-1 text-[10.5px] text-ink-mute"
-                            title={`Rated ${check.rating} last class`}
-                          >
-                            <span
-                              className={`tl-legend-dot tl-legend-dot-${check.rating}`}
-                              aria-hidden="true"
-                            />
-                            was {check.rating}
-                          </span>
-                          <TrafficLightControl
-                            value={current}
-                            onChange={(rating) => rateCarryover(check, rating)}
-                            label={`Re-rate ${check.label}`}
-                          />
-                        </div>
-                      </motion.li>
-                    )
-                  })}
-                </ul>
+                            <div className="min-w-0 flex-1">
+                              <p className="flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-ink">
+                                <span className="min-w-0 truncate">{record.title}</span>
+                                <span className="hw-pill" data-status={status}>
+                                  {status}
+                                </span>
+                                {record.pinnedForNextClass ? (
+                                  <span className="chip gap-1 px-1.5 py-0.5 text-[10px]">
+                                    <Pin size={9} aria-hidden="true" />
+                                    Next class
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="mt-0.5 text-[10.5px] text-ink-mute">
+                                Due {formatDate(record.dueDate)}
+                                {record.linkedSkill ? ` · ${record.linkedSkill}` : ''}
+                                {record.scoreOrGrade ? ` · ${record.scoreOrGrade}` : ''}
+                              </p>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => void handleHomeworkCycle(record)}
+                                title={`Mark ${next}`}
+                                className="btn btn-soft px-2 py-1 text-[10.5px]"
+                              >
+                                <RotateCcw size={10} aria-hidden="true" />
+                                {next}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void toggleHomeworkPin(record)}
+                                aria-pressed={record.pinnedForNextClass === true}
+                                aria-label={`${record.pinnedForNextClass ? 'Unpin' : 'Pin'} ${record.title} for next class`}
+                                title={
+                                  record.pinnedForNextClass
+                                    ? 'Unpin from next class'
+                                    : 'Pin to next class'
+                                }
+                                className={classNames(
+                                  'inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors',
+                                  record.pinnedForNextClass
+                                    ? 'border-amber/50 bg-amber-soft text-amber'
+                                    : 'border-line bg-glass text-ink-mute hover:text-ink',
+                                )}
+                              >
+                                <Pin size={11} aria-hidden="true" />
+                              </button>
+                            </div>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                ) : null}
               </motion.section>
             ) : null}
 
@@ -1800,6 +2269,29 @@ export function LogSessionPage() {
                       </div>
                     </div>
 
+                    {classStudents.length > 0 ? (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => bulkSetClassAttendance('present')}
+                          className="btn btn-soft px-2.5 py-1 text-[11px]"
+                        >
+                          <CheckCheck size={12} aria-hidden="true" />
+                          Mark all present
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => bulkSetClassAttendance('absent')}
+                          className="btn btn-soft px-2.5 py-1 text-[11px]"
+                        >
+                          Mark all absent
+                        </button>
+                        <span className="text-[10.5px] text-ink-mute">
+                          quick-fill · adjust individual rows below
+                        </span>
+                      </div>
+                    ) : null}
+
                     {classStudents.length === 0 ? (
                       <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-3 text-[12.5px] text-ink-soft">
                         This group has no students yet. Add students to {classSchool.name} from the
@@ -2009,8 +2501,59 @@ export function LogSessionPage() {
                       <span className="eyebrow">
                         {mode === 'class' ? 'Shared sub-skill checklist' : 'Sub-skill checklists'}
                       </span>
-                      <TrafficLightLegend />
+                      <div className="flex flex-wrap items-center gap-2">
+                        {yellowChecks.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={promoteYellowToGreen}
+                            title="Quick-fill: promote every yellow checked sub-skill to green"
+                            className="btn btn-soft px-2.5 py-1 text-[11px]"
+                          >
+                            <CheckCheck size={12} aria-hidden="true" />
+                            Promote yellow → green ({yellowChecks.length})
+                          </button>
+                        ) : null}
+                        <TrafficLightLegend />
+                      </div>
                     </div>
+                    {cautionChecks.length > 0 ? (
+                      <div className="rounded-2xl border border-line bg-input px-3 py-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink-soft">
+                            <Pin size={12} aria-hidden="true" />
+                            Pin to next class
+                          </p>
+                          <span className="text-[10.5px] text-ink-mute">
+                            Saved with this session as next-class prompts
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                          {cautionChecks.map((check) => {
+                            const pinned = pinnedChecks.some(
+                              (item) => pinKeyFor(item) === pinKeyFor(check),
+                            )
+                            return (
+                              <button
+                                key={`pin-${check.skill}-${check.id}`}
+                                type="button"
+                                aria-pressed={pinned}
+                                onClick={() => togglePinnedCheck(check)}
+                                title={pinned ? 'Unpin from next class' : 'Pin to next class'}
+                                className={classNames(
+                                  'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                                  pinned
+                                    ? 'border-sage-strong/50 bg-sage-soft text-sage-strong'
+                                    : 'border-line bg-glass text-ink-soft hover:border-line-strong hover:text-ink',
+                                )}
+                              >
+                                {pinned ? '📌 ' : '+ '}
+                                {check.label}
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : null}
                     {selectedSkillLabels.map((skill) => {
                       const guide = SKILL_TEACHING_GUIDES[skill]
                       const noteValue = skillNotes[skill] ?? ''
@@ -2084,6 +2627,101 @@ export function LogSessionPage() {
                   </div>
                 )}
               </>
+            ) : null}
+
+            {(mode === 'individual' ? presentOrLate : true) ? (
+              <ConfidencePulse
+                value={pulseDraft}
+                onChange={(next) => {
+                  setPulseDraft(next)
+                  setHelperNote(null)
+                }}
+              />
+            ) : null}
+
+            {helperNote ? (
+              <p role="status" className="text-[11.5px] leading-snug text-ink-soft">
+                {helperNote}
+              </p>
+            ) : null}
+
+            {mode === 'individual' && selectedStudent && suggestion ? (
+              <div className="rounded-2xl border border-sage-strong/30 bg-sage-soft/35 px-3.5 py-3">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="detail-label flex items-center gap-1.5">
+                      <Lightbulb size={12} aria-hidden="true" />
+                      Suggested next topic
+                      {suggestion.review ? (
+                        <span className="chip px-2 py-0.5 text-[10px] font-normal">review</span>
+                      ) : null}
+                    </p>
+                    <p className="mt-1 text-[13px] font-medium leading-snug text-ink">
+                      {suggestion.topic}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSuggestionWhy((value) => !value)}
+                      aria-expanded={suggestionWhy}
+                      className="btn btn-ghost px-2.5 py-1 text-[11px]"
+                    >
+                      {suggestionWhy ? 'Hide why' : 'Why this?'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        applySuggestedTopic()
+                        flashBot('idle', `Applied “${suggestion.topic}” as the next lesson topic.`)
+                      }}
+                      disabled={nextLessonTopic.trim() === suggestion.topic}
+                      className="btn btn-primary px-2.5 py-1 text-[11px]"
+                    >
+                      {nextLessonTopic.trim() === suggestion.topic ? (
+                        <Check size={12} aria-hidden="true" />
+                      ) : (
+                        <Plus size={12} aria-hidden="true" />
+                      )}
+                      {nextLessonTopic.trim() === suggestion.topic
+                        ? 'Applied'
+                        : 'Apply suggested topic'}
+                    </button>
+                  </div>
+                </div>
+                {suggestionWhy ? (
+                  <div className="mt-2 rounded-xl border border-line bg-input px-3 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
+                    <p>{suggestion.reason}</p>
+                    {suggestion.signals.length > 0 ? (
+                      <ul className="mt-1.5 space-y-0.5 text-[11px] text-ink-mute">
+                        {suggestion.signals.slice(0, 4).map((signal) => (
+                          <li key={`${signal.kind}-${signal.label}`}>· {signal.label}</li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {pinnedChecks.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="detail-label">Pinned for next class</span>
+                {pinnedChecks.map((check) => (
+                  <span key={`${check.skill}-${check.id}`} className="chip gap-1 px-2 py-0.5 text-[11px]">
+                    <Pin size={10} aria-hidden="true" />
+                    {check.label}
+                    <button
+                      type="button"
+                      onClick={() => togglePinnedCheck(check)}
+                      aria-label={`Unpin ${check.label}`}
+                      className="rounded-full p-0.5 text-ink-mute hover:text-ink"
+                    >
+                      <X size={10} aria-hidden="true" />
+                    </button>
+                  </span>
+                ))}
+              </div>
             ) : null}
 
             {/* Next lesson + homework + cue */}

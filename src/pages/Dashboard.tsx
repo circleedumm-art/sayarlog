@@ -9,9 +9,13 @@ import {
   ChevronRight,
   ClipboardList,
   Clock,
+  Download,
   Flame,
+  Lightbulb,
+  NotebookPen,
   Plus,
   RefreshCw,
+  RotateCcw,
   School as SchoolIcon,
   Search,
   Settings,
@@ -37,6 +41,8 @@ import {
   teachingDayStreak,
 } from '../lib/progress'
 import { classesForDate, weekdayFor, weekdayLabel } from '../lib/schedule'
+import { overdueHomework, pendingHomework } from '../lib/homework'
+import { suggestNextTopic } from '../lib/nextTopicSuggestion'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { classNames, formatDate, todayInputValue } from '../lib/utils'
@@ -49,6 +55,7 @@ import { OnboardingTutorial } from '../components/OnboardingTutorial'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
+import { SayarBot, type SayarBotState } from '../components/SayarBot'
 import { SchoolCard } from '../components/SchoolCard'
 import { SourceFilterPills } from '../components/SourceFilterPills'
 import { StatCard, type CardTint } from '../components/StatCard'
@@ -310,6 +317,45 @@ export function DashboardPage() {
     [students, needsReviewIds],
   )
 
+  const homeworkSummary = useMemo(() => {
+    let pending = 0
+    let overdue = 0
+    const withHomework: Student[] = []
+    students.forEach((student) => {
+      const pendingItems = pendingHomework(student.homework, todayIso)
+      if (pendingItems.length > 0) {
+        pending += pendingItems.length
+        withHomework.push(student)
+      }
+      overdue += overdueHomework(student.homework, todayIso).length
+    })
+    return { pending, overdue, withHomework }
+  }, [students, todayIso])
+
+  const carryoverStudent =
+    homeworkSummary.withHomework[0] ?? reviewStudents[0] ?? students[0]
+  const suggestionStudent = reviewStudents[0] ?? students[0]
+  const dashboardSuggestion = useMemo(
+    () =>
+      suggestionStudent ? suggestNextTopic(suggestionStudent, sessions, todayIso) : null,
+    [suggestionStudent, sessions, todayIso],
+  )
+
+  const botState: SayarBotState = flash?.classLogged
+    ? 'celebrate'
+    : homeworkSummary.pending > 0
+      ? 'carryover'
+      : 'idle'
+  const botMessage = flash?.classLogged
+    ? `Class register saved — ${flash.classLogged} student${flash.classLogged === 1 ? '' : 's'} updated.`
+    : homeworkSummary.overdue > 0
+      ? `${homeworkSummary.overdue} homework item${homeworkSummary.overdue === 1 ? '' : 's'} overdue across your students.`
+      : homeworkSummary.pending > 0
+        ? `${homeworkSummary.pending} homework item${homeworkSummary.pending === 1 ? '' : 's'} waiting for review.`
+        : dashboardSuggestion
+          ? `Next up for ${suggestionStudent?.name.split(' ')[0] ?? 'a learner'}: “${dashboardSuggestion.topic}”.`
+          : undefined
+
   const closeDialog = useCallback(() => setDialogOpen(false), [])
 
   if (status === 'loading') {
@@ -375,6 +421,73 @@ export function DashboardPage() {
           </>
         }
       />
+
+      {students.length > 0 ? (
+        <SayarBot
+          state={botState}
+          message={botMessage}
+          prompts={[
+            {
+              id: 'dashboard-suggest',
+              label: 'Suggest next topic',
+              icon: <Lightbulb size={12} aria-hidden="true" />,
+              disabled: !suggestionStudent,
+              title: suggestionStudent
+                ? `Open /log for ${suggestionStudent.name} with the suggested next topic`
+                : 'Add a student first',
+              onClick: () => {
+                if (suggestionStudent) navigate(`/log?student=${suggestionStudent.id}`)
+              },
+            },
+            {
+              id: 'dashboard-carryover',
+              label: 'Jump to carryover',
+              icon: <RotateCcw size={12} aria-hidden="true" />,
+              disabled: !carryoverStudent,
+              title: carryoverStudent
+                ? `Open /log for ${carryoverStudent.name} at the carryover strip`
+                : 'Nothing to carry over yet',
+              onClick: () => {
+                if (carryoverStudent) {
+                  navigate(`/log?student=${carryoverStudent.id}#log-carryover`)
+                }
+              },
+            },
+            {
+              id: 'dashboard-export',
+              label: 'Export PNG',
+              icon: <Download size={12} aria-hidden="true" />,
+              disabled: !suggestionStudent,
+              title: suggestionStudent
+                ? `Open the progress card export for ${suggestionStudent.name}`
+                : 'Add a student first',
+              onClick: () => {
+                if (suggestionStudent) {
+                  navigate(`/students/${suggestionStudent.id}?export=overall`)
+                }
+              },
+            },
+          ]}
+        />
+      ) : null}
+
+      {homeworkSummary.pending > 0 ? (
+        <button
+          type="button"
+          onClick={() => navigate('/log')}
+          className="glass flex flex-wrap items-center gap-2 rounded-2xl border-amber/40 px-4 py-2.5 text-left text-[12px] text-ink-soft transition-colors hover:border-amber"
+        >
+          <NotebookPen size={14} className="text-amber" aria-hidden="true" />
+          <span>
+            <span className="font-medium text-ink">
+              {homeworkSummary.pending} homework item{homeworkSummary.pending === 1 ? '' : 's'} pending
+            </span>
+            {homeworkSummary.overdue > 0
+              ? ` · ${homeworkSummary.overdue} overdue`
+              : ' · carried forward to the next class'}
+          </span>
+        </button>
+      ) : null}
 
       {flash?.classLogged ? (
         <div

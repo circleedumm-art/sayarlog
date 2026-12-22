@@ -4,6 +4,9 @@ import {
   TRAFFIC_LIGHTS,
   type AttendanceStatus,
   type ClassSource,
+  type ConfidencePulse,
+  type HesitationLevel,
+  type PinnedCheck,
   type Skill,
   type TrafficLight,
 } from '../types'
@@ -37,6 +40,8 @@ export interface StudentSessionDraft {
   nextClassCue: string
   flaggedErrors: string[]
   reflectionMode: LogReflectionMode
+  confidencePulse?: ConfidencePulse
+  pinnedChecks?: PinnedCheck[]
 }
 
 export type StudentSessionDraftInput = Omit<StudentSessionDraft, 'version' | 'savedAt'>
@@ -123,6 +128,36 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       return acc
     }, {} as LogDraftBySkill)
 
+    const rawPulse = parsed.confidencePulse
+    let confidencePulse: ConfidencePulse | undefined
+    if (rawPulse && typeof rawPulse === 'object') {
+      const pulse = rawPulse as Record<string, unknown>
+      const accuracy = TRAFFIC_LIGHTS.includes(pulse.accuracy as TrafficLight)
+        ? (pulse.accuracy as TrafficLight)
+        : undefined
+      const hesitation =
+        pulse.hesitation === 'low' || pulse.hesitation === 'medium' || pulse.hesitation === 'high'
+          ? (pulse.hesitation as HesitationLevel)
+          : undefined
+      if (accuracy && hesitation) confidencePulse = { accuracy, hesitation }
+    }
+    const pinnedChecks: PinnedCheck[] = []
+    if (Array.isArray(parsed.pinnedChecks)) {
+      ;(parsed.pinnedChecks as unknown[]).forEach((entry, index) => {
+        if (!entry || typeof entry !== 'object') return
+        const item = entry as Record<string, unknown>
+        const skill = item.skill
+        const label = text(item.label)
+        if (!SKILLS.includes(skill as Skill) || !label) return
+        pinnedChecks.push({
+          id: text(item.id) || `pinned-${index + 1}`,
+          skill: skill as Skill,
+          label,
+          prompt: text(item.prompt) || label,
+        })
+      })
+    }
+
     return {
       version: 1,
       savedAt,
@@ -141,6 +176,8 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       nextClassCue: text(parsed.nextClassCue),
       flaggedErrors,
       reflectionMode,
+      ...(confidencePulse ? { confidencePulse } : {}),
+      ...(pinnedChecks.length > 0 ? { pinnedChecks } : {}),
     }
   } catch {
     return null
@@ -185,6 +222,8 @@ export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean
   if (hasText) return true
   if (draft.flaggedErrors.length > 0) return true
   if (draft.attendance !== 'present') return true
+  if (draft.confidencePulse) return true
+  if ((draft.pinnedChecks?.length ?? 0) > 0) return true
   if (Object.values(draft.skillNotes).some((value) => typeof value === 'string' && value.trim())) {
     return true
   }

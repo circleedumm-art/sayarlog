@@ -32,6 +32,13 @@ export function parseISODate(date: string): Date {
   return new Date(year, (month ?? 1) - 1, day ?? 1)
 }
 
+/** Shift a YYYY-MM-DD date by a number of calendar days. */
+export function addDaysInput(dateISO: string, days: number): string {
+  const date = parseISODate(dateISO)
+  date.setDate(date.getDate() + days)
+  return toDateInput(date)
+}
+
 const DATE_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }
 const SHORT_FMT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
 

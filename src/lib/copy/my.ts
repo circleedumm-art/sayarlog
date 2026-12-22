@@ -14,7 +14,7 @@
  *  • Do not translate student names, school tags or free-text teacher notes.
  * ---------------------------------------------------------------------------
  */
-import type { AttendanceStatus, Skill } from '../../types'
+import type { AttendanceStatus, HomeworkStatus, Skill } from '../../types'
 import type { RecapCopy, ReportCopy, TelegramRecapCopy } from '../i18n'
 
 /** Machine-readable marker so the copy slot can be audited / flagged in UI. */
@@ -185,6 +185,17 @@ export const MY_COPY = {
       excused: 'ခွင့်',
       absent: 'ပျက်ကွက်',
     } satisfies Record<AttendanceStatus, string>,
+    homeworkStatus: {
+      assigned: 'ပေးထားသည်',
+      submitted: 'တင်သွင်းပြီး',
+      reviewed: 'စစ်ဆေးပြီး',
+      overdue: 'သတ်မှတ်ရက် ကျော်လွန်',
+    } satisfies Record<HomeworkStatus, string>,
+    homeworkDueLabel: 'တင်ရမည့်ရက်',
+    homeworkFeedbackLabel: 'ဆရာ့အကြံပြုချက်',
+    noHomeworkFeedback: 'အကြံပြုချက် မရှိသေးပါ',
+    homeworkSection: 'နောက်ဆုံး အိမ်စာများ',
+    noPendingHomework: 'စစ်ဆေးရန် ကျန်သော အိမ်စာ မရှိပါ။',
     notesTitle: 'ဆရာ့မှတ်ချက်',
     errorFlagsTitle: 'သတိပြုရန် အမှားအမှတ်များ',
     noErrorFlags: 'သတိပြုရန် အမှားအမှတ် မရှိပါ။',

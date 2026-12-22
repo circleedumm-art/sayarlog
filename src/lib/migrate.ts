@@ -2,10 +2,17 @@ import {
   ATTENDANCE_STATUSES,
   CEFR_LEVELS,
   DEFAULT_SCHOOL_TAG,
+  HOMEWORK_STATUSES,
   SKILLS,
   type AttendanceStatus,
+  type BilingualFeedback,
   type CEFRLevel,
   type ClassSource,
+  type ConfidencePulse,
+  type ExamRecord,
+  type HomeworkRecord,
+  type HomeworkStatus,
+  type PinnedCheck,
   type School,
   type SessionLog,
   type Skill,
@@ -151,6 +158,155 @@ function parsePresets(value: unknown): SubSkillPreset[] | undefined {
   return presets.length > 0 ? presets : undefined
 }
 
+/* --------------------------- homework & exams --------------------------- */
+
+function normalizeFeedback(value: unknown): BilingualFeedback | undefined {
+  if (typeof value === 'string' && value.trim()) {
+    return { en: value.trim().slice(0, 800), my: '' }
+  }
+  if (!isRecord(value)) return undefined
+  const en = asString(value.en)?.slice(0, 800) ?? ''
+  const my = asString(value.my)?.slice(0, 800) ?? ''
+  return en || my ? { en, my } : undefined
+}
+
+function parseHomework(value: unknown): HomeworkRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<string>()
+  const items: HomeworkRecord[] = []
+  value.forEach((raw, index) => {
+    if (!isRecord(raw)) return
+    const title = asString(raw.title) ?? asString(raw.name)
+    if (!title) return
+    const baseId =
+      asString(raw.id) ??
+      `homework-${index + 1}-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`
+    let id = baseId
+    let suffix = 2
+    while (seen.has(id)) {
+      id = `${baseId}-${suffix}`
+      suffix += 1
+    }
+    seen.add(id)
+    const rawStatus = typeof raw.status === 'string' ? raw.status.toLowerCase() : 'assigned'
+    const status = (HOMEWORK_STATUSES as readonly string[]).includes(rawStatus)
+      ? (rawStatus as HomeworkStatus)
+      : 'assigned'
+    const record: HomeworkRecord = {
+      ...(raw as unknown as HomeworkRecord),
+      id,
+      title,
+      dueDate: asString(raw.dueDate) ?? asString(raw.due) ?? toDateInput(new Date()),
+      status,
+      createdAt: asString(raw.createdAt) ?? new Date(0).toISOString(),
+    }
+    setOptionalString(record, 'scoreOrGrade', asString(raw.scoreOrGrade) ?? asString(raw.grade))
+    if (isSkill(raw.linkedSkill)) record.linkedSkill = raw.linkedSkill
+    else delete record.linkedSkill
+    const feedback = normalizeFeedback(raw.teacherFeedback ?? raw.feedback)
+    if (feedback) record.teacherFeedback = feedback
+    else delete record.teacherFeedback
+    if (raw.pinnedForNextClass === true) record.pinnedForNextClass = true
+    else delete record.pinnedForNextClass
+    setOptionalString(record, 'updatedAt', asString(raw.updatedAt))
+    items.push(record)
+  })
+  return items.length > 0 ? items : undefined
+}
+
+function parseExams(value: unknown): ExamRecord[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<string>()
+  const items: ExamRecord[] = []
+  value.forEach((raw, index) => {
+    if (!isRecord(raw)) return
+    const name = asString(raw.name) ?? asString(raw.title)
+    if (!name) return
+    const baseId =
+      asString(raw.id) ??
+      `exam-${index + 1}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32)}`
+    let id = baseId
+    let suffix = 2
+    while (seen.has(id)) {
+      id = `${baseId}-${suffix}`
+      suffix += 1
+    }
+    seen.add(id)
+    const score = asNumber(raw.score)
+    const maxScore = asNumber(raw.maxScore)
+    const rawPercentage = asNumber(raw.percentage)
+    const percentage =
+      rawPercentage !== undefined
+        ? clamp(Math.round(rawPercentage), 0, 100)
+        : score !== undefined && maxScore !== undefined && maxScore > 0
+          ? clamp(Math.round((score / maxScore) * 100), 0, 100)
+          : score !== undefined
+            ? clamp(Math.round(score), 0, 100)
+            : 0
+    const record: ExamRecord = {
+      ...(raw as unknown as ExamRecord),
+      id,
+      name,
+      date: asString(raw.date) ?? asString(raw.assessedAt) ?? toDateInput(new Date()),
+      skillOrScope:
+        asString(raw.skillOrScope) ??
+        asString(raw.scope) ??
+        asString(raw.skill) ??
+        'General',
+      percentage,
+      cefrTag: parseLevel(raw.cefrTag ?? raw.cefr ?? raw.level) ?? 'A1.1',
+      createdAt: asString(raw.createdAt) ?? new Date(0).toISOString(),
+    }
+    if (score !== undefined && Number.isFinite(score)) record.score = score
+    else delete record.score
+    if (maxScore !== undefined && maxScore > 0) record.maxScore = maxScore
+    else delete record.maxScore
+    setOptionalString(record, 'feedback', asString(raw.feedback))
+    setOptionalString(
+      record,
+      'errorNotes',
+      asString(raw.errorNotes) ?? asString(raw.errorNote) ?? asString(raw.errors),
+    )
+    items.push(record)
+  })
+  return items.length > 0 ? items : undefined
+}
+
+function parseConfidencePulse(value: unknown): ConfidencePulse | undefined {
+  if (!isRecord(value)) return undefined
+  const accuracy = parseTrafficLight(value.accuracy)
+  const hesitation =
+    value.hesitation === 'low' || value.hesitation === 'medium' || value.hesitation === 'high'
+      ? value.hesitation
+      : undefined
+  if (!accuracy || !hesitation) return undefined
+  return { accuracy, hesitation }
+}
+
+function parsePinnedChecks(value: unknown): PinnedCheck[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<string>()
+  const items: PinnedCheck[] = []
+  value.forEach((raw, index) => {
+    if (!isRecord(raw)) return
+    const rawSkill = raw.skill
+    const label = asString(raw.label)
+    if (!isSkill(rawSkill) || !label) return
+    const skill: Skill = rawSkill
+    const id = asString(raw.id) ?? `pinned-${index + 1}`
+    const key = `${skill}|${id}|${label.toLowerCase()}`
+    if (seen.has(key)) return
+    seen.add(key)
+    items.push({
+      id,
+      skill,
+      label,
+      prompt: asString(raw.prompt) ?? label,
+    })
+  })
+  return items.length > 0 ? items : undefined
+}
+
 function parseSkillPercentages(value: unknown): Partial<Record<Skill, number>> {
   if (!isRecord(value)) return {}
   const result: Partial<Record<Skill, number>> = {}
@@ -287,6 +443,12 @@ export function normalizeStudent(
   else delete student.age
   if (focusSkills) student.focusSkills = focusSkills
   else delete student.focusSkills
+  const homework = parseHomework(raw.homework)
+  if (homework) student.homework = homework
+  else delete student.homework
+  const exams = parseExams(raw.exams)
+  if (exams) student.exams = exams
+  else delete student.exams
   return student
 }
 
@@ -453,6 +615,12 @@ export function normalizeSession(
   const flaggedErrors = parseStringList(raw.flaggedErrors)
   if (flaggedErrors) session.flaggedErrors = flaggedErrors
   else delete session.flaggedErrors
+  const confidencePulse = parseConfidencePulse(raw.confidencePulse)
+  if (confidencePulse) session.confidencePulse = confidencePulse
+  else delete session.confidencePulse
+  const pinnedChecks = parsePinnedChecks(raw.pinnedChecks)
+  if (pinnedChecks) session.pinnedChecks = pinnedChecks
+  else delete session.pinnedChecks
 
   // Quick per-skill notes captured in the single-entry logger.
   const rawSkillNotes = raw.skillNotes

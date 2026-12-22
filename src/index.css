@@ -1048,9 +1048,82 @@
   animation-delay: 0.34s;
 }
 
+/* SayarBot mascot — subtle bob & blink, disabled when reduced motion is on */
+@keyframes sayarbot-bob {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-2.2px);
+  }
+}
+
+@keyframes sayarbot-blink {
+  0%,
+  92%,
+  100% {
+    opacity: 1;
+  }
+  95% {
+    opacity: 0.25;
+  }
+}
+
+.sayarbot-bob {
+  animation: sayarbot-bob 4.2s ease-in-out infinite;
+  transform-origin: 48px 88px;
+}
+
+.sayarbot-blink {
+  animation: sayarbot-blink 5.8s ease-in-out infinite;
+  transform-origin: 48px 48px;
+}
+
+.hw-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  padding: 0.12rem 0.5rem;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.hw-pill[data-status="assigned"] {
+  color: var(--indigo);
+  border-color: color-mix(in srgb, var(--indigo) 34%, transparent);
+  background: color-mix(in srgb, var(--indigo) 11%, transparent);
+}
+
+.hw-pill[data-status="submitted"] {
+  color: var(--amber);
+  border-color: color-mix(in srgb, var(--amber) 40%, transparent);
+  background: color-mix(in srgb, var(--amber) 14%, transparent);
+}
+
+.hw-pill[data-status="reviewed"] {
+  color: var(--sage-strong);
+  border-color: color-mix(in srgb, var(--sage-strong) 36%, transparent);
+  background: color-mix(in srgb, var(--sage-strong) 12%, transparent);
+}
+
+.hw-pill[data-status="overdue"] {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .sayarbot-bob,
+  .sayarbot-blink {
+    animation: none;
   }
 
   .stagger > * {

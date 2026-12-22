@@ -1,4 +1,4 @@
-import type { AttendanceStatus, Skill, SubskillCheck } from '../types'
+import type { AttendanceStatus, HomeworkStatus, Skill, SubskillCheck } from '../types'
 import { MY_COPY } from './copy/my'
 
 /**
@@ -138,6 +138,12 @@ export interface ReportCopy {
     noNextLesson: string
   }
   attendanceStatus: Record<AttendanceStatus, string>
+  homeworkStatus: Record<HomeworkStatus, string>
+  homeworkDueLabel: string
+  homeworkFeedbackLabel: string
+  noHomeworkFeedback: string
+  homeworkSection: string
+  noPendingHomework: string
   notesTitle: string
   errorFlagsTitle: string
   noErrorFlags: string
@@ -220,6 +226,17 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
       excused: 'Excused',
       absent: 'Absent',
     },
+    homeworkStatus: {
+      assigned: 'Assigned',
+      submitted: 'Submitted',
+      reviewed: 'Reviewed',
+      overdue: 'Overdue',
+    },
+    homeworkDueLabel: 'Due',
+    homeworkFeedbackLabel: 'Feedback',
+    noHomeworkFeedback: 'No feedback yet',
+    homeworkSection: 'Recent homework',
+    noPendingHomework: 'No pending homework.',
     notesTitle: 'Teacher notes',
     errorFlagsTitle: 'Internal error flags',
     noErrorFlags: 'No error flags recorded.',

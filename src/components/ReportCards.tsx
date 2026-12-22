@@ -1,6 +1,6 @@
 import { forwardRef, type CSSProperties, type ReactNode } from 'react'
 import { REPORT_COPY, skillLabel, type ShareLang } from '../lib/i18n'
-import type { AttendanceStatus, Skill, Student, SchoolTag } from '../types'
+import type { AttendanceStatus, HomeworkStatus, Skill, Student, SchoolTag } from '../types'
 
 export const REPORT_SKILL_COLORS: Record<Skill, string> = {
   Speaking: '#b4604e',
@@ -9,6 +9,14 @@ export const REPORT_SKILL_COLORS: Record<Skill, string> = {
   Reading: '#5e8c64',
   Listening: '#46828f',
   Writing: '#8e5e9b',
+}
+
+export interface ReportHomeworkItem {
+  id: string
+  title: string
+  dueDate?: string
+  status: HomeworkStatus
+  feedback?: string
 }
 
 export interface OverallReportCardProps {
@@ -30,6 +38,8 @@ export interface OverallReportCardProps {
   trend: Array<{ label: string; score: number }>
   strengths: string[]
   target: string | null
+  includeHomework?: boolean
+  homeworkItems?: ReportHomeworkItem[]
   notes?: string
   flaggedErrors: string[]
 }
@@ -51,6 +61,7 @@ export interface DailyReportCardProps {
   assessedSkills: Array<{ skill: Skill; percentage: number }>
   wins: string[]
   homework?: string
+  homeworkItems?: ReportHomeworkItem[]
   nextClassCue?: string
   nextLessonTopic?: string
   notes?: string
@@ -478,6 +489,110 @@ function NotesAndFlags({
   )
 }
 
+const REPORT_HOMEWORK_STYLE: Record<
+  HomeworkStatus,
+  { bg: string; color: string; border: string }
+> = {
+  assigned: { bg: 'rgba(118,129,196,0.14)', color: '#4b568f', border: 'rgba(118,129,196,0.32)' },
+  submitted: { bg: 'rgba(211,156,76,0.16)', color: '#7a602c', border: 'rgba(211,156,76,0.36)' },
+  reviewed: { bg: 'rgba(111,139,99,0.16)', color: '#3f5a3a', border: 'rgba(111,139,99,0.34)' },
+  overdue: { bg: 'rgba(179,85,77,0.14)', color: '#8b3f38', border: 'rgba(179,85,77,0.36)' },
+}
+
+function ReportHomeworkList({
+  items,
+  copy,
+  lang,
+  limit = 3,
+}: {
+  items: ReportHomeworkItem[]
+  copy: (typeof REPORT_COPY)[ShareLang]
+  lang: ShareLang
+  limit?: number
+}) {
+  if (items.length === 0) return null
+  return (
+    <div
+      style={{
+        marginTop: 10,
+        display: 'grid',
+        gap: 7,
+        paddingTop: 9,
+        borderTop: '1px solid rgba(177,141,75,0.22)',
+      }}
+    >
+      {items.slice(0, limit).map((item) => {
+        const statusStyle = REPORT_HOMEWORK_STYLE[item.status]
+        return (
+          <div key={item.id}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+              <span
+                style={{
+                  fontSize: 12,
+                  fontWeight: 700,
+                  color: '#3c3528',
+                  ...safeType(lang, 1.35, '0.05em'),
+                }}
+              >
+                {item.title}
+              </span>
+              <span
+                style={{
+                  borderRadius: 999,
+                  border: `1px solid ${statusStyle.border}`,
+                  background: statusStyle.bg,
+                  color: statusStyle.color,
+                  padding: lang === 'my' ? '2px 8px' : '1px 7px',
+                  fontSize: 10,
+                  fontWeight: 700,
+                  ...safeType(lang, 1.25, '0.04em'),
+                }}
+              >
+                {copy.homeworkStatus[item.status]}
+              </span>
+              {item.dueDate ? (
+                <span
+                  style={{
+                    fontSize: 10.5,
+                    color: '#7b8378',
+                    ...safeType(lang, 1.35, '0.04em'),
+                  }}
+                >
+                  {copy.homeworkDueLabel} {item.dueDate}
+                </span>
+              ) : null}
+            </div>
+            {item.feedback ? (
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 11,
+                  color: '#5f665b',
+                  ...safeType(lang, 1.5, '0.05em'),
+                }}
+              >
+                <span style={{ fontWeight: 700 }}>{copy.homeworkFeedbackLabel}: </span>
+                {item.feedback}
+              </p>
+            ) : (
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 10.5,
+                  color: '#8a9086',
+                  ...safeType(lang, 1.45, '0.05em'),
+                }}
+              >
+                {copy.noHomeworkFeedback}
+              </p>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 function OverallBody(props: OverallReportCardProps) {
   const copy = REPORT_COPY[props.lang]
   const { assessedSkills, trend } = props
@@ -736,6 +851,45 @@ function OverallBody(props: OverallReportCardProps) {
         </div>
       </div>
 
+      {props.includeHomework ? (
+        <div
+          style={{
+            ...matteCard,
+            marginTop: 14,
+            border: '1px solid rgba(177,141,75,0.26)',
+            background: 'rgba(246,237,216,0.36)',
+          }}
+        >
+          <p
+            style={{
+              ...eyebrowStyle,
+              color: '#7a602c',
+              ...safeType(props.lang, 1.35, '0.05em'),
+            }}
+          >
+            {copy.homeworkSection}
+          </p>
+          {props.homeworkItems && props.homeworkItems.length > 0 ? (
+            <ReportHomeworkList
+              items={props.homeworkItems}
+              copy={copy}
+              lang={props.lang}
+            />
+          ) : (
+            <p
+              style={{
+                margin: '6px 0 0',
+                fontSize: 12,
+                color: '#6a7467',
+                ...safeType(props.lang, 1.5, '0.06em'),
+              }}
+            >
+              {copy.noPendingHomework}
+            </p>
+          )}
+        </div>
+      ) : null}
+
       <NotesAndFlags
         copy={copy}
         lang={props.lang}
@@ -921,6 +1075,14 @@ function DailyBody(props: DailyReportCardProps) {
           >
             {props.homework || copy.daily.noHomework}
           </p>
+          {props.homeworkItems && props.homeworkItems.length > 0 ? (
+            <ReportHomeworkList
+              items={props.homeworkItems}
+              copy={copy}
+              lang={props.lang}
+              limit={2}
+            />
+          ) : null}
         </div>
         <div style={{ ...matteCard, border: '1px solid rgba(94,109,184,0.24)', background: 'rgba(231,226,242,0.4)' }}>
           <p style={{ ...eyebrowStyle, color: '#53467c', ...safeType(props.lang, 1.35, '0.05em') }}>
