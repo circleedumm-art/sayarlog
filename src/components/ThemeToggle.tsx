@@ -9,7 +9,7 @@ import { useTheme } from '../lib/theme'
  */
 export function ThemeToggle() {
   const { theme, toggleTheme } = useTheme()
-  const { chime } = usePreferences()
+  const { chime, motionEnabled } = usePreferences()
   const isDark = theme === 'dark'
   const label = isDark ? 'Switch to light theme' : 'Switch to dark theme'
 
@@ -27,10 +27,10 @@ export function ThemeToggle() {
       <AnimatePresence mode="wait" initial={false}>
         <motion.span
           key={theme}
-          initial={{ rotate: -70, opacity: 0, scale: 0.6 }}
+          initial={motionEnabled ? { rotate: -70, opacity: 0, scale: 0.6 } : false}
           animate={{ rotate: 0, opacity: 1, scale: 1 }}
-          exit={{ rotate: 70, opacity: 0, scale: 0.6 }}
-          transition={{ duration: 0.22, ease: 'easeOut' }}
+          exit={motionEnabled ? { rotate: 70, opacity: 0, scale: 0.6 } : { opacity: 0 }}
+          transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
           className="inline-flex"
         >
           {isDark ? (

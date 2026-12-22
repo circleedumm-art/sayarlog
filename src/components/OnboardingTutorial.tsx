@@ -105,7 +105,7 @@ export function OnboardingTutorial({ onAddStudent }: OnboardingTutorialProps) {
       data-tint="amber"
       initial={motionEnabled ? { opacity: 0, y: 12 } : false}
       animate={{ opacity: 1, y: 0 }}
-      transition={motionEnabled ? { duration: 0.35, ease: [0.22, 1, 0.36, 1] } : { duration: 0 }}
+      transition={motionEnabled ? { duration: 0.2, ease: 'easeOut' } : { duration: 0 }}
       className="glass card-pad relative rounded-[28px]"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -146,7 +146,7 @@ export function OnboardingTutorial({ onAddStudent }: OnboardingTutorialProps) {
           className="h-full rounded-full bg-sage-strong"
           initial={motionEnabled ? { width: 0 } : false}
           animate={{ width: `${(completed / steps.length) * 100}%` }}
-          transition={motionEnabled ? { duration: 0.5, ease: [0.22, 1, 0.36, 1] } : { duration: 0 }}
+          transition={motionEnabled ? { duration: 0.22, ease: 'easeOut' } : { duration: 0 }}
         />
       </div>
 
@@ -158,7 +158,7 @@ export function OnboardingTutorial({ onAddStudent }: OnboardingTutorialProps) {
             animate={{ opacity: 1, y: 0 }}
             transition={
               motionEnabled
-                ? { duration: 0.32, delay: 0.08 + index * 0.07, ease: [0.22, 1, 0.36, 1] }
+                ? { duration: 0.2, delay: 0.04 + index * 0.04, ease: 'easeOut' }
                 : { duration: 0 }
             }
             className={classNames(

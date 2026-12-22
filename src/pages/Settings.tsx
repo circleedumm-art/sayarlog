@@ -51,10 +51,12 @@ import { CefrLevelSelect } from '../components/CefrLevelSelect'
 import { Field } from '../components/Field'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
+import { OverflowMenu } from '../components/OverflowMenu'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { SourceBadge } from '../components/SourceBadge'
 import { SyncStatusBadge } from '../components/SyncStatusBadge'
 
@@ -732,14 +734,21 @@ function SchoolTagManager({
             sessions store the stable tag id, so renaming a tag updates every badge and filter.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={resetDefaults}
-          className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
-        >
-          <RotateCcw size={12} aria-hidden="true" />
-          Reset defaults
-        </button>
+        <OverflowMenu label="School tag options" buttonLabel="Options" align="right">
+          {(close) => (
+            <button
+              type="button"
+              onClick={() => {
+                resetDefaults()
+                close()
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-ink-soft hover:bg-[var(--chip-bg)] hover:text-ink"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Reset default labels &amp; emoji
+            </button>
+          )}
+        </OverflowMenu>
       </div>
 
       <ul className="mt-3.5 space-y-2">
@@ -1169,30 +1178,35 @@ export function SettingsPage() {
             <div className="mt-4 space-y-4">
               <div>
                 <p className="detail-label">Theme</p>
-                <div
-                  role="group"
-                  aria-label="Colour theme"
-                  className="segmented mt-2 w-full sm:w-auto"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={theme === 'light'}
-                    onClick={() => handleThemeChange('light')}
-                    className="flex-1 sm:flex-none"
-                  >
-                    <Sun size={13} aria-hidden="true" />
-                    Light
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={theme === 'dark'}
-                    onClick={() => handleThemeChange('dark')}
-                    className="flex-1 sm:flex-none"
-                  >
-                    <Moon size={13} aria-hidden="true" />
-                    Dark
-                  </button>
-                </div>
+                <SegmentedControl<'light' | 'dark'>
+                  layoutId="settings-theme"
+                  label="Colour theme"
+                  className="mt-2 w-full sm:w-auto"
+                  value={theme}
+                  onChange={handleThemeChange}
+                  options={[
+                    {
+                      id: 'light',
+                      label: (
+                        <>
+                          <Sun size={13} aria-hidden="true" />
+                          Light
+                        </>
+                      ),
+                      className: 'flex-1 sm:flex-none',
+                    },
+                    {
+                      id: 'dark',
+                      label: (
+                        <>
+                          <Moon size={13} aria-hidden="true" />
+                          Dark
+                        </>
+                      ),
+                      className: 'flex-1 sm:flex-none',
+                    },
+                  ]}
+                />
                 <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
                   Warm alabaster glass with matte sage, coral, amber, indigo &amp; plum for
                   daylight; deep slate charcoal with vivid matte pastels for evening. The top-bar
@@ -1202,28 +1216,21 @@ export function SettingsPage() {
 
               <div>
                 <p className="detail-label">Layout density</p>
-                <div
-                  role="group"
-                  aria-label="Layout density"
-                  className="segmented mt-2 w-full sm:w-auto"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={density === 'comfortable'}
-                    onClick={() => handleDensityChange('comfortable')}
-                    className="flex-1 sm:flex-none"
-                  >
-                    Comfortable
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={density === 'compact'}
-                    onClick={() => handleDensityChange('compact')}
-                    className="flex-1 sm:flex-none"
-                  >
-                    Compact
-                  </button>
-                </div>
+                <SegmentedControl<Density>
+                  layoutId="settings-density"
+                  label="Layout density"
+                  className="mt-2 w-full sm:w-auto"
+                  value={density}
+                  onChange={handleDensityChange}
+                  options={[
+                    {
+                      id: 'comfortable',
+                      label: 'Comfortable',
+                      className: 'flex-1 sm:flex-none',
+                    },
+                    { id: 'compact', label: 'Compact', className: 'flex-1 sm:flex-none' },
+                  ]}
+                />
                 <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
                   Compact tightens card padding and vertical rhythm so more fits on screen.
                 </p>
@@ -1291,29 +1298,18 @@ export function SettingsPage() {
               </div>
             </div>
 
-            <div
-              role="group"
-              aria-label="Motion preference"
-              className="segmented mt-4 w-full sm:w-auto"
-            >
-              {(
-                [
-                  { value: 'system', label: 'System' },
-                  { value: 'on', label: 'Full' },
-                  { value: 'off', label: 'Reduced' },
-                ] as Array<{ value: MotionPreference; label: string }>
-              ).map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={motion === option.value}
-                  onClick={() => handleMotionChange(option.value)}
-                  className="flex-1 sm:flex-none"
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl<MotionPreference>
+              layoutId="settings-motion"
+              label="Motion preference"
+              className="mt-4 w-full sm:w-auto"
+              value={motion}
+              onChange={handleMotionChange}
+              options={[
+                { id: 'system', label: 'System', className: 'flex-1 sm:flex-none' },
+                { id: 'on', label: 'Full', className: 'flex-1 sm:flex-none' },
+                { id: 'off', label: 'Reduced', className: 'flex-1 sm:flex-none' },
+              ]}
+            />
 
             <p className="mt-2.5 text-[11.5px] leading-relaxed text-ink-mute">
               <span className="font-medium text-ink-soft">System</span> follows your device&apos;s{' '}
@@ -2025,16 +2021,37 @@ export function SettingsPage() {
             <Download size={14} aria-hidden="true" />
             Export JSON
           </button>
-          {!confirmReset ? (
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="btn btn-ghost px-3.5 py-2 text-[12.5px]"
-            >
-              <RotateCcw size={14} aria-hidden="true" />
-              Restore sample data
-            </button>
-          ) : (
+          <OverflowMenu label="Reset and restore options" buttonLabel="Reset options" align="left">
+            {(close) => (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmReset(true)
+                    close()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-ink-soft hover:bg-[var(--chip-bg)] hover:text-ink"
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Restore sample data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResetAllOpen(true)
+                    setResetAllText('')
+                    setResetAllError(null)
+                    close()
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-danger hover:bg-[var(--chip-bg)]"
+                >
+                  <ShieldAlert size={13} aria-hidden="true" />
+                  Reset all data
+                </button>
+              </>
+            )}
+          </OverflowMenu>
+          {confirmReset ? (
             <span className="inline-flex flex-wrap items-center gap-2 rounded-full border border-danger/30 bg-[var(--chip-bg)] px-3 py-1.5">
               <span className="text-[12px] text-ink-soft">
                 Restore built-in sample groups, students and sessions?
@@ -2061,19 +2078,7 @@ export function SettingsPage() {
                 Cancel
               </button>
             </span>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setResetAllOpen(true)
-              setResetAllText('')
-              setResetAllError(null)
-            }}
-            className="btn btn-danger px-3.5 py-2 text-[12.5px]"
-          >
-            <ShieldAlert size={14} aria-hidden="true" />
-            Reset all data
-          </button>
+          ) : null}
         </div>
         <p className="mt-2.5 text-[11px] leading-relaxed text-ink-mute">
           Exports include only groups (with their saved sub-skill presets), students and
@@ -2171,17 +2176,17 @@ export function SettingsPage() {
               <span className="font-medium text-ink">red = 0%</span> (needs re-teaching),{' '}
               <span className="font-medium text-ink">yellow = 50%</span> (developing) and{' '}
               <span className="font-medium text-ink">green = 100%</span> (solid). Skill
-              percentages are the mean of rated sub-skills; overall percentage is the mean across
+              readiness bands summarise rated sub-skills; the overall band is based on the mean across
               every rated sub-skill in the session.
             </p>
           </div>
           <div className="rounded-2xl border border-line bg-input p-4">
-            <p className="detail-label">Honest averages</p>
+            <p className="detail-label">Honest readiness</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
               Unassessed skills are shown as{' '}
               <span className="font-medium italic text-ink-soft">Unassessed</span> and never
               folded in as 0%. Attendance-only entries (absent or excused registers) are kept in
-              history and attendance rates but excluded from score averages.
+              history and attendance rates but excluded from readiness trends.
             </p>
           </div>
         </div>

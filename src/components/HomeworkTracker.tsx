@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   CalendarDays,
   Check,
@@ -54,7 +55,7 @@ function makeId(): string {
 }
 
 export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTrackerProps) {
-  const { chime } = usePreferences()
+  const { chime, motionEnabled } = usePreferences()
   const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [title, setTitle] = useState('')
@@ -219,12 +220,18 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
         </button>
       </div>
 
-      {formOpen ? (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-3.5 space-y-3 rounded-2xl border border-line bg-input p-3.5"
-          noValidate
-        >
+      <AnimatePresence initial={false}>
+        {formOpen ? (
+          <motion.form
+            key="homework-form"
+            initial={motionEnabled ? { opacity: 0, height: 0 } : false}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={motionEnabled ? { opacity: 0, height: 0 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+            onSubmit={handleSubmit}
+            className="mt-3.5 space-y-3 overflow-hidden rounded-2xl border border-line bg-input p-3.5"
+            noValidate
+          >
           <p className="text-[12px] font-medium text-ink">
             {editingId ? 'Edit homework' : 'New homework'}
           </p>
@@ -339,12 +346,13 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
               {error}
             </p>
           ) : null}
-        </form>
-      ) : error ? (
-        <p role="alert" className="mt-2 text-[11.5px] leading-snug text-danger">
-          {error}
-        </p>
-      ) : null}
+          </motion.form>
+        ) : error ? (
+          <p role="alert" className="mt-2 text-[11.5px] leading-snug text-danger">
+            {error}
+          </p>
+        ) : null}
+      </AnimatePresence>
 
       {sorted.length === 0 ? (
         <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-line px-4 py-8 text-center">
@@ -362,8 +370,10 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
             const effective = effectiveHomeworkStatus(record)
             const next = nextHomeworkStatus(effective)
             return (
-              <li
+              <motion.li
                 key={record.id}
+                layout={motionEnabled}
+                transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
                 className="rounded-2xl border border-line bg-input px-3 py-2.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -468,7 +478,7 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
                 {next === 'reviewed' && effective === 'overdue' ? (
                   <p className="mt-1 text-[10.5px] text-danger">Past due — review or mark submitted.</p>
                 ) : null}
-              </li>
+              </motion.li>
             )
           })}
         </ul>

@@ -123,7 +123,7 @@ export function InstallPrompt() {
           initial={motionEnabled ? { opacity: 0, y: 10 } : false}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          transition={motionEnabled ? { duration: 0.28, ease: [0.22, 1, 0.36, 1] } : { duration: 0 }}
+          transition={motionEnabled ? { duration: 0.2, ease: 'easeOut' } : { duration: 0 }}
           className="glass card-pad rounded-[26px]"
         >
           <div className="flex items-start justify-between gap-3">

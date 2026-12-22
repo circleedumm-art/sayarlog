@@ -13,6 +13,7 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
+import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import { sortSessionsDesc, skillsForSession } from '../lib/progress'
 import { classesForDate, weekdayLabel, type ClassEntry } from '../lib/schedule'
 import { useData } from '../lib/store'
@@ -417,9 +418,17 @@ export function CalendarPage() {
                               {school ? ` · ${school.name}` : ''}
                             </p>
                           </div>
-                          <span className="shrink-0 text-[11.5px] font-semibold text-sage-strong tabular-nums">
-                            {session.attendanceOnly ? 'Attendance' : `${session.overallPercentage}%`}
-                          </span>
+                          {session.attendanceOnly ? (
+                            <span className="shrink-0 text-[11.5px] font-semibold text-sage-strong">
+                              Attendance
+                            </span>
+                          ) : (
+                            <span
+                              className={`band shrink-0 ${BAND_CLASS[getScoreBand(session.overallPercentage).key]}`}
+                            >
+                              {getScoreBand(session.overallPercentage).label}
+                            </span>
+                          )}
                         </Link>
                       </li>
                     )

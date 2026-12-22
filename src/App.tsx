@@ -1,10 +1,10 @@
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
 import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
-import { PreferencesProvider } from './lib/preferences'
+import { PreferencesProvider, usePreferences } from './lib/preferences'
 import { DataProvider, useData } from './lib/store'
 import { ThemeProvider } from './lib/theme'
 import { AccountPage } from './pages/Account'
@@ -63,16 +63,25 @@ function AppShell() {
   )
 }
 
+function MotionBoundary({ children }: { children: ReactNode }) {
+  const { motionEnabled } = usePreferences()
+  return (
+    <MotionConfig reducedMotion={motionEnabled ? 'user' : 'always'}>{children}</MotionConfig>
+  )
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
       <ThemeProvider>
         <PreferencesProvider>
-          <DataProvider>
-            <BrowserRouter>
-              <AppShell />
-            </BrowserRouter>
-          </DataProvider>
+          <MotionBoundary>
+            <DataProvider>
+              <BrowserRouter>
+                <AppShell />
+              </BrowserRouter>
+            </DataProvider>
+          </MotionBoundary>
         </PreferencesProvider>
       </ThemeProvider>
     </MotionConfig>

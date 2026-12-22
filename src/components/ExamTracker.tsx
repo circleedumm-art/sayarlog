@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -11,7 +12,9 @@ import {
   X,
 } from 'lucide-react'
 import {
+  BAND_CLASS,
   CEFR_LEVELS,
+  getScoreBand,
   LEVEL_LABELS,
   SKILLS,
 } from '../data/cefr'
@@ -52,7 +55,7 @@ function makeId(): string {
 }
 
 export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
-  const { chime } = usePreferences()
+  const { chime, motionEnabled } = usePreferences()
   const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [name, setName] = useState('')
@@ -231,8 +234,8 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
         <div className="mt-3.5 rounded-2xl border border-line bg-input p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-display text-[26px] font-semibold leading-none text-ink tabular-nums">
-                {examPercentage(summary.latest)}%
+              <span className={`band ${BAND_CLASS[getScoreBand(examPercentage(summary.latest)).key]} text-[12px]`}>
+                {getScoreBand(examPercentage(summary.latest)).label}
               </span>
               <span className="chip px-2 py-0.5 text-[10.5px]">
                 Latest · {summary.latest.name}
@@ -280,8 +283,7 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
             )}
           </div>
           <p className="mt-1.5 text-[11px] text-ink-mute">
-            {summary.count} exam{summary.count === 1 ? '' : 's'} · average {summary.average}% ·{' '}
-            {formatDate(summary.latest.date)}
+            {summary.count} exam{summary.count === 1 ? '' : 's'} · {formatDate(summary.latest.date)}
           </p>
           {trend.length > 0 ? (
             <div className="mt-2.5 flex items-end gap-1.5" aria-label="Exam score trend">
@@ -289,7 +291,7 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
                 <span
                   key={`${point.date}-${index}`}
                   className="flex flex-1 flex-col items-center gap-1"
-                  title={`${formatShortDate(point.date)} · ${point.percentage}% · ${point.cefrTag}`}
+                  title={`${formatShortDate(point.date)} · ${getScoreBand(point.percentage).label} · ${point.cefrTag}`}
                 >
                   <span
                     className={classNames(
@@ -298,9 +300,6 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
                     )}
                     style={{ height: `${Math.max(5, Math.round(point.percentage * 0.36))}px` }}
                   />
-                  <span className="text-[9px] text-ink-mute tabular-nums">
-                    {point.percentage}
-                  </span>
                 </span>
               ))}
             </div>
@@ -308,12 +307,18 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
         </div>
       ) : null}
 
-      {formOpen ? (
-        <form
-          onSubmit={handleSubmit}
-          className="mt-3.5 space-y-3 rounded-2xl border border-line bg-input p-3.5"
-          noValidate
-        >
+      <AnimatePresence initial={false}>
+        {formOpen ? (
+          <motion.form
+            key="exam-form"
+            initial={motionEnabled ? { opacity: 0, height: 0 } : false}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={motionEnabled ? { opacity: 0, height: 0 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+            onSubmit={handleSubmit}
+            className="mt-3.5 space-y-3 overflow-hidden rounded-2xl border border-line bg-input p-3.5"
+            noValidate
+          >
           <p className="text-[12px] font-medium text-ink">
             {editingId ? 'Edit exam score' : 'New exam / quiz score'}
           </p>
@@ -436,12 +441,13 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
               {error}
             </p>
           ) : null}
-        </form>
-      ) : error ? (
-        <p role="alert" className="mt-2 text-[11.5px] leading-snug text-danger">
-          {error}
-        </p>
-      ) : null}
+          </motion.form>
+        ) : error ? (
+          <p role="alert" className="mt-2 text-[11.5px] leading-snug text-danger">
+            {error}
+          </p>
+        ) : null}
+      </AnimatePresence>
 
       {exams && exams.length > 0 ? (
         <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
@@ -532,8 +538,8 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
                     ) : null}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <span className="font-display text-[19px] font-medium leading-none text-ink tabular-nums">
-                      {pct}%
+                    <span className={`band ${BAND_CLASS[getScoreBand(pct).key]}`}>
+                      {getScoreBand(pct).label}
                     </span>
                     <button
                       type="button"

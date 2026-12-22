@@ -1,12 +1,10 @@
 import { ArrowUpRight, CalendarDays, Clock, School as SchoolIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import type { StudentSummary } from '../lib/progress'
 import { formatRelativeDate } from '../lib/utils'
 import type { School, Skill, Student } from '../types'
 import { Avatar } from './Avatar'
 import { LevelBadge } from './LevelBadge'
-import { ScoreRing } from './ScoreRing'
 import { SkillPill } from './SkillPill'
 import { SourceBadge } from './SourceBadge'
 
@@ -29,7 +27,6 @@ function lastActiveLabel(date: string | null): string {
 }
 
 export function StudentCard({ student, school, summary, tint = 'sage', matchedTopic }: StudentCardProps) {
-  const band = summary.average === null ? null : getScoreBand(summary.average)
   const countLabel =
     summary.count === 0
       ? 'No scored sessions yet'
@@ -115,12 +112,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
       <div className="mt-auto flex items-center justify-between gap-3 border-t border-line pt-3.5 [margin-top:auto]">
         <div className="min-w-0 pt-0.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            {band ? (
-              <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
-            ) : (
-              <span className="unassessed-label">Unassessed</span>
-            )}
-            <span className="text-[11px] text-ink-mute">
+            <span className="unassessed-label">
               {summary.attendance.rate !== null
                 ? `${summary.attendance.rate}% attendance`
                 : 'No register yet'}
@@ -131,11 +123,10 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <ScoreRing score={summary.average} size={52} strokeWidth={5} />
           <ArrowUpRight
             size={16}
             aria-hidden="true"
-            className="text-ink-mute transition-all duration-300 group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-sage-strong"
+            className="text-ink-mute transition-colors duration-200 group-hover:text-sage-strong"
           />
         </div>
       </div>

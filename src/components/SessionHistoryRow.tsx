@@ -12,6 +12,7 @@ import {
   sessionSkillPercentage,
   skillsForSession,
 } from '../lib/progress'
+import { usePreferences } from '../lib/preferences'
 import { classNames, formatDate } from '../lib/utils'
 import { AttendancePill } from './Attendance'
 import { SkillIcon } from './SkillIcon'
@@ -31,6 +32,7 @@ export function SessionHistoryRow({
   /** Optional context line (e.g. student · school on the History page) */
   meta?: string
 }) {
+  const { motionEnabled } = usePreferences()
   const [expanded, setExpanded] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -47,7 +49,11 @@ export function SessionHistoryRow({
   const detailId = `session-detail-${session.id}`
 
   return (
-    <li className="rounded-2xl border border-line bg-input">
+    <motion.li
+      layout={motionEnabled}
+      transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+      className="rounded-2xl border border-line bg-input"
+    >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
@@ -94,7 +100,7 @@ export function SessionHistoryRow({
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             {attendanceOnly ? (
               <span className="chip border-dashed text-[10.5px]">
-                Not scored · excluded from averages
+                Not scored · excluded from readiness
               </span>
             ) : hasChecks ? (
               <TrafficLightCounts counts={counts} showLabels />
@@ -116,12 +122,7 @@ export function SessionHistoryRow({
           {attendanceOnly ? (
             <span className="text-[11px] font-medium text-ink-mute">No score</span>
           ) : (
-            <>
-              <span className="font-display text-[22px] font-medium leading-none text-ink tabular-nums">
-                {overall}%
-              </span>
-              <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
-            </>
+            <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
           )}
           <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-ink-mute">
             {expanded ? 'Hide details' : 'Details'}
@@ -141,10 +142,10 @@ export function SessionHistoryRow({
         {expanded ? (
           <motion.div
             id={detailId}
-            initial={{ height: 0, opacity: 0 }}
+            initial={motionEnabled ? { height: 0, opacity: 0 } : false}
             animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            exit={motionEnabled ? { height: 0, opacity: 0 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
             className="overflow-hidden"
           >
             <div className="space-y-4 border-t border-line px-4 py-4">
@@ -185,7 +186,9 @@ export function SessionHistoryRow({
                           <span key={skill} className="skill-chip" data-skill={skill}>
                             <SkillIcon skill={skill} size={11} />
                             {skill}
-                            {percentage !== null ? ` ${percentage}%` : ''}
+                            {percentage !== null
+                              ? ` · ${getScoreBand(percentage).label}`
+                              : ''}
                           </span>
                         )
                       })}
@@ -196,20 +199,17 @@ export function SessionHistoryRow({
 
               {attendanceOnly ? (
                 <p className="rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] leading-relaxed text-ink-mute">
-                  This entry records attendance only ({(attendance === 'excused' ? 'excused' : attendance === 'absent' ? 'absent' : attendance)}). It stays in the history but is excluded from score averages and skill trends.
+                  This entry records attendance only ({(attendance === 'excused' ? 'excused' : attendance === 'absent' ? 'absent' : attendance)}). It stays in the history but is excluded from readiness trends.
                 </p>
               ) : (
                 <div>
-                  <p className="detail-label">Overall percentage</p>
-                  <p className="mt-1 text-[13px] font-semibold text-ink">
-                    {overall}%{' '}
+                  <p className="detail-label">Overall readiness</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[13px] font-semibold text-ink">
+                    <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
                     <span className="font-normal text-ink-mute">
-                      · {band.label}
                       {hasChecks
-                        ? ` — averaged across ${counts.total} checked sub-skill${
-                            counts.total === 1 ? '' : 's'
-                          } in the selected skills`
-                        : ' — legacy entry without a sub-skill checklist'}
+                        ? `${counts.total} checked sub-skill${counts.total === 1 ? '' : 's'} in the selected skills`
+                        : 'Legacy entry without a sub-skill checklist'}
                     </span>
                   </p>
                 </div>
@@ -228,7 +228,9 @@ export function SessionHistoryRow({
                         <div key={skill}>
                           <p className="text-[12px] font-semibold text-ink-soft">
                             {skill}{' '}
-                            <span className="font-normal text-ink-mute">· {percentage}%</span>
+                            <span className="font-normal text-ink-mute">
+                              · {getScoreBand(percentage).label}
+                            </span>
                           </p>
                           <ul className="mt-1.5 flex flex-wrap gap-1.5">
                             {skillChecks.map((check) => (
@@ -247,7 +249,7 @@ export function SessionHistoryRow({
               ) : !attendanceOnly ? (
                 <p className="text-[12px] leading-relaxed text-ink-mute">
                   No sub-skill checklist was recorded for this legacy entry — its per-skill
-                  percentages come from the original score or legacy ratings.
+                  readiness comes from the original score or legacy ratings.
                 </p>
               ) : null}
 
@@ -336,6 +338,6 @@ export function SessionHistoryRow({
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </li>
+    </motion.li>
   )
 }

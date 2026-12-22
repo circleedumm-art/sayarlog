@@ -19,7 +19,6 @@ import {
   Copy,
   Download,
   Flag,
-  GraduationCap,
   Languages,
   Lightbulb,
   ListChecks,
@@ -111,8 +110,7 @@ import { Field } from '../components/Field'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
-import { SayarBot, type SayarBotState } from '../components/SayarBot'
-import { ScoreRing } from '../components/ScoreRing'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { SkillChecklistSection } from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
@@ -239,14 +237,12 @@ export function LogSessionPage() {
   const [pinnedChecks, setPinnedChecks] = useState<PinnedCheck[]>([])
   const [helperNote, setHelperNote] = useState<string | null>(null)
   const [suggestionWhy, setSuggestionWhy] = useState(false)
-  const [botFlash, setBotFlash] = useState<{ state: SayarBotState; message: string } | null>(null)
 
   const formRef = useRef<HTMLFormElement>(null)
   const appliedParam = useRef('')
   const appliedSchoolParam = useRef('')
   const injectedCarryoverRef = useRef('')
   const carryoverRef = useRef<HTMLElement>(null)
-  const botFlashTimer = useRef<number | null>(null)
 
   const schoolById = useMemo(
     () => new Map(schools.map((school) => [school.id, school])),
@@ -305,7 +301,6 @@ export function LogSessionPage() {
       setPinnedChecks([])
       setHelperNote(null)
       setSuggestionWhy(false)
-      setBotFlash(null)
       injectedCarryoverRef.current = ''
 
       if (draft) {
@@ -378,7 +373,6 @@ export function LogSessionPage() {
       setPinnedChecks([])
       setHelperNote(null)
       setSuggestionWhy(false)
-      setBotFlash(null)
       injectedCarryoverRef.current = ''
     },
     [schoolById, students],
@@ -699,19 +693,6 @@ export function LogSessionPage() {
       })
       .slice(0, 6)
   }, [selectedChecks])
-
-  const flashBot = (state: SayarBotState, message: string) => {
-    if (botFlashTimer.current) window.clearTimeout(botFlashTimer.current)
-    setBotFlash({ state, message })
-    botFlashTimer.current = window.setTimeout(() => setBotFlash(null), 2600)
-  }
-
-  useEffect(
-    () => () => {
-      if (botFlashTimer.current) window.clearTimeout(botFlashTimer.current)
-    },
-    [],
-  )
 
   const bulkRateCarryover = (rating: TrafficLight) => {
     if (carryoverChecks.length === 0) return
@@ -1096,7 +1077,7 @@ export function LogSessionPage() {
         }
         if (selectedChecks.length === 0) {
           nextErrors.checks =
-            'Rate at least one sub-skill with a traffic light so the session percentage can be calculated.'
+            'Rate at least one sub-skill with a traffic light so the session readiness can be shown.'
         }
       }
       setErrors(nextErrors)
@@ -1296,7 +1277,6 @@ export function LogSessionPage() {
     setPinnedChecks([])
     setHelperNote(null)
     setSuggestionWhy(false)
-    setBotFlash(null)
     setRecoveredDraftAt(null)
     setDuplicateNote(null)
     setPresetNote(null)
@@ -1344,40 +1324,21 @@ export function LogSessionPage() {
     const recapChecks = recapSession.subskillChecks ?? []
     const recapWins = greenWinChecks(recapChecks, recapLang, 4)
     const recapFocus = recapChecks.filter((check) => check.rating === 'red' || check.rating === 'yellow')
-    const burstDots = [
-      { x: -26, y: -22 },
-      { x: 24, y: -26 },
-      { x: 32, y: 6 },
-      { x: -30, y: 8 },
-      { x: 10, y: 28 },
-      { x: -14, y: 26 },
-    ]
+    const recapBand = recapSession.attendanceOnly
+      ? null
+      : getScoreBand(sessionOverallPercentage(recapSession))
     return (
       <motion.div
-        initial={motionEnabled ? { opacity: 0, y: 10 } : false}
+        initial={motionEnabled ? { opacity: 0, y: 8 } : false}
         animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -6 }}
-        transition={{ duration: motionEnabled ? 0.28 : 0, ease: [0.22, 1, 0.36, 1] }}
+        exit={motionEnabled ? { opacity: 0, y: -6 } : { opacity: 0 }}
+        transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
         className="density-stack"
       >
         <PageHeader
           eyebrow="Session saved"
-          title="Nice and calm — it's logged"
+          title="Session logged"
           subtitle={`${savedRecap.student.name}${recapSession.lessonTopic ? ` · ${recapSession.lessonTopic}` : ''}`}
-        />
-
-        <SayarBot
-          state="celebrate"
-          compact
-          message={`Session logged for ${savedRecap.student.name.split(' ')[0]} — recap is ready to copy.`}
-          prompts={[
-            {
-              id: 'recap-profile',
-              label: 'Open profile',
-              icon: <GraduationCap size={12} aria-hidden="true" />,
-              onClick: () => navigate(`/students/${savedRecap.student.id}`),
-            },
-          ]}
         />
 
         <section
@@ -1387,44 +1348,8 @@ export function LogSessionPage() {
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-strong">
-                <motion.span
-                  className="flex h-full w-full items-center justify-center rounded-full"
-                  initial={motionEnabled ? { scale: 0.35, rotate: -18 } : false}
-                  animate={{ scale: 1, rotate: 0 }}
-                  transition={
-                    motionEnabled
-                      ? { type: 'spring', stiffness: 420, damping: 16, delay: 0.05 }
-                      : { duration: 0 }
-                  }
-                >
-                  <CheckCircle2 size={21} aria-hidden="true" />
-                </motion.span>
-                {motionEnabled ? (
-                  <span aria-hidden="true" className="pointer-events-none absolute inset-0">
-                    {burstDots.map((dot, index) => (
-                      <motion.span
-                        key={index}
-                        className={classNames(
-                          'absolute left-1/2 top-1/2 h-1.5 w-1.5 rounded-full',
-                          index % 3 === 0
-                            ? 'bg-sage-strong'
-                            : index % 3 === 1
-                              ? 'bg-amber'
-                              : 'bg-coral',
-                        )}
-                        initial={{ x: 0, y: 0, scale: 0.4, opacity: 0 }}
-                        animate={{
-                          x: dot.x,
-                          y: dot.y,
-                          scale: [0.4, 1, 0],
-                          opacity: [0, 1, 0],
-                        }}
-                        transition={{ duration: 0.75, delay: 0.08 + index * 0.03, ease: 'easeOut' }}
-                      />
-                    ))}
-                  </span>
-                ) : null}
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sage-soft text-sage-strong">
+                <CheckCircle2 size={21} aria-hidden="true" />
               </span>
               <div>
                 <p className="eyebrow">Copy recap</p>
@@ -1434,29 +1359,26 @@ export function LogSessionPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div
-                role="group"
-                aria-label="Recap language"
-                className="segmented w-auto"
-              >
-                {(['en', 'my'] as ShareLang[]).map((lang) => (
-                  <button
-                    key={lang}
-                    type="button"
-                    aria-pressed={recapLang === lang}
-                    onClick={() => {
-                      setRecapLang(lang)
-                      setRecapCopied(false)
-                    }}
-                    className={classNames('px-3 py-1.5 text-[11.5px]', lang === 'my' && 'font-myanmar')}
-                  >
-                    {SHARE_LANG_LABELS[lang]}
-                  </button>
-                ))}
-              </div>
-              <span className="chip px-2.5 py-1 text-[11px]">
-                {recapSession.attendanceOnly ? 'Attendance only' : `${sessionOverallPercentage(recapSession)}%`}
-              </span>
+              <SegmentedControl<ShareLang>
+                layoutId="log-recap-lang"
+                label="Recap language"
+                className="w-auto"
+                value={recapLang}
+                onChange={(lang) => {
+                  setRecapLang(lang)
+                  setRecapCopied(false)
+                }}
+                options={(['en', 'my'] as ShareLang[]).map((lang) => ({
+                  id: lang,
+                  label: SHARE_LANG_LABELS[lang],
+                  className: classNames('px-3 py-1.5 text-[11.5px]', lang === 'my' && 'font-myanmar'),
+                }))}
+              />
+              {recapBand ? (
+                <span className={`band ${BAND_CLASS[recapBand.key]}`}>{recapBand.label}</span>
+              ) : (
+                <span className="chip px-2.5 py-1 text-[11px]">Attendance only</span>
+              )}
             </div>
           </div>
 
@@ -1476,23 +1398,16 @@ export function LogSessionPage() {
               </p>
               {recapWins.length > 0 ? (
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {recapWins.map((win, index) => (
-                    <motion.span
+                  {recapWins.map((win) => (
+                    <span
                       key={`${win.id}-${win.label}`}
                       className={classNames(
                         'chip px-2 py-0.5 text-[11px]',
                         recapLang === 'my' && 'font-myanmar',
                       )}
-                      initial={motionEnabled ? { opacity: 0, y: 8, scale: 0.92 } : false}
-                      animate={{ opacity: 1, y: 0, scale: 1 }}
-                      transition={
-                        motionEnabled
-                          ? { duration: 0.32, delay: 0.12 + index * 0.07, ease: [0.22, 1, 0.36, 1] }
-                          : { duration: 0 }
-                      }
                     >
                       {win.display}
-                    </motion.span>
+                    </span>
                   ))}
                 </div>
               ) : (
@@ -1567,7 +1482,6 @@ export function LogSessionPage() {
                 setPinnedChecks([])
                 setHelperNote(null)
                 setSuggestionWhy(false)
-                setBotFlash(null)
                 setDuplicateNote(null)
               }}
               className="btn btn-ghost"
@@ -1587,10 +1501,7 @@ export function LogSessionPage() {
   const previousCounts = lastSession
     ? countTrafficLights(lastSession.subskillChecks ?? [])
     : null
-  const overallDelta =
-    selectedChecks.length > 0 && overallPercentage !== null && previousOverall !== null
-      ? overallPercentage - previousOverall
-      : null
+  const previousBand = previousOverall === null ? null : getScoreBand(previousOverall)
   const recoveredDraftLabel = recoveredDraftAt
     ? new Date(recoveredDraftAt).toLocaleString(undefined, {
         month: 'short',
@@ -1599,35 +1510,23 @@ export function LogSessionPage() {
         minute: '2-digit',
       })
     : ''
-
-  const botState: SayarBotState =
-    botFlash?.state ??
-    (recoveredDraftAt
-      ? 'draft-recovered'
-      : saving
-        ? 'thinking'
-        : carryoverChecks.length > 0 || pendingHomeworkItems.length > 0
-          ? 'carryover'
-          : 'idle')
-  const botMessage =
-    botFlash?.message ??
-    (recoveredDraftAt
-      ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
-      : pendingHomeworkItems.length > 0
-        ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
-        : carryoverChecks.length > 0
-          ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'} carried over from last class.`
-          : suggestion
-            ? `Suggested next topic: “${suggestion.topic}”.`
-            : undefined)
   const canJumpToCarryover = carryoverChecks.length > 0 || pendingHomeworkItems.length > 0
+  const topNote = recoveredDraftAt
+    ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
+    : pendingHomeworkItems.length > 0
+      ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
+      : carryoverChecks.length > 0
+        ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'} carried over from last class.`
+        : suggestion
+          ? `Suggested next topic: “${suggestion.topic}”.`
+          : 'Rate sub-skills as you go — readiness updates live in the preview.'
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 10 }}
+      initial={motionEnabled ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, y: -6 }}
-      transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+      exit={motionEnabled ? { opacity: 0, y: -6 } : { opacity: 0 }}
+      transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
       className="density-stack"
     >
       <PageHeader
@@ -1637,52 +1536,53 @@ export function LogSessionPage() {
       />
 
       {!noStudents ? (
-        <SayarBot
-          state={botState}
-          message={botMessage}
-          className="max-w-2xl"
-          prompts={[
-            {
-              id: 'suggest-next-topic',
-              label: 'Suggest next topic',
-              icon: <Lightbulb size={12} aria-hidden="true" />,
-              disabled: !suggestion,
-              title: suggestion
-                ? `Apply “${suggestion.topic}” as the next lesson topic`
-                : 'Select a student to get a suggestion',
-              onClick: () => {
-                applySuggestedTopic()
-                if (suggestion) {
-                  flashBot('idle', `Applied “${suggestion.topic}” as the next lesson topic.`)
-                }
-              },
-            },
-            {
-              id: 'jump-carryover',
-              label: 'Jump to carryover',
-              icon: <RotateCcw size={12} aria-hidden="true" />,
-              disabled: !canJumpToCarryover,
-              title: canJumpToCarryover
-                ? 'Scroll to carried-over sub-skills and homework'
-                : 'Nothing carried over for this learner',
-              onClick: jumpToCarryover,
-            },
-            {
-              id: 'export-png',
-              label: 'Export PNG',
-              icon: <Download size={12} aria-hidden="true" />,
-              disabled: !selectedStudent,
-              title: selectedStudent
-                ? 'Open the profile card export for this student'
-                : 'Select a student first',
-              onClick: () => {
-                if (selectedStudent) {
-                  navigate(`/students/${selectedStudent.id}?export=overall`)
-                }
-              },
-            },
-          ]}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-line bg-input px-3.5 py-2.5">
+          <p className="min-w-0 flex-1 basis-full text-[12px] leading-snug text-ink-soft sm:basis-auto">
+            {topNote}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!suggestion}
+              title={
+                suggestion
+                  ? `Apply “${suggestion.topic}” as the next lesson topic`
+                  : 'Select a student to get a suggestion'
+              }
+              onClick={applySuggestedTopic}
+              className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
+            >
+              <Lightbulb size={13} aria-hidden="true" />
+              Suggest next topic
+            </button>
+            <button
+              type="button"
+              disabled={!canJumpToCarryover}
+              title={
+                canJumpToCarryover
+                  ? 'Scroll to carried-over sub-skills and homework'
+                  : 'Nothing carried over for this learner'
+              }
+              onClick={jumpToCarryover}
+              className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
+            >
+              <RotateCcw size={13} aria-hidden="true" />
+              Jump to carryover
+            </button>
+            <button
+              type="button"
+              disabled={!selectedStudent}
+              title={selectedStudent ? 'Open the profile card export for this student' : 'Select a student first'}
+              onClick={() => {
+                if (selectedStudent) navigate(`/students/${selectedStudent.id}?export=overall`)
+              }}
+              className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
+            >
+              <Download size={13} aria-hidden="true" />
+              Export PNG
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {noStudents ? (
@@ -1739,10 +1639,11 @@ export function LogSessionPage() {
               <motion.section
                 ref={carryoverRef}
                 id="log-carryover"
+                layout={motionEnabled}
                 aria-label="Carryover from last class"
-                initial={motionEnabled ? { opacity: 0, y: -8 } : false}
+                initial={motionEnabled ? { opacity: 0, y: -6 } : false}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: motionEnabled ? 0.3 : 0, ease: [0.22, 1, 0.36, 1] }}
+                transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
                 className="scroll-mt-24 rounded-2xl border border-[color-mix(in_srgb,var(--amber)_34%,var(--line))] bg-input p-3.5"
               >
                 <div className="flex flex-wrap items-start justify-between gap-2">
@@ -1797,22 +1698,15 @@ export function LogSessionPage() {
                       </span>
                     </div>
                     <ul className="mt-2.5 grid gap-1.5">
-                      {carryoverChecks.map((check, index) => {
+                      {carryoverChecks.map((check) => {
                         const current = carryoverRatingFor(check)
                         return (
                           <motion.li
                             key={`${check.skill}-${check.id}`}
-                            initial={motionEnabled ? { opacity: 0, x: -14 } : false}
-                            animate={{ opacity: 1, x: 0 }}
-                            transition={
-                              motionEnabled
-                                ? {
-                                    duration: 0.32,
-                                    delay: 0.05 + index * 0.055,
-                                    ease: [0.22, 1, 0.36, 1],
-                                  }
-                                : { duration: 0 }
-                            }
+                            layout={motionEnabled}
+                            initial={motionEnabled ? { opacity: 0, y: 4 } : false}
+                            animate={{ opacity: 1, y: 0 }}
+                            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
                             className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
                           >
                             <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -1937,24 +1831,33 @@ export function LogSessionPage() {
                     : 'A group or class register — attendance plus an optional shared checklist.'}
                 </p>
               </div>
-              <div className="segmented self-start sm:self-auto" role="group" aria-label="Session type">
-                <button
-                  type="button"
-                  aria-pressed={mode === 'individual'}
-                  onClick={() => switchMode('individual')}
-                >
-                  <NotebookPen size={13} aria-hidden="true" />
-                  Individual
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={mode === 'class'}
-                  onClick={() => switchMode('class')}
-                >
-                  <Users size={13} aria-hidden="true" />
-                  Group / class
-                </button>
-              </div>
+              <SegmentedControl<LogMode>
+                layoutId="log-session-mode"
+                label="Session type"
+                className="self-start sm:self-auto"
+                value={mode}
+                onChange={switchMode}
+                options={[
+                  {
+                    id: 'individual',
+                    label: (
+                      <>
+                        <NotebookPen size={13} aria-hidden="true" />
+                        Individual
+                      </>
+                    ),
+                  },
+                  {
+                    id: 'class',
+                    label: (
+                      <>
+                        <Users size={13} aria-hidden="true" />
+                        Group / class
+                      </>
+                    ),
+                  },
+                ]}
+              />
             </div>
 
             {mode === 'individual' ? (
@@ -2003,14 +1906,11 @@ export function LogSessionPage() {
 
                 {lastSession && selectedStudent && presentOrLate ? (
                   <motion.section
+                    layout={motionEnabled}
                     aria-label="Since last session"
                     initial={motionEnabled ? { opacity: 0, y: 8 } : false}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{
-                      duration: motionEnabled ? 0.28 : 0,
-                      delay: motionEnabled ? 0.04 : 0,
-                      ease: [0.22, 1, 0.36, 1],
-                    }}
+                    transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
                     className="rounded-2xl border border-line bg-input px-3.5 py-3"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2022,22 +1922,12 @@ export function LogSessionPage() {
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <span className="chip px-2.5 py-1 text-[11px]">
-                        Last overall{' '}
-                        {previousOverall === null ? 'attendance only' : `${previousOverall}%`}
+                        Last readiness{' '}
+                        {previousBand === null ? 'attendance only' : previousBand.label}
                       </span>
-                      {overallDelta !== null && overallPercentage !== null ? (
-                        <span
-                          className={classNames(
-                            'chip px-2.5 py-1 text-[11px] font-medium',
-                            overallDelta > 0
-                              ? 'border-sage-strong/40 bg-sage-soft text-sage-strong'
-                              : overallDelta < 0
-                                ? 'text-danger'
-                                : 'text-ink-soft',
-                          )}
-                        >
-                          Now {overallPercentage}% ({overallDelta > 0 ? '+' : ''}
-                          {overallDelta})
+                      {overallBand ? (
+                        <span className="chip px-2.5 py-1 text-[11px] font-medium">
+                          Now <span className={`band ${BAND_CLASS[overallBand.key]}`}>{overallBand.label}</span>
                         </span>
                       ) : null}
                       {selectedChecks.length > 0 && previousCounts ? (
@@ -2385,8 +2275,8 @@ export function LogSessionPage() {
                 {!presentOrLate ? (
                   <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-2.5 text-[12px] leading-relaxed text-ink-soft">
                     This will be saved as an <span className="font-medium text-ink">attendance-only</span>{' '}
-                    record: no checklist is required, and it is excluded from score averages and skill
-                    trends. Switch to Present or Late to open the assessment checklist.
+                    record: no checklist is required, and it is excluded from readiness trends.
+                    Switch to Present or Late to open the assessment checklist.
                   </p>
                 ) : null}
               </div>
@@ -2671,10 +2561,7 @@ export function LogSessionPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        applySuggestedTopic()
-                        flashBot('idle', `Applied “${suggestion.topic}” as the next lesson topic.`)
-                      }}
+                      onClick={applySuggestedTopic}
                       disabled={nextLessonTopic.trim() === suggestion.topic}
                       className="btn btn-primary px-2.5 py-1 text-[11px]"
                     >
@@ -2807,24 +2694,19 @@ export function LogSessionPage() {
               }
             >
               <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                <div
-                  role="group"
-                  aria-label="Reflection mode"
-                  className="segmented w-auto max-w-full flex-wrap"
-                >
-                  {REFLECTION_MODES.map((option, index) => (
-                    <button
-                      key={option.id}
-                      type="button"
-                      aria-pressed={reflectionMode === option.id}
-                      onClick={() => setReflectionMode(option.id)}
-                      title={`${option.hint} (Alt+${index + 1})`}
-                      className="px-2.5 py-1 text-[11.5px]"
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
+                <SegmentedControl<LogReflectionMode>
+                  layoutId="log-reflection-mode"
+                  label="Reflection mode"
+                  className="w-auto max-w-full"
+                  value={reflectionMode}
+                  onChange={setReflectionMode}
+                  options={REFLECTION_MODES.map((option, index) => ({
+                    id: option.id,
+                    label: option.label,
+                    title: `${option.hint} (Alt+${index + 1})`,
+                    className: 'px-2.5 py-1 text-[11.5px]',
+                  }))}
+                />
                 <span className="hidden text-[10.5px] text-ink-mute sm:inline">
                   Alt+1/2/3 · ⌘/Ctrl+Enter to save
                 </span>
@@ -2915,8 +2797,18 @@ export function LogSessionPage() {
                 </span>
               </div>
 
-              {flagDrawerOpen ? (
-                <div id="flag-error-drawer" className="mt-3 space-y-3">
+              <AnimatePresence initial={false}>
+                {flagDrawerOpen ? (
+                  <motion.div
+                    key="flag-drawer"
+                    id="flag-error-drawer"
+                    initial={motionEnabled ? { opacity: 0, height: 0 } : false}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={motionEnabled ? { opacity: 0, height: 0 } : { opacity: 0 }}
+                    transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+                    className="overflow-hidden"
+                  >
+                    <div className="mt-3 space-y-3">
                   <p className="text-[12px] leading-relaxed text-ink-mute">
                     Tap a tag to attach it to this session, or add your own wording. Error tags are
                     internal: they stay off student-facing reports unless you explicitly include them.
@@ -2972,8 +2864,10 @@ export function LogSessionPage() {
                       Add
                     </button>
                   </div>
-                </div>
-              ) : null}
+                    </div>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
 
               {flaggedErrors.length > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -3088,7 +2982,15 @@ export function LogSessionPage() {
 
                   <div className="mt-4 flex items-center gap-4 rounded-2xl border border-line bg-input p-4">
                     {presentOrLate ? (
-                      <ScoreRing score={overallPercentage} size={82} strokeWidth={7} />
+                      overallBand ? (
+                        <span className={`band ${BAND_CLASS[overallBand.key]} px-3 py-1.5 text-[12px]`}>
+                          {overallBand.label}
+                        </span>
+                      ) : (
+                        <span className="band border-dashed border-line-strong bg-transparent text-ink-mute">
+                          Not rated
+                        </span>
+                      )
                     ) : (
                       <AttendancePill status={attendance} className="px-3 py-1.5 text-[12px]" />
                     )}
@@ -3185,9 +3087,9 @@ export function LogSessionPage() {
               ) : null}
             </section>
 
-            <section className="glass rounded-[26px] p-5" aria-label="Live percentages">
+            <section className="glass rounded-[26px] p-5" aria-label="Session readiness">
               <div className="flex items-center justify-between gap-2">
-                <p className="eyebrow">Live percentages</p>
+                <p className="eyebrow">Session readiness</p>
                 {overallBand ? (
                   <span className={`band ${BAND_CLASS[overallBand.key]}`}>
                     {overallBand.label}
@@ -3200,60 +3102,50 @@ export function LogSessionPage() {
                   <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-mute">
                     {mode === 'class' ? 'Shared checklist' : 'Overall session'}
                   </p>
-                  <p className="mt-1 font-display text-[32px] font-medium leading-none text-ink tabular-nums">
-                    {overallPercentage === null ? '—' : `${overallPercentage}%`}
+                  <p className="mt-1.5 text-[15px] font-medium text-ink">
+                    {overallBand ? overallBand.label : 'Not rated yet'}
                   </p>
                   <p className="mt-1 text-[11px] text-ink-mute">
                     {selectedChecks.length > 0
                       ? `${selectedChecks.length} checked sub-skill${selectedChecks.length === 1 ? '' : 's'}`
-                      : 'Rate a sub-skill to calculate'}
+                      : 'Rate a sub-skill to see readiness'}
                   </p>
                 </div>
                 <TrafficLightCounts counts={lightCounts} showLabels />
               </div>
 
               {selectedSkillLabels.length > 0 ? (
-                <ul className="mt-4 space-y-3">
+                <ul className="mt-4 space-y-2">
                   {selectedSkillLabels.map((skill) => {
-                    const percentage = skillPercentages[skill]
+                    const skillPct = skillPercentages[skill]
+                    const band = skillPct === undefined ? null : getScoreBand(skillPct)
                     return (
-                      <li key={skill}>
-                        <div className="flex items-center justify-between gap-3 text-[12.5px]">
-                          <span className="flex items-center gap-1.5 font-medium text-ink">
-                            <span
-                              className="inline-flex text-[var(--skill-color)]"
-                              data-skill={skill}
-                              style={skillStyle(skill)}
-                            >
-                              <SkillIcon skill={skill} size={13} />
-                            </span>
-                            {skill}
-                          </span>
-                          <span className="font-medium text-ink tabular-nums">
-                            {percentage !== undefined ? `${percentage}%` : 'Not rated'}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-[var(--range-track)]">
-                          <motion.div
-                            className="skill-bar"
+                      <li
+                        key={skill}
+                        className="flex items-center justify-between gap-3 text-[12.5px]"
+                      >
+                        <span className="flex items-center gap-1.5 font-medium text-ink">
+                          <span
+                            className="inline-flex text-[var(--skill-color)]"
                             data-skill={skill}
                             style={skillStyle(skill)}
-                            initial={motionEnabled ? { width: 0 } : false}
-                            animate={{ width: `${percentage ?? 0}%` }}
-                            transition={
-                              motionEnabled
-                                ? { duration: 0.55, ease: [0.22, 1, 0.36, 1] }
-                                : { duration: 0 }
-                            }
-                          />
-                        </div>
+                          >
+                            <SkillIcon skill={skill} size={13} />
+                          </span>
+                          {skill}
+                        </span>
+                        {band ? (
+                          <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
+                        ) : (
+                          <span className="text-[11.5px] text-ink-mute">Not rated</span>
+                        )}
                       </li>
                     )
                   })}
                 </ul>
               ) : (
                 <p className="mt-4 text-[12.5px] leading-relaxed text-ink-soft">
-                  Select skills to see their live percentages.
+                  Select skills to see their readiness categories.
                 </p>
               )}
               {mode === 'class' && selectedChecks.length > 0 ? (
@@ -3359,8 +3251,7 @@ export function LogSessionPage() {
                   <ul className="mt-3 space-y-2">
                     {recentSessions.map((session) => {
                       const sessionSkills = skillsForSession(session)
-                      const sessionPercentage = sessionOverallPercentage(session)
-                      const sessionBand = getScoreBand(sessionPercentage)
+                      const sessionBand = getScoreBand(sessionOverallPercentage(session))
                       const isRegister = session.attendanceOnly === true
                       return (
                         <li
@@ -3393,14 +3284,9 @@ export function LogSessionPage() {
                             {isRegister ? (
                               <AttendancePill status={session.attendance ?? 'present'} />
                             ) : (
-                              <>
-                                <span className="font-display text-base leading-none text-ink tabular-nums">
-                                  {sessionPercentage}%
-                                </span>
-                                <span className="text-[10px] text-ink-mute">
-                                  {sessionBand.label}
-                                </span>
-                              </>
+                              <span className={`band ${BAND_CLASS[sessionBand.key]}`}>
+                                {sessionBand.label}
+                              </span>
                             )}
                           </div>
                         </li>

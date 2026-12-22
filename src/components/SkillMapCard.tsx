@@ -13,10 +13,10 @@ import {
 } from 'recharts'
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react'
 import type { SessionLog, Skill, TrafficLight } from '../types'
-import { BAND_CLASS } from '../data/cefr'
+import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import { skillColor, skillStyle } from '../data/skills'
-import type { SkillAverage } from '../lib/progress'
-import { skillSubskillMastery, skillTrendPoints } from '../lib/progress'
+import { skillSubskillMastery, skillTrendPoints, type SkillAverage } from '../lib/progress'
+import { usePreferences } from '../lib/preferences'
 import { classNames, formatShortDate } from '../lib/utils'
 import { SkillIcon } from './SkillIcon'
 import { TrafficLightPill } from './TrafficLight'
@@ -67,8 +67,8 @@ function SparkTooltip({
   const point = payload[0]?.payload
   if (!point) return null
   return (
-    <div className="glass-strong rounded-xl px-2.5 py-1.5 text-[11px] shadow-matte">
-      <span className="font-semibold text-ink tabular-nums">{point.score}%</span>
+    <div className="glass-strong rounded-xl px-2.5 py-1.5 text-[11px]">
+      <span className="font-semibold text-ink">{getScoreBand(point.score).label}</span>
       <span className="text-ink-mute"> · {point.label}</span>
     </div>
   )
@@ -85,10 +85,10 @@ function RadarTooltip({
   const point = payload[0]?.payload
   if (!point) return null
   return (
-    <div className="glass-strong max-w-[200px] rounded-xl px-2.5 py-1.5 text-[11px] shadow-matte">
+    <div className="glass-strong max-w-[200px] rounded-xl px-2.5 py-1.5 text-[11px]">
       <p className="font-semibold text-ink">{point.fullLabel}</p>
       <p className="mt-0.5 text-ink-soft">
-        {point.average}% mastery · {point.checks} check{point.checks === 1 ? '' : 's'}
+        {getScoreBand(point.average).label} · {point.checks} check{point.checks === 1 ? '' : 's'}
       </p>
     </div>
   )
@@ -153,11 +153,12 @@ const LIGHT_LABEL: Record<TrafficLight, string> = {
 }
 
 /**
- * Compact per-skill map: sparkline of skill % over time, a sub-skill radar
- * (or mini bars for 1–2 sub-skills), and a latest-light list with trends.
- * Unassessed skills stay muted and are never plotted as 0%.
+ * Compact per-skill map: readiness sparkline over time, a sub-skill radar
+ * (or concise rows for 1–2 sub-skills), and a latest-light list with trends.
+ * Unassessed skills stay muted until they have evidence.
  */
 export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
+  const { motionEnabled } = usePreferences()
   const color = skillColor(skill)
   const points = useMemo(() => skillSubskillMastery(sessions, skill), [sessions, skill])
   const trendData = useMemo<SparkPoint[]>(
@@ -207,16 +208,13 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
             </h3>
             <p className="text-[11px] text-ink-mute">
               {hasData
-                ? `${stat.count} session${stat.count === 1 ? '' : 's'} · latest ${stat.latest}%`
+                ? `${stat.count} session${stat.count === 1 ? '' : 's'} · latest ${stat.latest === null ? 'Not rated' : getScoreBand(stat.latest).label}`
                 : 'Not assessed yet'}
             </p>
           </div>
         </div>
         {hasData && stat.band ? (
           <div className="flex shrink-0 flex-col items-end gap-1">
-            <span className="font-display text-[20px] font-medium leading-none text-ink tabular-nums">
-              {stat.average}%
-            </span>
             <span className={`band ${BAND_CLASS[stat.band.key]}`}>{stat.band.label}</span>
           </div>
         ) : (
@@ -228,15 +226,15 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
         <div className="mt-4 flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-line px-4 py-7 text-center">
           <p className="text-[12.5px] font-medium text-ink-soft">No rated sub-skills yet</p>
           <p className="mt-1 max-w-[220px] text-[11.5px] leading-relaxed text-ink-mute">
-            {skill} stays open and muted — it is never scored as 0% until it is assessed.
+            {skill} stays open and muted until it has been assessed.
           </p>
         </div>
       ) : (
         <>
-          {/* Sparkline: skill percentage across scored sessions */}
+          {/* Sparkline: readiness across scored sessions */}
           <div className="mt-3 rounded-2xl border border-line bg-input px-2 pb-1 pt-2">
             <p className="px-1.5 text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
-              Skill % over time
+              Readiness over time
             </p>
             {trendData.length > 0 ? (
               <div className="h-[58px] w-full min-w-0">
@@ -258,14 +256,16 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
                       fill={`url(#spark-${skill})`}
                       dot={{ r: 2.3, fill: 'var(--canvas)', stroke: color, strokeWidth: 1.5 }}
                       activeDot={{ r: 4, fill: color, stroke: 'var(--canvas)', strokeWidth: 1.5 }}
-                      animationDuration={700}
+                      isAnimationActive={motionEnabled}
+                      animationDuration={motionEnabled ? 200 : 0}
+                      animationEasing="ease-out"
                     />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
             ) : (
               <p className="px-1.5 py-3 text-[11px] text-ink-mute">
-                Sub-skill lights recorded, no single-skill percentage history yet.
+                Sub-skill lights recorded — no readiness history yet.
               </p>
             )}
           </div>
@@ -287,7 +287,9 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
                       fill={color}
                       fillOpacity={0.24}
                       dot={{ r: 2.3, fill: 'var(--canvas)', stroke: color, strokeWidth: 1.2 }}
-                      animationDuration={700}
+                      isAnimationActive={motionEnabled}
+                      animationDuration={motionEnabled ? 200 : 0}
+                      animationEasing="ease-out"
                     />
                   </RadarChart>
                 </ResponsiveContainer>
@@ -298,17 +300,11 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
                   Sub-skill mastery
                 </p>
                 {points.map((point) => (
-                  <div key={point.id}>
-                    <div className="flex items-center justify-between gap-2 text-[10.5px] text-ink-soft">
-                      <span className="truncate font-medium">{point.label}</span>
-                      <span className="tabular-nums text-ink-mute">{point.average}%</span>
-                    </div>
-                    <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--range-track)]">
-                      <div
-                        className="skill-bar"
-                        style={{ width: `${point.average ?? 0}%`, background: color }}
-                      />
-                    </div>
+                  <div key={point.id} className="flex items-center justify-between gap-2 text-[10.5px] text-ink-soft">
+                    <span className="truncate font-medium">{point.label}</span>
+                    <span className="text-ink-mute">
+                      {point.average === null ? 'Not rated' : getScoreBand(point.average).label}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -328,8 +324,9 @@ export function SkillMapCard({ skill, sessions, stat }: SkillMapCardProps) {
                     ) : null}
                   </div>
                   <div className="mt-0.5 flex items-center justify-between gap-1.5 text-[10px] text-ink-mute">
-                    <span className="tabular-nums">
-                      {point.average}% avg · {point.checks} check{point.checks === 1 ? '' : 's'}
+                    <span>
+                      {point.average === null ? 'Not rated' : getScoreBand(point.average).label} ·{' '}
+                      {point.checks} check{point.checks === 1 ? '' : 's'}
                     </span>
                     <TrendIcon trend={point.trend} />
                   </div>

@@ -108,7 +108,6 @@ export interface ReportCopy {
   targetLabel: string
   groupLabel: string
   unassignedGroup: string
-  overallAverage: string
   sessionsLogged: string
   attendance: string
   assessedSkills: string
@@ -157,7 +156,6 @@ export interface ReportCopy {
   caption: {
     progressHeading: string
     dailyHeading: string
-    average: string
     levelLine: (level: string, target: string) => string
     strengths: string
     target: string
@@ -188,7 +186,6 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     targetLabel: 'Target',
     groupLabel: 'Group',
     unassignedGroup: 'No group',
-    overallAverage: 'Overall average',
     sessionsLogged: 'Sessions logged',
     attendance: 'Attendance',
     assessedSkills: 'Assessed skills',
@@ -196,7 +193,7 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     progressTrend: 'Progress trend',
     trendNote: (count) =>
       count > 0
-        ? `Overall score · last ${count} assessed session${count === 1 ? '' : 's'}`
+        ? `Readiness trend · last ${count} assessed session${count === 1 ? '' : 's'}`
         : 'No assessed sessions yet',
     noTrend: 'Log a scored session to see the trend appear here.',
     keyStrengths: 'Key strengths',
@@ -250,7 +247,6 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     caption: {
       progressHeading: 'Progress report',
       dailyHeading: 'Daily session report',
-      average: 'Overall average',
       levelLine: (level, target) => `Level ${level} → target ${target}`,
       strengths: 'Key strengths',
       target: 'Target',

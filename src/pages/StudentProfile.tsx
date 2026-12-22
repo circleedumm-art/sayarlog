@@ -9,7 +9,6 @@ import {
   ResponsiveContainer,
   Tooltip,
   XAxis,
-  YAxis,
 } from 'recharts'
 import {
   ArrowDownRight,
@@ -34,11 +33,12 @@ import {
   Plus,
   School as SchoolIcon,
   Send,
+  SlidersHorizontal,
   Sparkles,
   TrendingUp,
   X,
 } from 'lucide-react'
-import { getScoreBand } from '../data/cefr'
+import { BAND_CLASS, getScoreBand } from '../data/cefr'
 import { effectiveStudentSource, resolveSchoolTag } from '../data/sources'
 import { countTrafficLights } from '../data/subskillChecklists'
 import {
@@ -104,6 +104,7 @@ import { SessionHistoryRow } from '../components/SessionHistoryRow'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillMapCard } from '../components/SkillMapCard'
 import { SkillPill } from '../components/SkillPill'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { SourceBadge } from '../components/SourceBadge'
 import { SourceFilterPills } from '../components/SourceFilterPills'
 import { StatCard } from '../components/StatCard'
@@ -135,9 +136,10 @@ function TrendTooltip({
   const point = payload[0]?.payload
   if (!point) return null
   return (
-    <div className="glass-strong rounded-2xl px-3.5 py-2.5 text-xs shadow-matte">
+    <div className="glass-strong rounded-xl px-3.5 py-2.5 text-xs">
       <p className="font-semibold text-ink">
-        {point.score}% <span className="font-normal text-ink-mute">· {point.label}</span>
+        {getScoreBand(point.score).label}{' '}
+        <span className="font-normal text-ink-mute">· {point.label}</span>
       </p>
       <p className="mt-0.5 text-ink-soft">{point.skill}</p>
       {point.task ? <p className="mt-0.5 max-w-[220px] text-ink-mute">{point.task}</p> : null}
@@ -152,7 +154,7 @@ export function StudentProfilePage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const { students, schools, sessions, status, updateStudent } = useData()
   const { palette, theme } = useTheme()
-  const { chime, myanmarFont, teacherName, schoolTags } = usePreferences()
+  const { chime, myanmarFont, teacherName, schoolTags, motionEnabled } = usePreferences()
   const shareCardRef = useRef<HTMLDivElement>(null)
 
   const [banner, setBanner] = useState<BannerKind | null>(null)
@@ -160,6 +162,7 @@ export function StudentProfilePage() {
   const [historySource, setHistorySource] = useState<'All' | ClassSource>('All')
   const [visibleCount, setVisibleCount] = useState(6)
   const [exportOpen, setExportOpen] = useState(false)
+  const [exportOptionsOpen, setExportOptionsOpen] = useState(false)
   const [exportBusy, setExportBusy] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
   const [includeNotes, setIncludeNotes] = useState(false)
@@ -191,6 +194,7 @@ export function StudentProfilePage() {
     setHistorySource('All')
     setVisibleCount(6)
     setExportOpen(false)
+    setExportOptionsOpen(false)
     setExportError(null)
     setIncludeNotes(false)
     setIncludeFlags(false)
@@ -386,7 +390,7 @@ export function StudentProfilePage() {
     const cueFocus = nextFocusFromChecks(latest?.subskillChecks ?? [])
     if (cueFocus) return cueFocus
     const weakest = [...rankedSkills].reverse()[0]
-    return weakest ? `${weakest.skill} (${weakest.average}%)` : null
+    return weakest ? weakest.skill : null
   }, [plannedNextTopic, latest, rankedSkills])
 
   // Share card shows ONLY skills that have actually been assessed.
@@ -427,7 +431,7 @@ export function StudentProfilePage() {
     const weakCheck = nextFocusFromChecks(latest?.subskillChecks ?? [])
     if (weakCheck) return subskillLabel(weakCheck, 'my')
     const weakest = [...rankedSkills].reverse()[0]
-    return weakest ? `${skillLabel(weakest.skill, 'my')} (${weakest.average}%)` : null
+    return weakest ? skillLabel(weakest.skill, 'my') : null
   }, [shareLang, nextClassFocus, plannedNextTopic, latest, rankedSkills])
 
   const reportCopy = REPORT_COPY[shareLang]
@@ -512,7 +516,6 @@ export function StudentProfilePage() {
         studentName: student?.name ?? 'Student',
         level: student?.level ?? 'A1.1',
         targetLevel: student?.targetLevel ?? 'A1.1',
-        average: averageScore,
         strengths: topGreenWinDisplays,
         target: reportTarget,
         lang: shareLang,
@@ -534,7 +537,6 @@ export function StudentProfilePage() {
   }, [
     exportMode,
     student,
-    averageScore,
     topGreenWinDisplays,
     reportTarget,
     shareLang,
@@ -583,6 +585,7 @@ export function StudentProfilePage() {
     setShareNote(null)
     setRecapCopied(false)
     setImageCopied(false)
+    setExportOptionsOpen(false)
     setExportMode('overall')
     setSelectedSessionId(ownSessions[0]?.id ?? '')
     setExportOpen(true)
@@ -591,6 +594,7 @@ export function StudentProfilePage() {
   const closeExportModal = () => {
     if (exportBusy) return
     setExportOpen(false)
+    setExportOptionsOpen(false)
     setExportError(null)
     setShareNote(null)
     setRecapCopied(false)
@@ -839,10 +843,10 @@ export function StudentProfilePage() {
         {banner ? (
           <motion.div
             role="status"
-            initial={{ opacity: 0, y: -8, height: 0 }}
+            initial={motionEnabled ? { opacity: 0, y: -8, height: 0 } : false}
             animate={{ opacity: 1, y: 0, height: 'auto' }}
-            exit={{ opacity: 0, y: -8, height: 0 }}
-            transition={{ duration: 0.25, ease: 'easeOut' }}
+            exit={motionEnabled ? { opacity: 0, y: -8, height: 0 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
             className="overflow-hidden"
           >
             <div className="glass flex items-start gap-3 rounded-2xl border-sage-strong/40 px-4 py-3 text-[13px] text-ink-soft">
@@ -869,10 +873,6 @@ export function StudentProfilePage() {
 
       {/* Profile header */}
       <section className="glass relative overflow-hidden rounded-[28px] p-5 sm:p-7">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-20 -top-24 h-60 w-60 rounded-full bg-sage-soft blur-2xl"
-        />
         <div className="relative flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
           <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
             <Avatar name={student.name} size="xl" />
@@ -926,11 +926,11 @@ export function StudentProfilePage() {
                 {examSummary?.latest ? (
                   <span
                     className="inline-flex items-center gap-1.5 rounded-full border border-line bg-input px-2.5 py-1 text-[11px] text-ink-soft"
-                    title={`${examSummary.latest.name} · ${formatDate(examSummary.latest.date)} · average ${examSummary.average}%`}
+                    title={`${examSummary.latest.name} · ${formatDate(examSummary.latest.date)}`}
                   >
                     <GraduationCap size={12} className="text-sage-strong" aria-hidden="true" />
-                    <span className="font-semibold tabular-nums text-ink">
-                      {examPercentage(examSummary.latest)}%
+                    <span className={`band ${BAND_CLASS[getScoreBand(examPercentage(examSummary.latest)).key]}`}>
+                      {getScoreBand(examPercentage(examSummary.latest)).label}
                     </span>
                     <span className="text-ink-mute">
                       latest exam · {examSummary.latest.cefrTag}
@@ -967,18 +967,10 @@ export function StudentProfilePage() {
                 ) : null}
                 {readiness ? (
                   <span
-                    className="inline-flex items-center gap-2 rounded-full border border-line bg-input px-2.5 py-1 text-[11px] text-ink-soft"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-line bg-input px-2.5 py-1 text-[11px] text-ink-soft"
                     title={`${student.level} → ${student.targetLevel} · ${readiness.detail}`}
                   >
-                    <span
-                      className="relative h-1.5 w-10 overflow-hidden rounded-full bg-sage-soft"
-                      aria-hidden="true"
-                    >
-                      <span
-                        className="absolute inset-y-0 left-0 rounded-full bg-sage-strong"
-                        style={{ width: `${readiness.percent}%` }}
-                      />
-                    </span>
+                    <GraduationCap size={12} className="text-sage-strong" aria-hidden="true" />
                     <span>{readiness.label}</span>
                   </span>
                 ) : null}
@@ -1093,12 +1085,18 @@ export function StudentProfilePage() {
       {/* Snapshot stats */}
       <section
         aria-label="Student snapshot"
-        className="stagger density-grid grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+        className="density-grid grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
       >
         <StatCard
-          label="Overall average"
-          value={averageScore === null ? '—' : `${averageScore}%`}
-          hint={overallBand ? overallBand.label : 'No assessments yet'}
+          label="Overall readiness"
+          value={
+            overallBand ? (
+              <span className={`band ${BAND_CLASS[overallBand.key]}`}>{overallBand.label}</span>
+            ) : (
+              '—'
+            )
+          }
+          hint={overallBand ? 'Qualitative band across scored sessions' : 'No assessments yet'}
           icon={TrendingUp}
         />
         <StatCard
@@ -1118,13 +1116,17 @@ export function StudentProfilePage() {
           icon={ClipboardList}
         />
         <StatCard
-          label="Latest score"
-          value={latestOverall === null ? '—' : `${latestOverall}%`}
+          label="Latest check-in"
+          value={
+            latestBand ? (
+              <span className={`band ${BAND_CLASS[latestBand.key]}`}>{latestBand.label}</span>
+            ) : (
+              '—'
+            )
+          }
           hint={
             latest
-              ? `${formatRelativeDate(latest.date)} · ${skillsForSession(latest).join(' + ')}${
-                  latestBand ? ` · ${latestBand.label}` : ''
-                }`
+              ? `${formatRelativeDate(latest.date)} · ${skillsForSession(latest).join(' + ')}`
               : 'Awaiting first session'
           }
           icon={Sparkles}
@@ -1132,7 +1134,11 @@ export function StudentProfilePage() {
         <StatCard
           label="Strongest skill"
           value={<span className="text-[24px] sm:text-[27px]">{strongest ? strongest.skill : '—'}</span>}
-          hint={strongest ? `${strongest.average}% average` : 'Log a few skills to compare'}
+          hint={
+            strongest
+              ? `${getScoreBand(strongest.average).label} · ${strongest.count} check-in${strongest.count === 1 ? '' : 's'}`
+              : 'Log a few skills to compare'
+          }
           icon={Award}
         />
       </section>
@@ -1177,7 +1183,7 @@ export function StudentProfilePage() {
                   <span className="text-[11px] text-ink-mute">
                     {isAttendanceOnly(session)
                       ? 'Attendance only'
-                      : `${sessionOverallPercentage(session)}%`}
+                      : getScoreBand(sessionOverallPercentage(session)).label}
                   </span>
                 </li>
               ))}
@@ -1186,7 +1192,7 @@ export function StudentProfilePage() {
 
           <p className="mt-auto pt-4 text-[11px] leading-relaxed text-ink-mute">
             Attendance rate counts present and late entries. Excused and absent entries never
-            affect score averages.
+            affect readiness trends.
           </p>
         </div>
 
@@ -1292,14 +1298,14 @@ export function StudentProfilePage() {
             <p className="mt-auto border-t border-line pt-3.5 text-[12px] leading-relaxed text-ink-soft">
               Strongest:{' '}
               <span className="font-medium text-ink">
-                {strongest.skill} ({strongest.average}%)
+                {strongest.skill} · {getScoreBand(strongest.average).label}
               </span>
               {focus.skill !== strongest.skill ? (
                 <>
                   {' '}
                   · Focus next:{' '}
                   <span className="font-medium text-ink">
-                    {focus.skill} ({focus.average}%)
+                    {focus.skill} · {getScoreBand(focus.average).label}
                   </span>
                 </>
               ) : null}
@@ -1332,41 +1338,33 @@ export function StudentProfilePage() {
       <section aria-label="Progress charts">
         <div className="glass card-pad flex h-full flex-col rounded-[28px]">
           <div>
-            <p className="eyebrow">Score trend</p>
+            <p className="eyebrow">Readiness trend</p>
             <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
               Progress over time
             </h2>
             <p className="mt-1 text-xs text-ink-mute">
               {effectiveTrendFilter === 'All'
-                ? 'Overall session percentage for every scored micro-assessment, oldest to newest.'
-                : `${effectiveTrendFilter} percentage in sessions that assessed it.`}
+                ? 'Overall readiness across every scored micro-assessment, oldest to newest.'
+                : `${effectiveTrendFilter} readiness in sessions that assessed it.`}
             </p>
           </div>
 
           {availableSkills.length > 0 ? (
-            <div className="mt-3.5 flex flex-wrap gap-1.5">
-              {(['All', ...availableSkills] as TrendFilter[]).map((option) => {
-                const active = effectiveTrendFilter === option
-                return (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={active}
-                    data-skill={option === 'All' ? undefined : option}
-                    onClick={() => setTrendFilter(option)}
-                    className={classNames(
-                      'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors duration-200',
-                      active
-                        ? 'border-transparent bg-sage-strong text-on-sage'
-                        : 'border-line bg-input text-ink-soft hover:border-line-strong hover:text-ink',
-                    )}
-                  >
+            <SegmentedControl<TrendFilter>
+              label="Filter trend by skill"
+              className="mt-3.5 w-fit max-w-full"
+              value={effectiveTrendFilter}
+              onChange={setTrendFilter}
+              options={(['All', ...availableSkills] as TrendFilter[]).map((option) => ({
+                id: option,
+                label: (
+                  <>
                     {option !== 'All' ? <SkillIcon skill={option} size={12} /> : null}
                     {option === 'All' ? 'All skills' : option}
-                  </button>
-                )
-              })}
-            </div>
+                  </>
+                ),
+              }))}
+            />
           ) : null}
 
           {trendData.length === 0 ? (
@@ -1396,14 +1394,6 @@ export function StudentProfilePage() {
                     dy={8}
                     minTickGap={18}
                   />
-                  <YAxis
-                    domain={[0, 100]}
-                    ticks={[0, 25, 50, 75, 100]}
-                    tick={{ fill: palette.axis, fontSize: 11 }}
-                    tickLine={false}
-                    axisLine={false}
-                    width={44}
-                  />
                   <Tooltip
                     content={<TrendTooltip />}
                     cursor={{ stroke: palette.axis, strokeDasharray: '4 4', strokeOpacity: 0.7 }}
@@ -1411,13 +1401,15 @@ export function StudentProfilePage() {
                   <Area
                     type="monotone"
                     dataKey="score"
-                    name="Percentage"
+                    name="Readiness"
                     stroke={palette.sage}
-                    strokeWidth={2.5}
+                    strokeWidth={2.25}
                     fill={`url(#${trendGradientId})`}
                     dot={{ r: 3.5, fill: palette.dotFill, stroke: palette.sage, strokeWidth: 2 }}
                     activeDot={{ r: 5.5, fill: palette.sage, stroke: palette.tooltipBg, strokeWidth: 2 }}
-                    animationDuration={800}
+                    isAnimationActive={motionEnabled}
+                    animationDuration={motionEnabled ? 220 : 0}
+                    animationEasing="ease-out"
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -1436,7 +1428,7 @@ export function StudentProfilePage() {
             </h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-mute">
               Only assessed / tracked skills are shown by default, with a first-vs-latest delta for
-              each one. Unassessed skills stay hidden (never 0%) until you choose{' '}
+              each one. Unassessed skills stay hidden until you choose{' '}
               <span className="font-medium text-ink-soft">Show all skills</span>.
             </p>
           </div>
@@ -1476,9 +1468,13 @@ export function StudentProfilePage() {
                   <span className="font-medium text-ink">{stat.skill}</span>
                   {delta ? (
                     <>
-                      <span className="text-ink-mute tabular-nums">{delta.first}%</span>
+                      <span className="text-ink-mute tabular-nums">
+                        {getScoreBand(delta.first).label}
+                      </span>
                       <ArrowRight size={10} className="text-ink-mute" aria-hidden="true" />
-                      <span className="font-semibold text-ink tabular-nums">{delta.latest}%</span>
+                      <span className="font-semibold text-ink">
+                        {getScoreBand(delta.latest).label}
+                      </span>
                       <span
                         className={classNames(
                           'inline-flex items-center gap-0.5 font-medium tabular-nums',
@@ -1488,7 +1484,7 @@ export function StudentProfilePage() {
                               ? 'text-danger'
                               : 'text-ink-mute',
                         )}
-                        title={`First tracked ${delta.first}% → latest ${delta.latest}% across ${delta.count} check-in${delta.count === 1 ? '' : 's'}`}
+                        title={`Tracked delta ${delta.delta > 0 ? '+' : ''}${delta.delta} across ${delta.count} check-in${delta.count === 1 ? '' : 's'}`}
                       >
                         {delta.delta > 0 ? (
                           <ArrowUpRight size={10} aria-hidden="true" />
@@ -1502,8 +1498,8 @@ export function StudentProfilePage() {
                       </span>
                     </>
                   ) : (
-                    <span className="font-semibold text-ink tabular-nums">
-                      {Math.round(stat.average)}%
+                    <span className="font-semibold text-ink">
+                      {getScoreBand(stat.average).label}
                     </span>
                   )}
                 </span>
@@ -1532,11 +1528,26 @@ export function StudentProfilePage() {
             ) : null}
           </div>
         ) : (
-          <div className="density-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {visibleSkillStats.map((item) => (
-              <SkillMapCard key={item.skill} skill={item.skill} sessions={ownSessions} stat={item} />
-            ))}
-          </div>
+          <motion.div
+            layout={motionEnabled}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+            className="density-grid grid gap-4 md:grid-cols-2 xl:grid-cols-3"
+          >
+            <AnimatePresence initial={false}>
+              {visibleSkillStats.map((item) => (
+                <motion.div
+                  key={item.skill}
+                  layout={motionEnabled}
+                  initial={motionEnabled ? { opacity: 0, y: 6 } : false}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={motionEnabled ? { opacity: 0, scale: 0.98 } : { opacity: 0 }}
+                  transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+                >
+                  <SkillMapCard skill={item.skill} sessions={ownSessions} stat={item} />
+                </motion.div>
+              ))}
+            </AnimatePresence>
+          </motion.div>
         )}
       </section>
 
@@ -1641,20 +1652,31 @@ export function StudentProfilePage() {
       </section>
 
       {/* Report card modal: Overall Progress + Daily Session, preview & PNG / Telegram actions */}
-      {exportOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
-          <button
-            type="button"
-            aria-label="Close report card preview"
-            onClick={closeExportModal}
-            className="absolute inset-0 cursor-default bg-[var(--overlay)] backdrop-blur-[3px]"
-          />
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="export-card-heading"
-            className="glass-strong relative z-10 flex max-h-[94vh] w-full max-w-[900px] flex-col overflow-hidden rounded-[28px]"
+      <AnimatePresence>
+        {exportOpen ? (
+          <motion.div
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+            initial={motionEnabled ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.18 : 0, ease: 'easeOut' }}
           >
+            <button
+              type="button"
+              aria-label="Close report card preview"
+              onClick={closeExportModal}
+              className="absolute inset-0 cursor-default bg-[var(--overlay)]"
+            />
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="export-card-heading"
+              initial={motionEnabled ? { opacity: 0, y: 10, scale: 0.99 } : false}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={motionEnabled ? { opacity: 0, y: 8, scale: 0.99 } : { opacity: 0 }}
+              transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+              className="glass-strong relative z-10 flex max-h-[94vh] w-full max-w-[900px] flex-col overflow-hidden rounded-[28px]"
+            >
             <div className="flex items-start justify-between gap-3 border-b border-line px-5 py-4 sm:px-6">
               <div className="min-w-0">
                 <p className="eyebrow">Reports &amp; Telegram</p>
@@ -1665,8 +1687,8 @@ export function StudentProfilePage() {
                   Report card preview
                 </h2>
                 <p className="mt-1 max-w-xl text-[12px] leading-snug text-ink-mute">
-                  Two matte-glass cards: Overall Progress and Daily Session. Only assessed skills
-                  appear. Internal error flags stay hidden unless you explicitly switch them on.
+                  Overall Progress or Daily Session. Only assessed skills appear. Private notes
+                  and error flags stay hidden unless you turn them on in Options.
                 </p>
               </div>
               <button
@@ -1683,94 +1705,163 @@ export function StudentProfilePage() {
             <div className="min-h-0 flex-1 overflow-auto bg-[var(--canvas)]/55 px-3 py-4 sm:px-6">
               <div className="mx-auto flex w-full max-w-[760px] flex-col gap-2.5 pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div
-                    role="group"
-                    aria-label="Report card type"
-                    className="segmented w-auto"
-                  >
-                    {(
-                      [
-                        { id: 'overall', label: 'Overall progress' },
-                        { id: 'daily', label: 'Daily session' },
-                      ] as Array<{ id: ExportMode; label: string }>
-                    ).map((mode) => (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        aria-pressed={exportMode === mode.id}
-                        disabled={mode.id === 'daily' && ownSessions.length === 0}
-                        title={
-                          mode.id === 'daily' && ownSessions.length === 0
+                  <SegmentedControl<ExportMode>
+                    layoutId="student-export-mode"
+                    label="Report card type"
+                    className="w-auto"
+                    value={exportMode}
+                    onChange={(mode) => {
+                      setExportMode(mode)
+                      setShareNote(null)
+                      setExportError(null)
+                      setRecapCopied(false)
+                      if (mode === 'daily' && !selectedSessionId && ownSessions[0]) {
+                        setSelectedSessionId(ownSessions[0].id)
+                      }
+                    }}
+                    options={[
+                      {
+                        id: 'overall',
+                        label: 'Overall progress',
+                        className: 'px-3 py-1.5 text-[12px]',
+                      },
+                      {
+                        id: 'daily',
+                        label: 'Daily session',
+                        disabled: ownSessions.length === 0,
+                        title:
+                          ownSessions.length === 0
                             ? 'Log a session to build a daily report'
-                            : undefined
-                        }
-                        onClick={() => {
-                          setExportMode(mode.id)
-                          setShareNote(null)
-                          setExportError(null)
-                          setRecapCopied(false)
-                          if (mode.id === 'daily' && !selectedSessionId && ownSessions[0]) {
-                            setSelectedSessionId(ownSessions[0].id)
-                          }
-                        }}
-                        className={classNames(
-                          'px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-45',
-                        )}
-                      >
-                        {mode.label}
-                      </button>
-                    ))}
-                  </div>
+                            : undefined,
+                        className: 'px-3 py-1.5 text-[12px]',
+                      },
+                    ]}
+                  />
 
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-[11px] font-medium text-ink-mute">Language</span>
-                    <div role="group" aria-label="Report language" className="segmented w-auto">
-                      {(['en', 'my'] as ShareLang[]).map((lang) => (
-                        <button
-                          key={lang}
-                          type="button"
-                          aria-pressed={shareLang === lang}
-                          onClick={() => {
-                            setShareLang(lang)
-                            setShareNote(null)
-                            setExportError(null)
-                            setRecapCopied(false)
-                            setImageCopied(false)
-                          }}
-                          className={classNames(
-                            'px-3 py-1.5 text-[12px]',
-                            lang === 'my' && 'font-myanmar my-safe',
-                          )}
-                        >
-                          {SHARE_LANG_LABELS[lang]}
-                        </button>
-                      ))}
-                    </div>
-                    <span className="text-[11px] font-medium text-ink-mute">PNG size</span>
-                    <div role="group" aria-label="PNG export scale" className="segmented w-auto">
-                      {([1, 2] as const).map((scale) => (
-                        <button
-                          key={scale}
-                          type="button"
-                          aria-pressed={exportScale === scale}
-                          onClick={() => {
-                            setExportScale(scale)
-                            setShareNote(null)
-                            setExportError(null)
-                          }}
-                          title={
-                            scale === 2
-                              ? 'Sharper 2× PNG — best for Telegram & printing'
-                              : 'Smaller 1× PNG — faster to share'
-                          }
-                          className="px-2.5 py-1.5 text-[12px] tabular-nums"
-                        >
-                          {scale}×
-                        </button>
-                      ))}
-                    </div>
+                    <SegmentedControl<ShareLang>
+                      layoutId="student-export-lang"
+                      label="Report language"
+                      className="w-auto"
+                      value={shareLang}
+                      onChange={(lang) => {
+                        setShareLang(lang)
+                        setShareNote(null)
+                        setExportError(null)
+                        setRecapCopied(false)
+                        setImageCopied(false)
+                      }}
+                      options={(['en', 'my'] as ShareLang[]).map((lang) => ({
+                        id: lang,
+                        label: SHARE_LANG_LABELS[lang],
+                        className: classNames(
+                          'px-3 py-1.5 text-[12px]',
+                          lang === 'my' && 'font-myanmar my-safe',
+                        ),
+                      }))}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setExportOptionsOpen((value) => !value)}
+                      aria-expanded={exportOptionsOpen}
+                      className="btn btn-soft px-2.5 py-1.5 text-[12px]"
+                    >
+                      <SlidersHorizontal size={13} aria-hidden="true" />
+                      Options
+                    </button>
                   </div>
                 </div>
+
+                <AnimatePresence initial={false}>
+                  {exportOptionsOpen ? (
+                    <motion.div
+                      initial={motionEnabled ? { opacity: 0, height: 0 } : false}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={motionEnabled ? { opacity: 0, height: 0 } : { opacity: 0 }}
+                      transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="grid gap-2 rounded-2xl border border-line bg-input p-3 sm:grid-cols-2">
+                        <div className="flex items-center justify-between gap-3 sm:col-span-2">
+                          <span className="text-[12px] text-ink-soft">PNG export size</span>
+                          <SegmentedControl<'1' | '2'>
+                            layoutId="student-export-scale"
+                            label="PNG export scale"
+                            className="w-auto"
+                            value={exportScale === 2 ? '2' : '1'}
+                            onChange={(next) => {
+                              setExportScale(next === '2' ? 2 : 1)
+                              setShareNote(null)
+                              setExportError(null)
+                            }}
+                            options={[
+                              {
+                                id: '1',
+                                label: '1×',
+                                title: 'Smaller 1× PNG — faster to share',
+                                className: 'px-2.5 py-1.5 text-[12px] tabular-nums',
+                              },
+                              {
+                                id: '2',
+                                label: '2×',
+                                title: 'Sharper 2× PNG — best for Telegram & printing',
+                                className: 'px-2.5 py-1.5 text-[12px] tabular-nums',
+                              },
+                            ]}
+                          />
+                        </div>
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-glass-strong px-3 py-2">
+                          <span className="text-[12px] leading-snug text-ink-soft">
+                            Include private teacher notes
+                            {!historyNotesAvailable ? ' (none saved)' : ''}
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={includeNotes}
+                            disabled={!historyNotesAvailable}
+                            onChange={(event) => {
+                              setIncludeNotes(event.target.checked)
+                              setShareNote(null)
+                            }}
+                            className="h-4 w-4 shrink-0 accent-[var(--sage-strong)] disabled:opacity-40"
+                          />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-glass-strong px-3 py-2">
+                          <span className="text-[12px] leading-snug text-ink-soft">
+                            Include internal error flags ({activeFlagList.length} flagged)
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={includeFlags}
+                            onChange={(event) => {
+                              setIncludeFlags(event.target.checked)
+                              setShareNote(null)
+                            }}
+                            className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
+                          />
+                        </label>
+                        {exportMode === 'overall' ? (
+                          <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-glass-strong px-3 py-2 sm:col-span-2">
+                            <span className="text-[12px] leading-snug text-ink-soft">
+                              Include recent homework status &amp; feedback (
+                              {reportHomeworkItems.length} tracked)
+                            </span>
+                            <input
+                              type="checkbox"
+                              checked={includeHomework}
+                              onChange={(event) => {
+                                setIncludeHomework(event.target.checked)
+                                setShareNote(null)
+                              }}
+                              className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
+                            />
+                          </label>
+                        ) : null}
+                      </div>
+                    </motion.div>
+                  ) : null}
+                </AnimatePresence>
 
                 {exportMode === 'daily' ? (
                   <label className="flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft sm:flex-row sm:items-center sm:gap-2.5">
@@ -1800,63 +1891,15 @@ export function StudentProfilePage() {
                   </label>
                 ) : null}
 
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
-                    <span className="text-[12px] leading-snug text-ink-soft">
-                      Include private teacher notes on the card
-                      {!historyNotesAvailable ? ' (none saved)' : ''}
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={includeNotes}
-                      disabled={!historyNotesAvailable}
-                      onChange={(event) => {
-                        setIncludeNotes(event.target.checked)
-                        setShareNote(null)
-                      }}
-                      className="h-4 w-4 shrink-0 accent-[var(--sage-strong)] disabled:opacity-40"
-                    />
-                  </label>
-                  <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
-                    <span className="text-[12px] leading-snug text-ink-soft">
-                      Include internal error flags{' '}
-                      <span className="text-ink-mute">
-                        ({activeFlagList.length} flagged · off by default)
-                      </span>
-                    </span>
-                    <input
-                      type="checkbox"
-                      checked={includeFlags}
-                      onChange={(event) => {
-                        setIncludeFlags(event.target.checked)
-                        setShareNote(null)
-                      }}
-                      className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
-                    />
-                  </label>
-                  {exportMode === 'overall' ? (
-                    <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-2.5">
-                      <span className="text-[12px] leading-snug text-ink-soft">
-                        Include recent homework status &amp; feedback{' '}
-                        <span className="text-ink-mute">
-                          ({reportHomeworkItems.length} tracked)
-                        </span>
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={includeHomework}
-                        onChange={(event) => {
-                          setIncludeHomework(event.target.checked)
-                          setShareNote(null)
-                        }}
-                        className="h-4 w-4 shrink-0 accent-[var(--sage-strong)]"
-                      />
-                    </label>
-                  ) : null}
-                </div>
               </div>
 
               <div className="overflow-x-auto pb-2">
+                <motion.div
+                  key={`${exportMode}-${shareLang}`}
+                  initial={motionEnabled ? { opacity: 0 } : false}
+                  animate={{ opacity: 1 }}
+                  transition={{ duration: motionEnabled ? 0.18 : 0, ease: 'easeOut' }}
+                >
                 {exportMode === 'overall' ? (
                   <ReportCard
                     key="overall"
@@ -1871,7 +1914,6 @@ export function StudentProfilePage() {
                     includeNotes={includeNotes && Boolean(student.notes)}
                     includeFlags={includeFlags}
                     updatedLabel={latest ? formatDate(latest.date) : formatDate(student.joinedAt)}
-                    averageScore={averageScore}
                     sessionsCount={scored.length}
                     attendanceRate={attendance.rate}
                     assessedSkills={assessedSkills.map((stat) => ({
@@ -1922,6 +1964,7 @@ export function StudentProfilePage() {
                     flaggedErrors={dailySession?.flaggedErrors ?? []}
                   />
                 )}
+                </motion.div>
               </div>
             </div>
 
@@ -1998,9 +2041,10 @@ export function StudentProfilePage() {
                 </button>
               </div>
             </div>
-          </div>
-        </div>
-      ) : null}
+            </motion.div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
 
       <StudentProfileEditDialog
         open={profileEditOpen}
@@ -2015,11 +2059,11 @@ export function StudentProfilePage() {
           {recapCopied || imageCopied ? (
             <motion.div
               role="status"
-              initial={{ opacity: 0, y: 12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.97 }}
-              transition={{ duration: 0.2, ease: 'easeOut' }}
-              className="glass-strong flex items-center gap-2 rounded-full border-sage-strong/35 px-4 py-2.5 text-[12.5px] font-medium text-ink shadow-matte"
+              initial={motionEnabled ? { opacity: 0, y: 8 } : false}
+              animate={{ opacity: 1, y: 0 }}
+              exit={motionEnabled ? { opacity: 0, y: 8 } : { opacity: 0 }}
+              transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+              className="glass-strong flex items-center gap-2 rounded-full border-sage-strong/35 px-4 py-2.5 text-[12.5px] font-medium text-ink"
             >
               <CheckCircle2 size={15} className="text-sage-strong" aria-hidden="true" />
               {imageCopied && !recapCopied

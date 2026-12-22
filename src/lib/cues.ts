@@ -1,4 +1,5 @@
 import type { AttendanceStatus, Skill, SessionLog, SubskillCheck } from '../types'
+import { formatBand } from '../data/cefr'
 import {
   RECAP_LABELS,
   REPORT_COPY,
@@ -132,7 +133,6 @@ export interface ProgressCaptionInput {
   studentName: string
   level: string
   targetLevel: string
-  average: number | null
   strengths: string[]
   target: string | null
   lang?: ShareLang
@@ -143,7 +143,6 @@ export function buildProgressCaption({
   studentName,
   level,
   targetLevel,
-  average,
   strengths,
   target,
   lang = 'en',
@@ -153,7 +152,6 @@ export function buildProgressCaption({
     `${copy.caption.progressHeading}: ${studentName}`,
     copy.caption.levelLine(level, targetLevel),
   ]
-  if (average !== null) lines.push(`${copy.caption.average}: ${average}%`)
   if (strengths.length > 0) {
     lines.push(`${copy.caption.strengths}: ${strengths.slice(0, 3).join(', ')}`)
   }
@@ -203,7 +201,7 @@ export function buildDailyCaption({
   if (skills.length > 0) {
     lines.push(
       `${copy.caption.skills}: ${skills
-        .map((item) => `${skillLabel(item.skill, lang)} ${item.percentage}%`)
+        .map((item) => `${skillLabel(item.skill, lang)} ${formatBand(item.percentage)}`)
         .join(' · ')}`,
     )
   }

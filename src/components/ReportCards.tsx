@@ -1,4 +1,5 @@
 import { forwardRef, type CSSProperties, type ReactNode } from 'react'
+import { formatBand } from '../data/cefr'
 import { REPORT_COPY, skillLabel, type ShareLang } from '../lib/i18n'
 import type { AttendanceStatus, HomeworkStatus, Skill, Student, SchoolTag } from '../types'
 
@@ -30,7 +31,6 @@ export interface OverallReportCardProps {
   includeNotes: boolean
   includeFlags: boolean
   updatedLabel: string
-  averageScore: number | null
   sessionsCount: number
   attendanceRate: number | null
   assessedSkills: Array<{ skill: Skill; average: number }>
@@ -94,21 +94,19 @@ const cardShell: CSSProperties = {
   margin: '0 auto',
   padding: 44,
   boxSizing: 'border-box',
-  borderRadius: 34,
+  borderRadius: 24,
   position: 'relative',
   overflow: 'hidden',
-  background:
-    'radial-gradient(460px 280px at 0% 0%, rgba(154,184,156,0.30), transparent 64%), radial-gradient(460px 280px at 100% 4%, rgba(236,178,164,0.26), transparent 62%), radial-gradient(480px 300px at 52% 100%, rgba(186,166,226,0.24), transparent 64%), linear-gradient(135deg, #fbf8f2 0%, #f2f6f0 52%, #f6f0f7 100%)',
+  background: '#faf9f5',
   color: '#2b3038',
-  border: '1px solid rgba(255,255,255,0.72)',
-  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85)',
+  border: '1px solid rgba(70,76,68,0.16)',
 }
 
 const matteCard: CSSProperties = {
-  borderRadius: 20,
-  border: '1px solid rgba(70,76,68,0.12)',
-  background: 'rgba(255,253,248,0.72)',
-  padding: '15px 18px',
+  borderRadius: 14,
+  border: '1px solid rgba(70,76,68,0.13)',
+  background: '#fdfcf9',
+  padding: '14px 16px',
 }
 
 const eyebrowStyle: CSSProperties = {
@@ -158,6 +156,7 @@ function SkillMeter({
   lang: ShareLang
 }) {
   const color = REPORT_SKILL_COLORS[skill]
+  const bandLabel = formatBand(value)
   return (
     <div>
       <div
@@ -171,26 +170,27 @@ function SkillMeter({
         }}
       >
         <span style={{ color: '#333a36', ...safeType(lang, 1.3, '0.06em') }}>
-            {skillLabel(skill, lang)}
-          </span>
-        <span style={{ color, fontWeight: 700, ...safeType(lang, 1.3, '0.06em') }}>{value}%</span>
+          {skillLabel(skill, lang)}
+        </span>
+        <span style={{ color, fontWeight: 600, ...safeType(lang, 1.3, '0.06em') }}>
+          {bandLabel}
+        </span>
       </div>
       <div
         style={{
           marginTop: 6,
-          height: 8,
+          height: 5,
           borderRadius: 999,
           background: 'rgba(70,76,68,0.10)',
           overflow: 'hidden',
-          border: '1px solid rgba(70,76,68,0.06)',
         }}
       >
         <div
           style={{
-            width: `${Math.max(0, Math.min(100, value))}%`,
+            width: `${Math.max(12, Math.min(100, value))}%`,
             height: '100%',
             borderRadius: 999,
-            background: `linear-gradient(90deg, ${color} 0%, ${color}cc 100%)`,
+            background: color,
           }}
         />
       </div>
@@ -266,8 +266,7 @@ function ReportHeader({
             borderRadius: 15,
             overflow: 'hidden',
             background: '#f2eee2',
-            border: '1px solid rgba(84,118,83,0.30)',
-            boxShadow: '0 6px 16px rgba(84,118,83,0.18)',
+            border: '1px solid rgba(84,118,83,0.22)',
           }}
         >
           {/* Same cream-and-sage SayarLog mark as the app header (PWA icon file
@@ -602,15 +601,11 @@ function OverallBody(props: OverallReportCardProps) {
         style={{
           marginTop: 22,
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
           gap: 10,
         }}
       >
         {[
-          {
-            label: copy.overallAverage,
-            value: props.averageScore === null ? '—' : `${props.averageScore}%`,
-          },
           { label: copy.sessionsLogged, value: String(props.sessionsCount) },
           {
             label: copy.keyStrengths,
@@ -681,19 +676,10 @@ function OverallBody(props: OverallReportCardProps) {
                     justifyContent: 'flex-end',
                   }}
                 >
-                  <span
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      color: isLatest ? '#3f5a3d' : '#6b7280',
-                    }}
-                  >
-                    {point.score}%
-                  </span>
                   <div
                     style={{
                       width: '100%',
-                      height: 86,
+                      height: 110,
                       display: 'flex',
                       alignItems: 'flex-end',
                       justifyContent: 'center',
@@ -705,9 +691,7 @@ function OverallBody(props: OverallReportCardProps) {
                         minWidth: 18,
                         height: `${Math.max(7, Math.min(100, point.score))}%`,
                         borderRadius: '9px 9px 4px 4px',
-                        background: isLatest
-                          ? 'linear-gradient(180deg, #86a683 0%, #547653 100%)'
-                          : 'linear-gradient(180deg, #c3d4c1 0%, #a9bfa6 100%)',
+                        background: isLatest ? '#547653' : '#c3d4c1',
                       }}
                     />
                   </div>
@@ -1133,19 +1117,6 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
   const copy = REPORT_COPY[props.lang]
   return (
     <div ref={ref} lang={props.lang} style={{ ...cardShell, fontFamily: props.fontFamily }}>
-      <div
-        aria-hidden="true"
-        style={{
-          position: 'absolute',
-          width: 220,
-          height: 220,
-          borderRadius: 999,
-          right: -70,
-          top: -90,
-          background: 'rgba(154,184,156,0.20)',
-          filter: 'blur(6px)',
-        }}
-      />
       <div style={{ position: 'relative' }}>
         <ReportHeader
           copy={copy}

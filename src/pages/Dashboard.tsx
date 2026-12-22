@@ -55,7 +55,6 @@ import { OnboardingTutorial } from '../components/OnboardingTutorial'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
-import { SayarBot, type SayarBotState } from '../components/SayarBot'
 import { SchoolCard } from '../components/SchoolCard'
 import { SourceFilterPills } from '../components/SourceFilterPills'
 import { StatCard, type CardTint } from '../components/StatCard'
@@ -89,7 +88,7 @@ const PRIORITY_LABEL = 'Priority learner'
 
 export function DashboardPage() {
   const { students, schools, sessions, status, backend } = useData()
-  const { schoolTags } = usePreferences()
+  const { schoolTags, motionEnabled } = usePreferences()
   const navigate = useNavigate()
   const streak = useMemo(
     () => teachingDayStreak(sessions, schools, students),
@@ -341,21 +340,6 @@ export function DashboardPage() {
     [suggestionStudent, sessions, todayIso],
   )
 
-  const botState: SayarBotState = flash?.classLogged
-    ? 'celebrate'
-    : homeworkSummary.pending > 0
-      ? 'carryover'
-      : 'idle'
-  const botMessage = flash?.classLogged
-    ? `Class register saved — ${flash.classLogged} student${flash.classLogged === 1 ? '' : 's'} updated.`
-    : homeworkSummary.overdue > 0
-      ? `${homeworkSummary.overdue} homework item${homeworkSummary.overdue === 1 ? '' : 's'} overdue across your students.`
-      : homeworkSummary.pending > 0
-        ? `${homeworkSummary.pending} homework item${homeworkSummary.pending === 1 ? '' : 's'} waiting for review.`
-        : dashboardSuggestion
-          ? `Next up for ${suggestionStudent?.name.split(' ')[0] ?? 'a learner'}: “${dashboardSuggestion.topic}”.`
-          : undefined
-
   const closeDialog = useCallback(() => setDialogOpen(false), [])
 
   if (status === 'loading') {
@@ -423,52 +407,72 @@ export function DashboardPage() {
       />
 
       {students.length > 0 ? (
-        <SayarBot
-          state={botState}
-          message={botMessage}
-          prompts={[
-            {
-              id: 'dashboard-suggest',
-              label: 'Suggest next topic',
-              icon: <Lightbulb size={12} aria-hidden="true" />,
-              disabled: !suggestionStudent,
-              title: suggestionStudent
-                ? `Open /log for ${suggestionStudent.name} with the suggested next topic`
-                : 'Add a student first',
-              onClick: () => {
+        <div className="flex flex-wrap items-center gap-2">
+          {dashboardSuggestion && suggestionStudent ? (
+            <p className="min-w-0 flex-1 truncate text-[12px] text-ink-mute">
+              <Lightbulb size={12} className="mr-1 inline text-sage-strong" aria-hidden="true" />
+              Next up for{' '}
+              <span className="font-medium text-ink-soft">
+                {suggestionStudent.name.split(' ')[0]}
+              </span>
+              : {dashboardSuggestion.topic}
+            </p>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!suggestionStudent}
+              title={
+                suggestionStudent
+                  ? `Open /log for ${suggestionStudent.name} with the suggested next topic`
+                  : 'Add a student first'
+              }
+              onClick={() => {
                 if (suggestionStudent) navigate(`/log?student=${suggestionStudent.id}`)
-              },
-            },
-            {
-              id: 'dashboard-carryover',
-              label: 'Jump to carryover',
-              icon: <RotateCcw size={12} aria-hidden="true" />,
-              disabled: !carryoverStudent,
-              title: carryoverStudent
-                ? `Open /log for ${carryoverStudent.name} at the carryover strip`
-                : 'Nothing to carry over yet',
-              onClick: () => {
+              }}
+              className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
+            >
+              <Lightbulb size={12} aria-hidden="true" />
+              Suggest next topic
+            </button>
+            <button
+              type="button"
+              disabled={!carryoverStudent}
+              title={
+                carryoverStudent
+                  ? `Open /log for ${carryoverStudent.name} at the carryover strip`
+                  : 'Nothing to carry over yet'
+              }
+              onClick={() => {
                 if (carryoverStudent) {
                   navigate(`/log?student=${carryoverStudent.id}#log-carryover`)
                 }
-              },
-            },
-            {
-              id: 'dashboard-export',
-              label: 'Export PNG',
-              icon: <Download size={12} aria-hidden="true" />,
-              disabled: !suggestionStudent,
-              title: suggestionStudent
-                ? `Open the progress card export for ${suggestionStudent.name}`
-                : 'Add a student first',
-              onClick: () => {
+              }}
+              className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
+            >
+              <RotateCcw size={12} aria-hidden="true" />
+              Jump to carryover
+            </button>
+            <button
+              type="button"
+              disabled={!suggestionStudent}
+              title={
+                suggestionStudent
+                  ? `Open the progress card export for ${suggestionStudent.name}`
+                  : 'Add a student first'
+              }
+              onClick={() => {
                 if (suggestionStudent) {
                   navigate(`/students/${suggestionStudent.id}?export=overall`)
                 }
-              },
-            },
-          ]}
-        />
+              }}
+              className="btn btn-ghost px-2.5 py-1.5 text-[11.5px]"
+            >
+              <Download size={12} aria-hidden="true" />
+              Export PNG
+            </button>
+          </div>
+        </div>
       ) : null}
 
       {homeworkSummary.pending > 0 ? (
@@ -519,7 +523,7 @@ export function DashboardPage() {
       {/* Overview */}
       <section
         aria-label="Programme overview"
-        className="stagger density-grid grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5"
+        className="density-grid grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5"
       >
         <StatCard
           label="Students"
@@ -571,17 +575,17 @@ export function DashboardPage() {
           ariaLabel={`Sessions logged: ${sessions.length}. Open session history.`}
         />
         <StatCard
-          label="Average score"
-          value={overview.overallAverage === null ? '—' : `${overview.overallAverage}%`}
+          label="Overall readiness"
+          value={overallBand ? overallBand.label : '—'}
           tint="plum"
           hint={
             overallBand
-              ? `${overallBand.label} overall · ${overview.scoredCount} assessment${overview.scoredCount === 1 ? '' : 's'}`
-              : 'Log a session to see the average'
+              ? `Qualitative band · ${overview.scoredCount} assessment${overview.scoredCount === 1 ? '' : 's'}`
+              : 'Log a scored session to see the band'
           }
           icon={TrendingUp}
           onClick={() => setSummaryOpen(true)}
-          ariaLabel={`Average score: ${overview.overallAverage === null ? 'not available' : `${overview.overallAverage}%`}. Open Progress Summary.`}
+          ariaLabel={`Overall readiness: ${overallBand ? overallBand.label : 'not available'}. Open Progress Summary.`}
         />
       </section>
 
@@ -777,7 +781,7 @@ export function DashboardPage() {
             No groups under {resolveSchoolTag(activeSource, schoolTags).label}. Clear the school-tag filter to see every group.
           </p>
         ) : (
-          <div className="stagger density-grid grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="density-grid grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {filteredSchoolSummaries.map((summary, index) => (
               <SchoolCard
                 key={summary.school.id}
@@ -1076,7 +1080,7 @@ export function DashboardPage() {
             }
           />
         ) : (
-          <div className="stagger density-grid grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+          <div className="density-grid grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
             {filteredStudents.map((student, index) => (
               <StudentCard
                 key={student.id}
@@ -1099,10 +1103,10 @@ export function DashboardPage() {
         {summaryOpen ? (
           <motion.div
             className="fixed inset-0 z-50 flex justify-end"
-            initial={{ opacity: 0 }}
+            initial={motionEnabled ? { opacity: 0 } : false}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: motionEnabled ? 0.18 : 0 }}
           >
             <button
               type="button"
@@ -1114,11 +1118,11 @@ export function DashboardPage() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="summary-heading"
-              initial={{ x: '100%' }}
+              initial={motionEnabled ? { x: '100%' } : false}
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
-              transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-              className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-line bg-[var(--glass-strong)] p-5 shadow-matte backdrop-blur-2xl sm:p-6"
+              transition={{ duration: motionEnabled ? 0.22 : 0, ease: 'easeOut' }}
+              className="relative z-10 flex h-full w-full max-w-md flex-col overflow-y-auto border-l border-line bg-[var(--glass-strong)] p-5 sm:p-6"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
@@ -1147,18 +1151,19 @@ export function DashboardPage() {
 
               <div className="mt-5 grid grid-cols-2 gap-2.5">
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
-                  <p className="detail-label">Overall average</p>
-                  <p
-                    className={classNames(
-                      'mt-1 font-display text-[28px] font-semibold leading-none tabular-nums',
-                      overallBand ? BAND_CLASS[overallBand.key] : 'text-ink',
+                  <p className="detail-label">Overall readiness</p>
+                  <p className="mt-1.5 font-display text-[22px] font-semibold leading-tight text-ink">
+                    {overallBand ? (
+                      <span className={`band ${BAND_CLASS[overallBand.key]}`}>
+                        {overallBand.label}
+                      </span>
+                    ) : (
+                      '—'
                     )}
-                  >
-                    {overview.overallAverage === null ? '—' : `${overview.overallAverage}%`}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
                     {overallBand
-                      ? `${overallBand.label} · ${overview.scoredCount} scored`
+                      ? `${overview.scoredCount} scored assessment${overview.scoredCount === 1 ? '' : 's'}`
                       : 'No assessed sessions yet'}
                   </p>
                 </div>
@@ -1192,31 +1197,30 @@ export function DashboardPage() {
               </div>
 
               <div className="mt-5">
-                <p className="detail-label">Skill averages</p>
+                <p className="detail-label">Skill status</p>
                 {overview.overallAverage === null ? (
                   <p className="mt-2 rounded-2xl border border-dashed border-line px-3.5 py-3 text-[12.5px] leading-relaxed text-ink-mute">
-                    Log a scored session to build the skill averages.
+                    Log a scored session to see each skill’s qualitative status.
                   </p>
                 ) : (
-                  <ul className="mt-2 space-y-2.5">
-                    {summarySkills.map((stat) => (
-                      <li key={stat.skill} style={skillStyle(stat.skill)}>
-                        <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
+                  <ul className="mt-2 space-y-2">
+                    {summarySkills.map((stat) => {
+                      const band = stat.average === null ? null : getScoreBand(stat.average)
+                      return (
+                        <li
+                          key={stat.skill}
+                          style={skillStyle(stat.skill)}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-[12.5px]"
+                        >
                           <span className="font-medium text-ink-soft">{stat.skill}</span>
-                          <span className="font-semibold tabular-nums text-[var(--skill-color)]">
-                            {stat.average === null ? 'Unassessed' : `${stat.average}%`}
-                          </span>
-                        </div>
-                        <div className="mt-1 h-2 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--skill-color)_16%,transparent)]">
-                          {stat.average === null ? null : (
-                            <div
-                              className="h-full rounded-full bg-[var(--skill-color)]"
-                              style={{ width: `${stat.average}%` }}
-                            />
+                          {band ? (
+                            <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
+                          ) : (
+                            <span className="unassessed-label">Unassessed</span>
                           )}
-                        </div>
-                      </li>
-                    ))}
+                        </li>
+                      )
+                    })}
                   </ul>
                 )}
               </div>

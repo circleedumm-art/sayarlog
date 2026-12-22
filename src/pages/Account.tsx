@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { PageTransition } from '../components/PageTransition'
+import { SegmentedControl } from '../components/SegmentedControl'
 import { SyncStatusBadge } from '../components/SyncStatusBadge'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
@@ -378,38 +379,40 @@ export function AccountPage() {
             offline without an account at all.
           </p>
 
-          <div
-            role="group"
-            aria-label="Sign-in method"
-            className="segmented mt-4 w-full sm:w-auto"
-          >
-            <button
-              type="button"
-              aria-pressed={method === 'email'}
-              onClick={() => {
-                setMethod('email')
-                setAuthNote(null)
-              }}
-              className="flex-1 sm:flex-none"
-            >
-              <Mail size={13} aria-hidden="true" />
-              Email &amp; password
-            </button>
-            <button
-              type="button"
-              aria-pressed={method === 'google'}
-              onClick={() => {
-                setMethod('google')
-                setAuthNote(null)
-              }}
-              className="flex-1 sm:flex-none"
-            >
-              <span aria-hidden="true" className="font-display text-[12px] font-bold">
-                G
-              </span>
-              Google
-            </button>
-          </div>
+          <SegmentedControl<AuthMethod>
+            layoutId="account-signin-method"
+            label="Sign-in method"
+            className="mt-4 w-full sm:w-auto"
+            value={method}
+            onChange={(next) => {
+              setMethod(next)
+              setAuthNote(null)
+            }}
+            options={[
+              {
+                id: 'email',
+                label: (
+                  <>
+                    <Mail size={13} aria-hidden="true" />
+                    Email &amp; password
+                  </>
+                ),
+                className: 'flex-1 sm:flex-none',
+              },
+              {
+                id: 'google',
+                label: (
+                  <>
+                    <span aria-hidden="true" className="font-display text-[12px] font-bold">
+                      G
+                    </span>
+                    Google
+                  </>
+                ),
+                className: 'flex-1 sm:flex-none',
+              },
+            ]}
+          />
 
           {method === 'email' ? (
             <form onSubmit={handleEmailAuth} className="mt-4 space-y-3">

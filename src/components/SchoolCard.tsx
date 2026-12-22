@@ -14,7 +14,7 @@ interface SchoolCardProps {
 
 /** Compact matte card for a manually managed school / class. */
 export function SchoolCard({ summary, active, tint = 'sage', onSelect }: SchoolCardProps) {
-  const { school, studentCount, average, sessionCount, attendanceRate } = summary
+  const { school, studentCount, sessionCount, attendanceRate } = summary
 
   return (
     <button
@@ -74,9 +74,7 @@ export function SchoolCard({ summary, active, tint = 'sage', onSelect }: SchoolC
         </span>
         <span className="flex items-center gap-1.5 text-ink-mute">
           <span className="pr-6">
-            {average === null
-              ? `${sessionCount} entr${sessionCount === 1 ? 'y' : 'ies'}`
-              : `Avg ${average}% · ${sessionCount} session${sessionCount === 1 ? '' : 's'}`}
+            {`${sessionCount} session${sessionCount === 1 ? '' : 's'}`}
             {attendanceRate !== null ? ` · ${attendanceRate}% present` : ''}
           </span>
           <span className="card-chevron card-chevron-corner h-6 w-6" aria-hidden="true">

@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { Check, ChevronDown, Plus, RotateCcw, X } from 'lucide-react'
 import type { Skill } from '../types'
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
@@ -11,7 +12,9 @@ import {
   type SubskillDraftItem,
 } from '../data/subskillChecklists'
 import { skillStyle } from '../data/skills'
+import { usePreferences } from '../lib/preferences'
 import { classNames } from '../lib/utils'
+import { OverflowMenu } from './OverflowMenu'
 import { SkillIcon } from './SkillIcon'
 import { TrafficLightControl } from './TrafficLight'
 
@@ -34,12 +37,14 @@ export function SkillChecklistSection({
   onChange,
   onReset,
 }: SkillChecklistSectionProps) {
+  const { motionEnabled } = usePreferences()
   const [customPrompt, setCustomPrompt] = useState('')
   const [showMore, setShowMore] = useState(false)
   const [showSuggestions, setShowSuggestions] = useState(false)
   const summary = draftSkillSummary(items)
   const suggestions = CEFR_SUGGESTIONS[skill][band]
   const scoreBand = percentage === null ? null : getScoreBand(percentage)
+  const morphTransition = { duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' as const }
   const checkedItems = items.filter((item) => item.checked)
   const hiddenItems = items.filter((item) => !item.checked)
 
@@ -86,8 +91,10 @@ export function SkillChecklistSection({
   const renderItem = (item: SubskillDraftItem) => {
     const unrated = item.checked && item.rating === null
     return (
-      <li
+      <motion.li
         key={item.id}
+        layout={motionEnabled}
+        transition={morphTransition}
         className={classNames(
           'rounded-2xl border px-3 py-2.5 transition-colors duration-200',
           item.checked
@@ -156,7 +163,7 @@ export function SkillChecklistSection({
             ) : null}
           </div>
         </div>
-      </li>
+      </motion.li>
     )
   }
 
@@ -187,28 +194,35 @@ export function SkillChecklistSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {percentage !== null && scoreBand ? (
+          {scoreBand ? (
             <span className={`band ${BAND_CLASS[scoreBand.key]}`} title={scoreBand.note}>
-              {percentage}% · {scoreBand.label}
+              {scoreBand.label}
             </span>
           ) : (
             <span className="band border-dashed border-line-strong bg-transparent text-ink-mute">
               Not rated yet
             </span>
           )}
-          <button
-            type="button"
-            onClick={onReset}
-            title={`Reset ${skill} to the default ${band} checklist`}
-            className="btn btn-ghost px-2 py-1 text-[11.5px]"
-          >
-            <RotateCcw size={12} aria-hidden="true" />
-            Reset
-          </button>
+          <OverflowMenu label={`${skill} checklist options`} buttonLabel="Options">
+            {(close) => (
+              <button
+                type="button"
+                onClick={() => {
+                  onReset()
+                  close()
+                }}
+                title={`Reset ${skill} to the default ${band} checklist`}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] text-ink-soft hover:bg-[var(--chip-bg)] hover:text-ink"
+              >
+                <RotateCcw size={13} aria-hidden="true" />
+                Reset checklist
+              </button>
+            )}
+          </OverflowMenu>
         </div>
       </div>
 
-      <ul className="mt-3.5 space-y-2">
+      <motion.ul layout={motionEnabled} transition={morphTransition} className="mt-3.5 space-y-2">
         {checkedItems.length > 0 ? (
           checkedItems.map(renderItem)
         ) : (
@@ -216,8 +230,10 @@ export function SkillChecklistSection({
             No sub-skills checked yet — tap “+ Add more items” to include the core checklist.
           </li>
         )}
-        {showMore ? hiddenItems.map(renderItem) : null}
-      </ul>
+        <AnimatePresence initial={false}>
+          {showMore ? hiddenItems.map(renderItem) : null}
+        </AnimatePresence>
+      </motion.ul>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
         {hiddenItems.length > 0 ? (
@@ -253,8 +269,17 @@ export function SkillChecklistSection({
         </button>
       </div>
 
-      {showSuggestions ? (
-        <div className="mt-3 rounded-2xl border border-dashed border-line px-3 py-3">
+      <AnimatePresence initial={false}>
+        {showSuggestions ? (
+          <motion.div
+            key="suggestions"
+            initial={motionEnabled ? { opacity: 0, height: 0 } : false}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={motionEnabled ? { opacity: 0, height: 0 } : { opacity: 0 }}
+            transition={morphTransition}
+            className="overflow-hidden"
+          >
+            <div className="mt-3 rounded-2xl border border-dashed border-line px-3 py-3">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
               Swap in CEFR suggestions · {band}
@@ -314,8 +339,10 @@ export function SkillChecklistSection({
               Add
             </button>
           </div>
-        </div>
-      ) : null}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </section>
   )
 }

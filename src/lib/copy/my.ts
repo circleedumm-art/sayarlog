@@ -143,7 +143,6 @@ export const MY_COPY = {
     targetLabel: 'ရည်မှန်းချက်',
     groupLabel: 'အဖွဲ့ / အတန်း',
     unassignedGroup: 'အတန်း မသတ်မှတ်ရသေးပါ',
-    overallAverage: 'ပျမ်းမျှအမှတ်',
     sessionsLogged: 'မှတ်တမ်းတင်ထားသော အချိန်',
     attendance: 'တက်ရောက်မှု',
     assessedSkills: 'သုံးသပ်ထားသော ကျွမ်းကျင်မှုများ',
@@ -152,7 +151,7 @@ export const MY_COPY = {
     progressTrend: 'တိုးတက်မှု လမ်းကြောင်း',
     trendNote: (count) =>
       count > 0
-        ? `စုစုပေါင်းအမှတ် · နောက်ဆုံး ${count} ကြိမ်`
+        ? `အရည်အသွေး လမ်းကြောင်း · နောက်ဆုံး ${count} ကြိမ်`
         : 'သုံးသပ်ထားသော အချိန် မရှိသေးပါ',
     noTrend:
       'အမှတ်ပေးထားတဲ့ သင်ခန်းစာ မှတ်တမ်းတင်ပြီးတာနဲ့ တိုးတက်မှုလမ်းကြောင်း ဒီမှာ ပေါ်လာပါမယ်။',
@@ -209,7 +208,6 @@ export const MY_COPY = {
     caption: {
       progressHeading: 'တိုးတက်မှု အစီရင်ခံစာ',
       dailyHeading: 'နေ့စဉ် သင်ခန်းစာ အစီရင်ခံစာ',
-      average: 'ပျမ်းမျှအမှတ်',
       levelLine: (level, target) => `အဆင့် ${level} → ရည်မှန်းချက် ${target}`,
       strengths: 'အားသာချက်များ',
       target: 'ရည်မှန်းချက်',

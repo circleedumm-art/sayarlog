@@ -25,7 +25,7 @@ type SkillFilter = 'All' | Skill
 
 export function HistoryPage() {
   const { students, schools, sessions, status, deleteSession, restoreSession } = useData()
-  const { chime } = usePreferences()
+  const { chime, motionEnabled } = usePreferences()
 
   const [studentFilter, setStudentFilter] = useState('all')
   const [schoolFilter, setSchoolFilter] = useState('all')
@@ -323,10 +323,10 @@ export function HistoryPage() {
           <motion.div
             role="status"
             aria-live="polite"
-            initial={{ opacity: 0, y: 18, scale: 0.98 }}
+            initial={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : false}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 18, scale: 0.98 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+            exit={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
             className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-line bg-[var(--glass-strong)] px-4 py-3 shadow-matte backdrop-blur-xl"
           >
             <div className="min-w-0 flex-1">
