@@ -277,13 +277,15 @@ export const MY_COPY = {
   sync: {
     statusLabels: {
       'signed-out': 'ဤစက်တွင်သာ သိမ်းထားသည်',
-      syncing: 'ထပ်တူပြုနေသည်…',
-      synced: 'ထပ်တူပြုပြီးပါပြီ',
+      syncing: 'သိမ်းဆည်းနေသည်…',
+      synced: 'တိုက်ရိုက် ထပ်တူပြုမှု',
       offline: 'အော့ဖ်လိုင်း',
       error: 'ထပ်တူပြုမှု အမှား',
     },
     syncNow: 'ယခု ထပ်တူပြုရန်',
-    syncingNow: 'ထပ်တူပြုနေသည်…',
+    syncingNow: 'စစ်ဆေးနေသည်…',
+    saving: 'သိမ်းဆည်းနေသည်…',
+    liveSync: 'တိုက်ရိုက် ထပ်တူပြုမှု',
     exportBackup: 'JSON အရန်မိတ္တူ ထုတ်ယူရန်',
     lastSynced: 'နောက်ဆုံး ထပ်တူပြုချိန်',
     neverSynced: 'မရောက်သေးပါ',

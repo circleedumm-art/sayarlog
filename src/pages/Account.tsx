@@ -112,8 +112,8 @@ export function AccountPage() {
 
   const statusHeading: Record<SyncStatus, string> = {
     'signed-out': 'Saved on this device only',
-    syncing: 'Syncing with Firestore…',
-    synced: 'Synced with Firestore',
+    syncing: 'Saving changes…',
+    synced: 'Live sync with Firestore',
     offline: 'Offline — changes saved on this device',
     error: 'Sync needs attention',
   }
@@ -123,11 +123,11 @@ export function AccountPage() {
       ? 'Firebase credentials were found in this build. Flip the toggle below whenever you want to connect Firestore — until then everything stays in this browser.'
       : 'Everything is saved in this browser under sayarlog:data:v1. Connect Firestore later without losing your local notebook.',
     syncing:
-      'Checking your Firebase session and syncing groups, students and sessions with Firestore.',
+      'Changes are saved immediately on this device and stream to Firestore in realtime.',
     synced:
-      'Your groups, students and sessions sync in realtime with offline persistence. Turning sync off keeps a local copy on this device.',
+      'Your groups, students and sessions live-sync across devices through Firestore with IndexedDB offline persistence. Turning sync off keeps a local copy on this device.',
     offline:
-      'You are offline. Local edits stay saved in this browser and in the Firestore cache until the connection returns.',
+      'You are offline. Local edits stay in Firestore’s IndexedDB cache and sync automatically when the connection returns.',
     error: cloudConfigured
       ? 'Firestore is not responding as expected. Your notebook is still safe on this device — see the diagnosis below.'
       : 'Firestore credentials (VITE_FIREBASE_*) are not added to this build yet. Your notebook stays in local storage and will be ready the moment they are.',
@@ -281,7 +281,7 @@ export function AccountPage() {
               <RefreshCw size={14} aria-hidden="true" />
             )}
             <span className="flex flex-col items-start leading-tight">
-              <span>{syncBusy ? 'Syncing…' : 'Sync now'}</span>
+              <span>{syncBusy ? 'Checking…' : 'Sync now'}</span>
               <span
                 lang="my"
                 className="font-myanmar my-safe text-[10px] font-normal opacity-85"

@@ -8,19 +8,22 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { onAuthStateChanged } from 'firebase/auth'
 import {
-  addDoc,
   collection,
   deleteDoc,
   deleteField,
   doc,
+  getDocFromServer,
   getDocs,
-  getDocsFromServer,
   onSnapshot,
-  runTransaction,
+  query,
   setDoc,
   updateDoc,
+  where,
   writeBatch,
+  type DocumentData,
+  type QuerySnapshot,
 } from 'firebase/firestore'
 import {
   DEFAULT_SCHOOL_TAG,
@@ -52,7 +55,7 @@ import {
 import { migrateData, type MigratableData } from './migrate'
 import { compact, newId, todayInputValue } from './utils'
 import { isAttendanceOnly, sortSessionsDesc } from './progress'
-import { mergeTimestampedItems, nextIsoTimestamp } from './syncMerge'
+import { filterTombstonedItems, mergeTimestampedItems, nextIsoTimestamp } from './syncMerge'
 
 export const STORAGE_KEY = 'sayarlog:data:v1'
 /** Local preference: only connect Firestore when the teacher opts in. */
@@ -214,13 +217,62 @@ export interface DataContextValue {
 const DataContext = createContext<DataContextValue | null>(null)
 
 interface StudentWrite {
+  /** Full payload (used for local writes and fallback). */
   payload: Record<string, unknown>
+  /** Cloud payload without whole-map tombstone replacements. */
+  cloudPayload: Record<string, unknown>
+  /** Per-tombstone field-path updates so concurrent edits accumulate safely. */
+  tombstoneUpdates: Record<string, unknown>
   localPatch: Record<string, unknown>
 }
 
 function withOwnerId(fb: FirebaseServices, data: Record<string, unknown>): Record<string, unknown> {
   const uid = fb.auth.currentUser?.uid
   return uid ? { ...data, ownerId: uid } : data
+}
+
+const SAFE_FIELD_KEY = /^[A-Za-z0-9_-]+$/
+
+/**
+ * Firestore writes merge top-level fields shallowly, so replacing the whole
+ * tombstone map would drop deletions made on another device. Apply tombstone
+ * changes as individual nested field paths instead; only fall back to the map
+ * when an imported id contains characters that cannot be a field path.
+ */
+function buildTombstoneUpdates(
+  field: string,
+  before: Record<string, string> | undefined,
+  after: Record<string, string> | undefined,
+): { updates: Record<string, unknown>; fallback: boolean } {
+  const previous = before ?? {}
+  const next = after ?? {}
+  const keys = new Set([...Object.keys(previous), ...Object.keys(next)])
+  if ([...keys].some((key) => !SAFE_FIELD_KEY.test(key))) {
+    return { updates: {}, fallback: true }
+  }
+  const updates: Record<string, unknown> = {}
+  keys.forEach((key) => {
+    if (previous[key] === next[key]) return
+    updates[`${field}.${key}`] = key in next ? next[key] : deleteField()
+  })
+  return { updates, fallback: false }
+}
+
+function reconcileStudentTombstones(student: Student): Student {
+  const homework = filterTombstonedItems(student.homework, student.homeworkTombstones)
+  const exams = filterTombstonedItems(student.exams, student.examTombstones)
+  if (homework === student.homework && exams === student.exams) return student
+
+  const next: Student = { ...student }
+  if (homework !== student.homework) {
+    if (homework && homework.length > 0) next.homework = homework
+    else delete next.homework
+  }
+  if (exams !== student.exams) {
+    if (exams && exams.length > 0) next.exams = exams
+    else delete next.exams
+  }
+  return next
 }
 
 function buildStudentWrite(
@@ -312,7 +364,25 @@ function buildStudentWrite(
     }
   }
 
-  return { payload, localPatch }
+  const cloudPayload: Record<string, unknown> = { ...payload }
+  const tombstoneUpdates: Record<string, unknown> = {}
+  const applyTombstoneField = (
+    field: 'homeworkTombstones' | 'examTombstones',
+  ) => {
+    if (!(field in payload)) return
+    delete cloudPayload[field]
+    const after = localPatch[field] as Record<string, string> | undefined
+    const built = buildTombstoneUpdates(field, existing?.[field], after)
+    if (built.fallback) {
+      cloudPayload[field] = payload[field]
+    } else {
+      Object.assign(tombstoneUpdates, built.updates)
+    }
+  }
+  applyTombstoneField('homeworkTombstones')
+  applyTombstoneField('examTombstones')
+
+  return { payload, cloudPayload, tombstoneUpdates, localPatch }
 }
 
 function applyLocalPatch<T extends { id: string }>(
@@ -387,7 +457,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ? null
           : previous,
       )
-      setCloudRetryToken((token) => token + 1)
+      // Firestore's persistent cache/listeners resume automatically; only
+      // reconnect the cloud effect if we had fallen back to local storage.
+      if (backendRef.current !== 'cloud') {
+        setCloudRetryToken((token) => token + 1)
+      }
     }
     const handleOffline = () => {
       setOnline(false)
@@ -464,16 +538,75 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     const activeFb = fb
     setBackend('cloud')
-    setStatus('loading')
+    if (backendRef.current !== 'cloud') setStatus('loading')
     setSyncState('syncing')
     setSyncIssue(null)
 
+    type CollectionKey = 'schools' | 'students' | 'sessions'
+    interface SourceNet {
+      fromCache: boolean
+      pending: boolean
+    }
+
     let cancelled = false
     let seeded = false
+    let activeUid: string | null = null
+    let authUnsubscribe: (() => void) | null = null
     const unsubscribers: Array<() => void> = []
+
+    // Raw records as they arrive; each snapshot re-runs the safe in-memory migration.
+    let latest: MigratableData = { groups: [], students: [], sessions: [] }
+    let loaded = { schools: false, students: false, sessions: false, user: false }
+    let net: Record<CollectionKey | 'user', SourceNet> = {
+      schools: { fromCache: false, pending: false },
+      students: { fromCache: false, pending: false },
+      sessions: { fromCache: false, pending: false },
+      user: { fromCache: false, pending: false },
+    }
+
+    const resetDataState = () => {
+      seeded = false
+      latest = { groups: [], students: [], sessions: [] }
+      loaded = { schools: false, students: false, sessions: false, user: false }
+      net = {
+        schools: { fromCache: false, pending: false },
+        students: { fromCache: false, pending: false },
+        sessions: { fromCache: false, pending: false },
+        user: { fromCache: false, pending: false },
+      }
+    }
 
     const detach = () => {
       unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
+    }
+
+    const applyLatest = () => {
+      const normalized = migrateData(latest)
+      setSchools(normalized.schools)
+      setStudents(normalized.students.map(reconcileStudentTombstones))
+      setSessions(normalized.sessions)
+    }
+
+    const refreshSyncState = () => {
+      if (cancelled) return
+      const allLoaded = loaded.schools && loaded.students && loaded.sessions && loaded.user
+      const anyFromCache = net.schools.fromCache || net.students.fromCache || net.sessions.fromCache || net.user.fromCache
+      const anyPending = net.schools.pending || net.students.pending || net.sessions.pending || net.user.pending
+      const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
+      if (browserOffline) {
+        setSyncState('offline')
+        return
+      }
+      // Local optimistic writes carry pending metadata until the server acks.
+      if (anyPending || anyFromCache) {
+        setSyncState('syncing')
+        return
+      }
+      if (allLoaded) {
+        setSyncState('synced')
+        setSyncIssue(null)
+        setLastSyncedAt(new Date().toISOString())
+      }
     }
 
     const fallbackToLocal = (error: unknown) => {
@@ -486,7 +619,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         issue.code === 'network/offline' ||
         issue.code === 'unavailable'
       console.warn('SayarLog: cloud sync unavailable — switching to on-device storage.', error)
+      authUnsubscribe?.()
+      authUnsubscribe = null
       detach()
+      activeUid = null
+      resetDataState()
       const local = loadLocalData()
       setSchools(local.schools)
       setStudents(local.students)
@@ -502,178 +639,183 @@ export function DataProvider({ children }: { children: ReactNode }) {
       )
     }
 
+    const maybeSeed = async () => {
+      if (cancelled || seeded || activeUid === null) return
+      if (!loaded.schools || !loaded.students || !loaded.sessions) return
+      // Wait for the server-confirmed view; never seed from an offline cache.
+      if (net.schools.fromCache || net.students.fromCache || net.sessions.fromCache) return
+      const uidAtSeed = activeUid
+      seeded = true
+
+      const isEmpty =
+        (latest.groups?.length ?? 0) === 0 &&
+        latest.students.length === 0 &&
+        latest.sessions.length === 0
+
+      // Never overwrite live cloud data: only seed when all three collections are empty.
+      if (isEmpty) {
+        try {
+          const seed = createSeedData()
+          const batch = writeBatch(activeFb.db)
+          const seedWrite = (data: Record<string, unknown>) => {
+            const withOwner = withOwnerId(activeFb, compact(data))
+            return uidAtSeed ? { ...withOwner, ownerId: uidAtSeed } : withOwner
+          }
+          seed.schools.forEach(({ id, ...data }) => {
+            batch.set(doc(activeFb.db, SCHOOLS_COLLECTION, id), seedWrite(data))
+          })
+          seed.students.forEach(({ id, ...data }) => {
+            batch.set(doc(activeFb.db, 'students', id), seedWrite(data))
+          })
+          seed.sessions.forEach(({ id, ...data }) => {
+            batch.set(doc(activeFb.db, 'sessions', id), seedWrite(data))
+          })
+          await batch.commit()
+          if (!cancelled && activeUid === uidAtSeed) {
+            setSchools(seed.schools)
+            setStudents(seed.students)
+            setSessions(seed.sessions)
+          }
+        } catch (error) {
+          console.warn('SayarLog: could not write starter data to Firestore.', error)
+        }
+      }
+    }
+
+    const handleSnapshotError = (error: unknown, uid: string) => {
+      if (cancelled || activeUid !== uid) return
+      const issue = diagnoseFirebaseError(error)
+      const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
+      const offline =
+        browserOffline ||
+        issue.code === 'auth/network-request-failed' ||
+        issue.code === 'network/offline' ||
+        issue.code === 'unavailable'
+      if (offline) {
+        // Keep the cloud backend (and its IndexedDB cache) and surface offline.
+        setSyncState('offline')
+        setSyncIssue(offlineDiagnostic())
+        return
+      }
+      fallbackToLocal(error)
+    }
+
+    const subscribeCollection = (
+      uid: string,
+      name: string,
+      key: CollectionKey,
+      read: (snapshot: QuerySnapshot<DocumentData>) => void,
+    ) => {
+      const reference = query(
+        collection(activeFb.db, name),
+        where('ownerId', '==', uid),
+      )
+      const unsubscribe = onSnapshot(
+        reference,
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (cancelled || activeUid !== uid) return
+          const dataChanged = !loaded[key] || snapshot.docChanges().length > 0
+          loaded[key] = true
+          net[key] = {
+            fromCache: snapshot.metadata.fromCache,
+            pending: snapshot.metadata.hasPendingWrites,
+          }
+          if (dataChanged) {
+            read(snapshot)
+            applyLatest()
+          }
+          if (loaded.schools && loaded.students && loaded.sessions) {
+            setStatus('ready')
+          }
+          refreshSyncState()
+          void maybeSeed()
+        },
+        (error) => handleSnapshotError(error, uid),
+      )
+      unsubscribers.push(unsubscribe)
+    }
+
+    const attachForUser = (uid: string) => {
+      if (cancelled || activeUid === uid) return
+      const switching = activeUid !== null
+      detach()
+      resetDataState()
+      activeUid = uid
+      if (switching) {
+        // Clear the previous account immediately so its records never flash.
+        setSchools([])
+        setStudents([])
+        setSessions([])
+        setLastSyncedAt(null)
+        setStatus('loading')
+      }
+      setBackend('cloud')
+      setSyncState('syncing')
+      setSyncIssue(null)
+
+      subscribeCollection(uid, SCHOOLS_COLLECTION, 'schools', (snapshot) => {
+        latest.groups = snapshot.docs.map((entry) => ({
+          ...(entry.data() as Record<string, unknown>),
+          id: entry.id,
+        }))
+      })
+      subscribeCollection(uid, 'students', 'students', (snapshot) => {
+        latest.students = snapshot.docs.map((entry) => ({
+          ...(entry.data() as Record<string, unknown>),
+          id: entry.id,
+        }))
+      })
+      subscribeCollection(uid, 'sessions', 'sessions', (snapshot) => {
+        latest.sessions = snapshot.docs.map((entry) => ({
+          ...(entry.data() as Record<string, unknown>),
+          id: entry.id,
+        }))
+      })
+
+      const userUnsubscribe = onSnapshot(
+        doc(activeFb.db, 'users', uid),
+        { includeMetadataChanges: true },
+        (snapshot) => {
+          if (cancelled || activeUid !== uid) return
+          loaded.user = true
+          net.user = {
+            fromCache: snapshot.metadata.fromCache,
+            pending: snapshot.metadata.hasPendingWrites,
+          }
+          refreshSyncState()
+        },
+        (error) => handleSnapshotError(error, uid),
+      )
+      unsubscribers.push(userUnsubscribe)
+    }
+
+    authUnsubscribe = onAuthStateChanged(activeFb.auth, (user) => {
+      if (cancelled) return
+      if (user) {
+        attachForUser(user.uid)
+        return
+      }
+      // Only react to a sign-out after a user session was attached (ignore the
+      // initial null event while ensureSignedIn is starting anonymous auth).
+      if (activeUid === null) return
+      detach()
+      activeUid = null
+      resetDataState()
+      setSchools([])
+      setStudents([])
+      setSessions([])
+      setLastSyncedAt(null)
+      setStatus('ready')
+      setSyncState('signed-out')
+      setSyncIssue(null)
+    })
+
     const connect = async () => {
       try {
-        await ensureSignedIn(activeFb)
-        if (cancelled) return
-
-        const loaded = { schools: false, students: false, sessions: false }
-        // Raw records as they arrive; each snapshot re-runs the safe in-memory migration.
-        const latest: MigratableData = { groups: [], students: [], sessions: [] }
-        const net = {
-          schools: { fromCache: false, pending: false },
-          students: { fromCache: false, pending: false },
-          sessions: { fromCache: false, pending: false },
-        }
-
-        const applyLatest = () => {
-          const normalized = migrateData(latest)
-          setSchools(normalized.schools)
-          setStudents(normalized.students)
-          setSessions(normalized.sessions)
-        }
-
-        const refreshSyncState = () => {
-          if (cancelled) return
-          const allLoaded = loaded.schools && loaded.students && loaded.sessions
-          const anyFromCache = net.schools.fromCache || net.students.fromCache || net.sessions.fromCache
-          const anyPending = net.schools.pending || net.students.pending || net.sessions.pending
-          const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
-          if (browserOffline) {
-            setSyncState('offline')
-            return
-          }
-          if (anyFromCache) {
-            setSyncState('syncing')
-            return
-          }
-          if (anyPending) {
-            setSyncState('syncing')
-            return
-          }
-          if (allLoaded) {
-            setSyncState('synced')
-            setSyncIssue(null)
-            setLastSyncedAt(new Date().toISOString())
-          }
-        }
-
-        const maybeSeed = async () => {
-          if (seeded || !loaded.schools || !loaded.students || !loaded.sessions) return
-          seeded = true
-
-          const isEmpty =
-            (latest.groups?.length ?? 0) === 0 &&
-            latest.students.length === 0 &&
-            latest.sessions.length === 0
-
-          // Never overwrite live cloud data: only seed when all three collections are empty.
-          if (isEmpty) {
-            try {
-              const seed = createSeedData()
-              const batch = writeBatch(activeFb.db)
-              seed.schools.forEach(({ id, ...data }) =>
-                batch.set(
-                  doc(activeFb.db, SCHOOLS_COLLECTION, id),
-                  withOwnerId(activeFb, compact(data)),
-                ),
-              )
-              seed.students.forEach(({ id, ...data }) =>
-                batch.set(
-                  doc(activeFb.db, 'students', id),
-                  withOwnerId(activeFb, compact(data)),
-                ),
-              )
-              seed.sessions.forEach(({ id, ...data }) =>
-                batch.set(
-                  doc(activeFb.db, 'sessions', id),
-                  withOwnerId(activeFb, compact(data)),
-                ),
-              )
-              await batch.commit()
-
-              if (!cancelled) {
-                setSchools(seed.schools)
-                setStudents(seed.students)
-                setSessions(seed.sessions)
-              }
-            } catch (error) {
-              console.warn('SayarLog: could not write starter data to Firestore.', error)
-            }
-          }
-
-          if (!cancelled) {
-            setStatus('ready')
-            const allSynced =
-              !net.schools.fromCache &&
-              !net.students.fromCache &&
-              !net.sessions.fromCache &&
-              !net.schools.pending &&
-              !net.students.pending &&
-              !net.sessions.pending
-            if (allSynced && (typeof navigator === 'undefined' || navigator.onLine)) {
-              setSyncState('synced')
-              setSyncIssue(null)
-              setLastSyncedAt(new Date().toISOString())
-            }
-          }
-        }
-
-        unsubscribers.push(
-          onSnapshot(
-            collection(activeFb.db, SCHOOLS_COLLECTION),
-            (snapshot) => {
-              if (cancelled) return
-              latest.groups = snapshot.docs.map((entry) => ({
-                ...(entry.data() as Record<string, unknown>),
-                id: entry.id,
-              }))
-              loaded.schools = true
-              net.schools = {
-                fromCache: snapshot.metadata.fromCache,
-                pending: snapshot.metadata.hasPendingWrites,
-              }
-              applyLatest()
-              refreshSyncState()
-              void maybeSeed()
-            },
-            (error) => fallbackToLocal(error),
-          ),
-        )
-
-        unsubscribers.push(
-          onSnapshot(
-            collection(activeFb.db, 'students'),
-            (snapshot) => {
-              if (cancelled) return
-              latest.students = snapshot.docs.map((entry) => ({
-                ...(entry.data() as Record<string, unknown>),
-                id: entry.id,
-              }))
-              loaded.students = true
-              net.students = {
-                fromCache: snapshot.metadata.fromCache,
-                pending: snapshot.metadata.hasPendingWrites,
-              }
-              applyLatest()
-              refreshSyncState()
-              void maybeSeed()
-            },
-            (error) => fallbackToLocal(error),
-          ),
-        )
-
-        unsubscribers.push(
-          onSnapshot(
-            collection(activeFb.db, 'sessions'),
-            (snapshot) => {
-              if (cancelled) return
-              latest.sessions = snapshot.docs.map((entry) => ({
-                ...(entry.data() as Record<string, unknown>),
-                id: entry.id,
-              }))
-              loaded.sessions = true
-              net.sessions = {
-                fromCache: snapshot.metadata.fromCache,
-                pending: snapshot.metadata.hasPendingWrites,
-              }
-              applyLatest()
-              refreshSyncState()
-              void maybeSeed()
-            },
-            (error) => fallbackToLocal(error),
-          ),
-        )
+        const user = await ensureSignedIn(activeFb)
+        if (cancelled || activeFb.auth.currentUser?.uid !== user.uid) return
+        attachForUser(user.uid)
       } catch (error) {
         fallbackToLocal(error)
       }
@@ -683,7 +825,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       cancelled = true
+      authUnsubscribe?.()
       detach()
+      activeUid = null
     }
   }, [configuredForCloud, cloudRetryToken, cloudConfigured, cloudOptIn])
 
@@ -748,24 +892,31 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updatedAt: now,
     })
 
+    const session: SessionLog = { ...base, id: newId() }
+    // Optimistic update so charts and history react immediately; Firestore's
+    // local cache streams the write and the snapshot confirms it.
+    setSessions((previous) =>
+      sortSessionsDesc([session, ...previous.filter((item) => item.id !== session.id)]),
+    )
+
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
-      if (!fb) throw new Error('Firebase is not configured.')
-      const reference = await addDoc(
-        collection(fb.db, 'sessions'),
-        withOwnerId(fb, base as Record<string, unknown>),
-      )
-      const session: SessionLog = { ...base, id: reference.id }
-      // Optimistic update so charts and history react immediately; the
-      // Firestore snapshot will replace this list with the canonical copy.
-      setSessions((previous) =>
-        sortSessionsDesc([session, ...previous.filter((item) => item.id !== session.id)]),
-      )
-      return session
+      if (!fb) {
+        setSessions((previous) => previous.filter((item) => item.id !== session.id))
+        throw new Error('Firebase is not configured.')
+      }
+      try {
+        await setDoc(
+          doc(fb.db, 'sessions', session.id),
+          withOwnerId(fb, base as Record<string, unknown>),
+          { merge: true },
+        )
+      } catch (error) {
+        setSessions((previous) => previous.filter((item) => item.id !== session.id))
+        throw error
+      }
     }
 
-    const session: SessionLog = { ...base, id: newId() }
-    setSessions((previous) => sortSessionsDesc([session, ...previous]))
     return session
   }, [])
 
@@ -773,13 +924,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const removed = sessionsRef.current.find((session) => session.id === id) ?? null
     if (!removed) return null
 
+    setSessions((previous) => previous.filter((session) => session.id !== id))
+
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
-      if (!fb) throw new Error('Firebase is not configured.')
-      await deleteDoc(doc(fb.db, 'sessions', id))
+      if (!fb) {
+        setSessions((previous) =>
+          sortSessionsDesc([removed, ...previous.filter((item) => item.id !== removed.id)]),
+        )
+        throw new Error('Firebase is not configured.')
+      }
+      try {
+        await deleteDoc(doc(fb.db, 'sessions', id))
+      } catch (error) {
+        setSessions((previous) =>
+          sortSessionsDesc([removed, ...previous.filter((item) => item.id !== removed.id)]),
+        )
+        throw error
+      }
     }
-
-    setSessions((previous) => previous.filter((session) => session.id !== id))
     return removed
   }, [])
 
@@ -788,18 +951,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...session,
       updatedAt: nextIsoTimestamp(session.updatedAt ?? session.createdAt),
     }
-    if (backendRef.current === 'cloud') {
-      const fb = getFirebase()
-      if (!fb) throw new Error('Firebase is not configured.')
-      const { id, ...data } = restored
-      await setDoc(
-        doc(fb.db, 'sessions', id),
-        withOwnerId(fb, compact(data) as Record<string, unknown>),
-      )
-    }
     setSessions((previous) =>
       sortSessionsDesc([restored, ...previous.filter((item) => item.id !== restored.id)]),
     )
+    if (backendRef.current === 'cloud') {
+      const fb = getFirebase()
+      if (!fb) {
+        setSessions((previous) => previous.filter((item) => item.id !== restored.id))
+        throw new Error('Firebase is not configured.')
+      }
+      const { id, ...data } = restored
+      try {
+        await setDoc(
+          doc(fb.db, 'sessions', id),
+          withOwnerId(fb, compact(data) as Record<string, unknown>),
+          { merge: true },
+        )
+      } catch (error) {
+        setSessions((previous) => previous.filter((item) => item.id !== restored.id))
+        throw error
+      }
+    }
   }, [])
 
   const addStudent = useCallback(async (input: NewStudentInput): Promise<Student> => {
@@ -813,20 +985,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updatedAt: now,
     })
 
+    const student: Student = { ...base, id: newId() }
+    setStudents((previous) => [...previous.filter((item) => item.id !== student.id), student])
+
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
-      if (!fb) throw new Error('Firebase is not configured.')
-      const reference = await addDoc(
-        collection(fb.db, 'students'),
-        withOwnerId(fb, base as Record<string, unknown>),
-      )
-      const student: Student = { ...base, id: reference.id }
-      setStudents((previous) => [...previous.filter((item) => item.id !== student.id), student])
-      return student
+      if (!fb) {
+        setStudents((previous) => previous.filter((item) => item.id !== student.id))
+        throw new Error('Firebase is not configured.')
+      }
+      try {
+        await setDoc(
+          doc(fb.db, 'students', student.id),
+          withOwnerId(fb, base as Record<string, unknown>),
+          { merge: true },
+        )
+      } catch (error) {
+        setStudents((previous) => previous.filter((item) => item.id !== student.id))
+        throw error
+      }
     }
 
-    const student: Student = { ...base, id: newId() }
-    setStudents((previous) => [...previous, student])
     return student
   }, [])
 
@@ -837,28 +1016,34 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const updateStudent = useCallback(
     async (id: string, patch: Partial<Omit<Student, 'id'>>): Promise<void> => {
       const now = new Date().toISOString()
-
-      if (backendRef.current === 'cloud') {
-        const fb = getFirebase()
-        if (!fb) throw new Error('Firebase is not configured.')
-        const ownerId = fb.auth.currentUser?.uid
-        const write = await runTransaction(fb.db, async (transaction) => {
-          const reference = doc(fb.db, 'students', id)
-          const snapshot = await transaction.get(reference)
-          if (!snapshot.exists()) throw new Error('Student no longer exists.')
-          const existing = snapshot.data() as Student
-          const next = buildStudentWrite(existing, patch, now, ownerId)
-          transaction.update(reference, next.payload)
-          return next
-        })
-        applyStudentLocalPatch(id, write.localPatch)
-        return
-      }
-
       const existing = studentsRef.current.find((student) => student.id === id) ?? null
       if (!existing) throw new Error('Student no longer exists.')
-      const write = buildStudentWrite(existing, patch, now)
+
+      let fb: FirebaseServices | null = null
+      if (backendRef.current === 'cloud') {
+        fb = getFirebase()
+        if (!fb) throw new Error('Firebase is not configured.')
+      }
+
+      const ownerId = fb?.auth.currentUser?.uid
+      const write = buildStudentWrite(existing, patch, now, ownerId)
+      // Optimistic local patch first; the cloud write resolves from the local
+      // cache and never waits for a server transaction round-trip.
       applyStudentLocalPatch(id, write.localPatch)
+
+      if (fb) {
+        const updates = { ...write.cloudPayload, ...write.tombstoneUpdates }
+        if (Object.keys(updates).length > 0) {
+          try {
+            await updateDoc(doc(fb.db, 'students', id), updates)
+          } catch (error) {
+            setStudents((previous) =>
+              previous.map((student) => (student.id === id ? existing : student)),
+            )
+            throw error
+          }
+        }
+      }
     },
     [applyStudentLocalPatch],
   )
@@ -879,20 +1064,27 @@ export function DataProvider({ children }: { children: ReactNode }) {
         updatedAt: now,
       })
 
+      const school: School = { ...base, id: newId() }
+      setSchools((previous) => [...previous.filter((item) => item.id !== school.id), school])
+
       if (backendRef.current === 'cloud') {
         const fb = getFirebase()
-        if (!fb) throw new Error('Firebase is not configured.')
-        const reference = await addDoc(
-          collection(fb.db, SCHOOLS_COLLECTION),
-          withOwnerId(fb, base as Record<string, unknown>),
-        )
-        const school: School = { ...base, id: reference.id }
-        setSchools((previous) => [...previous.filter((item) => item.id !== school.id), school])
-        return school
+        if (!fb) {
+          setSchools((previous) => previous.filter((item) => item.id !== school.id))
+          throw new Error('Firebase is not configured.')
+        }
+        try {
+          await setDoc(
+            doc(fb.db, SCHOOLS_COLLECTION, school.id),
+            withOwnerId(fb, base as Record<string, unknown>),
+            { merge: true },
+          )
+        } catch (error) {
+          setSchools((previous) => previous.filter((item) => item.id !== school.id))
+          throw error
+        }
       }
 
-      const school: School = { ...base, id: newId() }
-      setSchools((previous) => [...previous, school])
       return school
     },
     [],
@@ -916,12 +1108,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         payload[key] = deleteField()
         localPatch[key] = undefined
       })
+      const previousSchool = schoolsRef.current.find((school) => school.id === id) ?? null
       if (backendRef.current === 'cloud') {
         const fb = getFirebase()
         if (!fb) throw new Error('Firebase is not configured.')
         const uid = fb.auth.currentUser?.uid
         if (uid) payload.ownerId = uid
-        await updateDoc(doc(fb.db, SCHOOLS_COLLECTION, id), payload)
+        setSchools((previous) => applyLocalPatch(previous, id, localPatch))
+        try {
+          await updateDoc(doc(fb.db, SCHOOLS_COLLECTION, id), payload)
+        } catch (error) {
+          setSchools((previous) =>
+            previous.map((school) => (school.id === id && previousSchool ? previousSchool : school)),
+          )
+          throw error
+        }
+        return
       }
       setSchools((previous) => applyLocalPatch(previous, id, localPatch))
     },
@@ -930,11 +1132,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const deleteSchool = useCallback(async (id: string): Promise<void> => {
     const affected = studentsRef.current.filter((student) => student.schoolId === id)
+    const previousSchools = schoolsRef.current
+    const previousStudents = studentsRef.current
     const now = new Date().toISOString()
+
+    // Optimistic removal / unassignment first.
+    setSchools((previous) => previous.filter((school) => school.id !== id))
+    setStudents((previous) =>
+      previous.map((student) =>
+        student.schoolId === id ? { ...student, schoolId: '', updatedAt: now } : student,
+      ),
+    )
 
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
-      if (!fb) throw new Error('Firebase is not configured.')
+      if (!fb) {
+        setSchools(previousSchools)
+        setStudents(previousStudents)
+        throw new Error('Firebase is not configured.')
+      }
+      const uid = fb.auth.currentUser?.uid
       const batch = writeBatch(fb.db)
       affected.forEach((student) => {
         const update: Record<string, unknown> = {
@@ -942,20 +1159,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
           groupId: '',
           updatedAt: now,
         }
-        const uid = fb.auth.currentUser?.uid
         if (uid) update.ownerId = uid
         batch.update(doc(fb.db, 'students', student.id), update)
       })
       batch.delete(doc(fb.db, SCHOOLS_COLLECTION, id))
-      await batch.commit()
+      try {
+        await batch.commit()
+      } catch (error) {
+        setSchools(previousSchools)
+        setStudents(previousStudents)
+        throw error
+      }
     }
-
-    setSchools((previous) => previous.filter((school) => school.id !== id))
-    setStudents((previous) =>
-      previous.map((student) =>
-        student.schoolId === id ? { ...student, schoolId: '', updatedAt: now } : student,
-      ),
-    )
   }, [])
 
   /* ------------------------- migration / sample data ---------------------- */
@@ -1166,19 +1381,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSyncState('syncing')
     setSyncIssue(null)
     try {
-      await ensureSignedIn(fb)
-      // Force a server round-trip so rules, auth domain and connectivity are checked.
-      await Promise.all([
-        getDocsFromServer(collection(fb.db, SCHOOLS_COLLECTION)),
-        getDocsFromServer(collection(fb.db, 'students')),
-        getDocsFromServer(collection(fb.db, 'sessions')),
-      ])
+      const user = await ensureSignedIn(fb)
+      // A single tiny server round-trip checks auth, rules and connectivity
+      // without re-downloading the whole notebook; listeners stream the rest.
+      await getDocFromServer(doc(fb.db, 'users', user.uid))
       setSyncState('synced')
       setSyncIssue(null)
       setNotice(null)
       setLastSyncedAt(new Date().toISOString())
       if (backendRef.current !== 'cloud') setCloudRetryToken((token) => token + 1)
-      return { ok: true, status: 'synced', message: 'Firestore sync check succeeded. Everything is up to date.' }
+      return {
+        ok: true,
+        status: 'synced',
+        message: 'Firestore live sync check succeeded. Everything is up to date.',
+      }
     } catch (error) {
       const issue = diagnoseFirebaseError(error)
       const offline =

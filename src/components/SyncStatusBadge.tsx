@@ -1,9 +1,9 @@
 import {
   AlertCircle,
   CheckCircle2,
+  Cloud,
   CloudOff,
   HardDrive,
-  LoaderCircle,
   RefreshCw,
   type LucideIcon,
 } from 'lucide-react'
@@ -13,8 +13,8 @@ import { classNames } from '../lib/utils'
 
 const SYNC_STATUS_LABEL: Record<SyncStatus, string> = {
   'signed-out': 'Local Only',
-  syncing: 'Syncing…',
-  synced: 'Synced',
+  syncing: 'Saving…',
+  synced: 'Live sync',
   offline: 'Offline',
   error: 'Sync issue',
 }
@@ -22,15 +22,15 @@ const SYNC_STATUS_LABEL: Record<SyncStatus, string> = {
 const SYNC_STATUS_DETAIL: Record<SyncStatus, string> = {
   'signed-out':
     'Saved safely in this browser. Connect Firestore from Account & sync when you are ready.',
-  syncing: 'Checking authentication and syncing with Firestore…',
-  synced: 'Changes are syncing in realtime through Firestore with offline cache.',
-  offline: 'Offline — changes stay saved here and sync automatically when you reconnect.',
+  syncing: 'Saving changes locally and streaming them to Firestore in realtime.',
+  synced: 'Live sync connected — changes appear across devices instantly.',
+  offline: 'Offline — cached changes stay saved here and sync automatically when you reconnect.',
   error: 'Cloud sync needs attention — open Account & sync for the exact fix.',
 }
 
 const SYNC_STATUS_ICON: Record<SyncStatus, LucideIcon> = {
   'signed-out': HardDrive,
-  syncing: LoaderCircle,
+  syncing: Cloud,
   synced: CheckCircle2,
   offline: CloudOff,
   error: AlertCircle,
@@ -66,11 +66,7 @@ export function SyncStatusBadge({
       )}
       title={SYNC_STATUS_DETAIL[status]}
     >
-      <Icon
-        size={13}
-        aria-hidden="true"
-        className={status === 'syncing' ? 'animate-spin' : undefined}
-      />
+      <Icon size={13} aria-hidden="true" />
       {SYNC_STATUS_LABEL[status]}
       {showMyanmar ? (
         <span lang="my" className="font-myanmar my-safe text-[11px] font-normal opacity-85">

@@ -1,6 +1,7 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import { getAuth, signInAnonymously, type Auth, type User } from 'firebase/auth'
 import {
+  getFirestore,
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
@@ -193,9 +194,18 @@ export function getFirebase(): FirebaseServices | null {
       localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
     })
   } catch (error) {
-    // Private browsing or blocked IndexedDB — keep the app usable in-memory.
-    console.warn('SayarLog: Firestore offline persistence unavailable, using memory cache.', error)
-    db = initializeFirestore(app, { localCache: memoryLocalCache() })
+    // Private browsing / blocked IndexedDB or an already-initialised Firestore
+    // instance (e.g. hot reload) — keep the app usable with a safe fallback.
+    console.warn('SayarLog: Firestore persistent cache unavailable, using fallback cache.', error)
+    try {
+      db = initializeFirestore(app, { localCache: memoryLocalCache() })
+    } catch (fallbackError) {
+      console.warn(
+        'SayarLog: Firestore was already initialised, reusing the existing instance.',
+        fallbackError,
+      )
+      db = getFirestore(app)
+    }
   }
 
   services = { app, auth, db }

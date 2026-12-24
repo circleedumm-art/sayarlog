@@ -1965,7 +1965,7 @@ export function SettingsPage() {
               <RefreshCw size={14} aria-hidden="true" />
             )}
             <span className="flex flex-col items-start leading-tight">
-              <span>{syncBusy ? 'Syncing…' : 'Sync now'}</span>
+              <span>{syncBusy ? 'Checking…' : 'Sync now'}</span>
               <span lang="my" className="font-myanmar my-safe text-[10px] font-normal opacity-85">
                 {syncBusy ? MY_COPY.sync.syncingNow : MY_COPY.sync.syncNow}
               </span>

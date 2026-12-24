@@ -74,8 +74,8 @@ const SYNC_DOT: Record<SyncStatus, string> = {
 
 const SYNC_LABEL: Record<SyncStatus, string> = {
   'signed-out': 'Local Only',
-  syncing: 'Syncing…',
-  synced: 'Synced',
+  syncing: 'Saving…',
+  synced: 'Live sync',
   offline: 'Offline',
   error: 'Sync issue',
 }
@@ -85,8 +85,6 @@ export function TopBar() {
   const { syncStatus, syncNow } = useData()
   const [syncingNow, setSyncingNow] = useState(false)
   const accountActive = pathname.startsWith('/account')
-  const busy = syncingNow || syncStatus === 'syncing'
-
   const handleSyncNow = async () => {
     if (syncingNow) return
     setSyncingNow(true)
@@ -166,23 +164,18 @@ export function TopBar() {
             className={classNames(
               'h-2.5 w-2.5 shrink-0 rounded-full',
               SYNC_DOT[syncStatus],
-              busy && 'animate-pulse',
             )}
           />
           <span className="hidden flex-col items-start leading-tight xl:inline-flex">
-            <span>{syncingNow ? 'Syncing…' : SYNC_LABEL[syncStatus]}</span>
+            <span>{syncingNow ? 'Checking…' : SYNC_LABEL[syncStatus]}</span>
             <span
               lang="my"
               className="font-myanmar my-safe text-[9.5px] font-normal text-ink-mute"
             >
-              {MY_COPY.sync.statusLabels[syncStatus]}
+              {syncingNow ? MY_COPY.sync.syncingNow : MY_COPY.sync.statusLabels[syncStatus]}
             </span>
           </span>
-          <RefreshCw
-            size={13}
-            aria-hidden="true"
-            className={classNames('shrink-0', busy && 'animate-spin')}
-          />
+          <RefreshCw size={13} aria-hidden="true" className="shrink-0" />
         </button>
 
         <Link

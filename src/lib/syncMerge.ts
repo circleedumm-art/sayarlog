@@ -86,6 +86,24 @@ export function mergeTimestampedItems<T extends VersionedItem>(
   return { items, tombstones }
 }
 
+/**
+ * Hide per-item records that have a newer tombstone. Deletions on another
+ * device therefore stay deleted even if a concurrent stale write re-added the
+ * whole array to the document.
+ */
+export function filterTombstonedItems<T extends VersionedItem>(
+  items: T[] | undefined,
+  tombstones: TombstoneMap | undefined,
+): T[] | undefined {
+  if (!items || !tombstones) return items
+  const alive = items.filter((item) => {
+    const death = tombstones[item.id]
+    return !death || itemVersion(item) >= death
+  })
+  if (alive.length === items.length) return items
+  return alive.length > 0 ? alive : undefined
+}
+
 /** Union two record arrays by id, keeping the newest version of each record. */
 export function mergeVersionedRecords<T extends VersionedItem>(
   current: readonly T[],
