@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function ownerMatches(data) {
+      return signedIn() && data.get('ownerId', '') == uid();
+    }
+
+    function legacyRecord(data) {
+      return data.get('ownerId', '') == '';
+    }
+
+    // Per-user profile / future nested notebook storage.
+    match /users/{userId} {
+      allow read, write: if signedIn() && uid() == userId;
+
+      match /{collection}/{docId} {
+        allow read, write: if signedIn() && uid() == userId;
+      }
+    }
+
+    // Actual SayarLog notebook collections. Records written by the app carry
+    // `ownerId` = signed-in anonymous/teacher UID. Legacy records created
+    // before ownership stamps existed remain readable while signed in, and may
+    // be claimed once by the first signed-in writer (the app stamps `ownerId`
+    // on every update). Once claimed, only that owner can update or delete.
+    match /groups/{docId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if signedIn()
+        && request.resource.data.get('ownerId', '') == uid()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow delete: if signedIn()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+    }
+
+    match /students/{docId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if signedIn()
+        && request.resource.data.get('ownerId', '') == uid()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow delete: if signedIn()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+    }
+
+    match /sessions/{docId} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if signedIn()
+        && request.resource.data.get('ownerId', '') == uid()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow delete: if signedIn()
+        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+    }
+  }
+}

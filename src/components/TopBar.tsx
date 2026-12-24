@@ -1,14 +1,18 @@
+import { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   CalendarDays,
   History,
   LayoutDashboard,
   PenLine,
+  RefreshCw,
   Settings,
   UserRound,
   type LucideIcon,
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
+import { MY_COPY } from '../lib/copy/my'
+import type { SyncStatus } from '../lib/store'
 import { useData } from '../lib/store'
 import { classNames } from '../lib/utils'
 import { LogoMark } from './Logo'
@@ -60,22 +64,38 @@ const NAV_ITEMS: NavItem[] = [
   },
 ]
 
-const SYNC_DOT: Record<string, string> = {
-  local: 'bg-ink-mute',
-  ready: 'bg-amber',
+const SYNC_DOT: Record<SyncStatus, string> = {
+  'signed-out': 'bg-ink-mute',
+  syncing: 'bg-indigo',
   synced: 'bg-sage-strong',
+  offline: 'bg-amber',
+  error: 'bg-danger',
 }
 
-const SYNC_LABEL: Record<string, string> = {
-  local: 'Local Only',
-  ready: 'Ready for Firestore',
+const SYNC_LABEL: Record<SyncStatus, string> = {
+  'signed-out': 'Local Only',
+  syncing: 'Syncing…',
   synced: 'Synced',
+  offline: 'Offline',
+  error: 'Sync issue',
 }
 
 export function TopBar() {
   const { pathname } = useLocation()
-  const { syncStatus } = useData()
+  const { syncStatus, syncNow } = useData()
+  const [syncingNow, setSyncingNow] = useState(false)
   const accountActive = pathname.startsWith('/account')
+  const busy = syncingNow || syncStatus === 'syncing'
+
+  const handleSyncNow = async () => {
+    if (syncingNow) return
+    setSyncingNow(true)
+    try {
+      await syncNow()
+    } finally {
+      setSyncingNow(false)
+    }
+  }
 
   return (
     <header className="topbar sticky top-0 z-40">
@@ -133,11 +153,43 @@ export function TopBar() {
           })}
         </nav>
 
+        <button
+          type="button"
+          onClick={() => void handleSyncNow()}
+          disabled={syncingNow}
+          aria-label={`Sync now — ${SYNC_LABEL[syncStatus]}`}
+          title={`Tap to sync now · ${SYNC_LABEL[syncStatus]} · ${MY_COPY.sync.statusLabels[syncStatus]}`}
+          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-glass px-2 text-[11px] font-medium text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink disabled:opacity-70 sm:px-2.5"
+        >
+          <span
+            aria-hidden="true"
+            className={classNames(
+              'h-2.5 w-2.5 shrink-0 rounded-full',
+              SYNC_DOT[syncStatus],
+              busy && 'animate-pulse',
+            )}
+          />
+          <span className="hidden flex-col items-start leading-tight xl:inline-flex">
+            <span>{syncingNow ? 'Syncing…' : SYNC_LABEL[syncStatus]}</span>
+            <span
+              lang="my"
+              className="font-myanmar my-safe text-[9.5px] font-normal text-ink-mute"
+            >
+              {MY_COPY.sync.statusLabels[syncStatus]}
+            </span>
+          </span>
+          <RefreshCw
+            size={13}
+            aria-hidden="true"
+            className={classNames('shrink-0', busy && 'animate-spin')}
+          />
+        </button>
+
         <Link
           to="/account"
-          aria-label={`Account & sync — ${SYNC_LABEL[syncStatus]}`}
+          aria-label={`Account & sync — ${SYNC_LABEL[syncStatus]} ${MY_COPY.sync.statusLabels[syncStatus]}`}
           aria-current={accountActive ? 'page' : undefined}
-          title={`Account & sync · ${SYNC_LABEL[syncStatus]}`}
+          title={`Account & sync · ${SYNC_LABEL[syncStatus]} · ${MY_COPY.sync.statusLabels[syncStatus]}`}
           className={classNames(
             'relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-glass text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink',
             accountActive ? 'border-sage-strong/60 text-sage-strong' : 'border-line',

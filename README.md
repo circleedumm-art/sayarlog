@@ -68,6 +68,15 @@ Built with **React 19 + TypeScript + Vite**, **Tailwind CSS v4**,
 - **Firebase Auth + Firestore** — anonymous sign-in, realtime school/student/
   session sync, and persistent offline cache so the app keeps working (and
   saving) without a connection.
+- **Sync diagnostics & manual controls** — explicit `signed-out`, `syncing`,
+  `synced`, `offline` and `error` states in the header indicator and `/account`,
+  with **Sync now**, **Export JSON backup**, a last-synced timestamp and
+  actionable hints for missing `VITE_FIREBASE_*` values or
+  `auth/unauthorized-domain`.
+- **Motion-safe touch gestures** — on touchscreens (`pointer: coarse`), carryover
+  and homework rows support horizontal swipe (right promotes/cycles status, left
+  deletes with a 5-second undo) while vertical scrolling and reduced-motion
+  preferences are respected. Every gesture keeps its visible button fallback.
 - **Works instantly without Firebase** — with no environment variables set,
   SayarLog seeds sample data and persists everything to `localStorage`, falling
   back to on-device storage automatically if cloud sync is unavailable.
@@ -101,9 +110,18 @@ npm run typecheck  # tsc only
 | --------------- | --------------------------------------------------------------------- |
 | `/`             | Dashboard — Students & Schools (instant search, filters)              |
 | `/log`          | Log Session (`/log?student=<id>` preselects a learner)                 |
+| `/calendar`     | Calendar overview of planned lessons and sessions                      |
+| `/history`      | Session history with filters and 5-second undo on delete               |
 | `/students/:id` | Student Profile (attendance, skill maps, AI helper, history)          |
-| `/settings`     | Settings (`#appearance`, `#sound`, `#motion`, `#schools`, `#ai`, `#data`, `#about`) |
+| `/settings`     | Settings (`#appearance`, `#sound`, `#motion`, `#branding`, `#sync`, `#data`, `#about`) |
+| `/account`      | Account, cloud sync status, manual **Sync now** / **Export JSON backup** |
 | `*`             | Not found                                                             |
+
+`BrowserRouter` handles every route client-side, `vite.config.ts` pins the root
+base `/` so direct loads work at the domain root, and the repository's
+`vercel.json` rewrites every path to `/index.html`. Reloading `/account`,
+`/log`, `/settings` or `/students/:id` on Vercel therefore resolves cleanly
+instead of returning a 404.
 
 ---
 
@@ -131,8 +149,13 @@ VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
 ```
 
-Restart `npm run dev`. When all required values are present the app opens in
-cloud mode (the dashboard eyebrow shows "Synced with Firestore").
+Restart `npm run dev`. When all required values are present, Firebase becomes
+available, but cloud sync still waits for the teacher to opt in via
+**Connect Firestore later** on `/account` or Settings → Account & sync — until
+then everything stays in `localStorage`. The header sync indicator and
+`/account` then report one of `signed-out`, `syncing`, `synced`, `offline` or
+`error`, with **Sync now** and **Export JSON backup** actions plus hints for
+missing `VITE_FIREBASE_*` variables or `auth/unauthorized-domain`.
 
 ### 2. Offline persistence
 
@@ -198,7 +221,12 @@ type ClassSource = 'SLM' | 'Self Study MM' | 'N2LS' | 'Private' | string
   nextLessonTopic?: string  // planned topic for the next lesson
   joinedAt: string          // YYYY-MM-DD
   notes?: string
+  homework?: HomeworkRecord[]       // each item carries createdAt + updatedAt
+  homeworkTombstones?: Record<string, string> // deleted item id → ISO timestamp
+  exams?: ExamRecord[]              // each item carries createdAt + updatedAt
+  examTombstones?: Record<string, string>
   createdAt: string         // ISO timestamp
+  updatedAt?: string        // ISO timestamp (newest-write merge)
 }
 
 // sessions/{sessionId}
@@ -233,8 +261,17 @@ type ClassSource = 'SLM' | 'Self Study MM' | 'N2LS' | 'Private' | string
   nextClassCue?: string
   flaggedErrors?: string[]  // L1 interference / error tags
   createdAt: string         // ISO timestamp
+  updatedAt?: string        // ISO timestamp (newest-write merge)
 }
 ```
+
+Per-item homework and exam arrays merge by newest `updatedAt`/`createdAt`, and
+deletions write `homeworkTombstones` / `examTombstones` so a stale tab or device
+cannot resurrect a removed item. Explicit undo restores with a newer timestamp,
+which intentionally revives the item. Cloud student updates run in Firestore
+transactions so concurrent edits merge safely instead of overwriting the latest
+record. All documents written by the app carry `ownerId` = signed-in UID for
+`firestore.rules`.
 
 Undefined optional fields are stripped before every write because Firestore
 rejects `undefined` values.
@@ -268,26 +305,24 @@ written to Firestore and are excluded from JSON exports. If no key is set or
 the network/API fails, the AI helper offers a deterministic offline template
 built from the same learner evidence.
 
-### 5. Suggested rules
+### 5. Security rules & ownership
 
-For a single-teacher notebook where everyone using the app is trusted, start
-with rules that require an authenticated (anonymous) session:
+The repository tracks `firestore.rules` (wired through `firebase.json`) for the
+actual `groups`, `students` and `sessions` collections. Create/update requires
+the signed-in Firebase UID to be stamped as `ownerId`; legacy documents created
+before ownership stamps existed can be claimed once by the first signed-in
+writer and are then owner-protected. The `users/{userId}` tree is restricted to
+its own UID for future nested per-user data.
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if request.auth != null;
-    }
-  }
-}
+```bash
+firebase deploy --only firestore:rules
 ```
 
-Because anonymous accounts are easy to create, tighten this for a shared or
-public deployment (for example by linking the teacher's real account, or
-restricting access to specific UIDs / custom claims) before exposing the
-project publicly.
+Copy `firestore.rules` into the Firebase console manually if you do not use the
+Firebase CLI. If anonymous sign-in is disabled you will see
+`auth/operation-not-allowed`; enable Authentication → Sign-in method →
+Anonymous. For multi-device editing under per-user rules, link each device to
+the same authenticated account (anonymous UIDs are device-specific).
 
 ---
 
@@ -308,7 +343,15 @@ device:
 - Cloud sync is opt-in. Even when `VITE_FIREBASE_*` variables are present,
   the notebook stays in `localStorage` until the teacher flips **Connect
   Firestore later** in Settings → Account & sync (or `/account`). The sync
-  badge reports `Local Only`, `Ready for Firestore` or `Synced`.
+  badge reports `Local Only` (`signed-out`), `Syncing…`, `Synced`, `Offline`
+  or `Sync issue`, with a **Sync now** check and **Export JSON backup** button
+  in both the header indicator and `/account`.
+- On touchscreens, carryover sub-skills and homework rows can be swiped
+  horizontally: right promotes a carryover yellow → green or cycles homework
+  status, left deletes homework with a 5-second undo toast matching History.
+  Vertical scrolling wins via `dragDirectionLock` + `touch-action: pan-y`, and
+  the gesture is disabled whenever reduced motion is active; the normal buttons
+  remain available as accessible fallbacks.
 - Changes are saved to `localStorage` under `sayarlog:data:v1` as
   `{ version: 2, schools, students, sessions }`. Any older `groups` snapshots
   under that key are migrated in memory on load without dropping fields.

@@ -273,6 +273,38 @@ export const MY_COPY = {
     'နောက်တစ်ချိန် ဆက်လေ့ကျင့်ဖို့ လိုသေးတာ —',
   ] as readonly string[],
 
+  /** Cloud sync status + manual sync/backup labels. */
+  sync: {
+    statusLabels: {
+      'signed-out': 'ဤစက်တွင်သာ သိမ်းထားသည်',
+      syncing: 'ထပ်တူပြုနေသည်…',
+      synced: 'ထပ်တူပြုပြီးပါပြီ',
+      offline: 'အော့ဖ်လိုင်း',
+      error: 'ထပ်တူပြုမှု အမှား',
+    },
+    syncNow: 'ယခု ထပ်တူပြုရန်',
+    syncingNow: 'ထပ်တူပြုနေသည်…',
+    exportBackup: 'JSON အရန်မိတ္တူ ထုတ်ယူရန်',
+    lastSynced: 'နောက်ဆုံး ထပ်တူပြုချိန်',
+    neverSynced: 'မရောက်သေးပါ',
+    issueTitle: 'ထပ်တူပြုမှု အခြေအနေ',
+    errorCode: 'အမှားကုဒ်',
+  },
+
+  /** Touchscreen swipe gesture labels (button fallbacks stay visible). */
+  swipe: {
+    delete: 'ဖျက်ရန်',
+    advance: 'နောက်အဆင့်သို့',
+    cycleStatus: 'အခြေအနေ ပြောင်းရန်',
+    rateGreen: 'အစိမ်း မြှင့်ရန်',
+    rateYellow: 'အဝါ ပြန်ထားရန်',
+    deleteHint: 'ဘယ်ဘက်သို့ ပွတ်ပါ',
+    advanceHint: 'ညာဘက်သို့ ပွတ်ပါ',
+    homeworkDeleted: 'အိမ်စာ ဖျက်ပြီးပါပြီ',
+    undo: 'ပြန်လုပ်ရန်',
+    hint: 'ဘယ်ညာပွတ်၍ လုပ်ဆောင်နိုင်သည် · အပေါ်အောက် လှိမ့်ရန်',
+  },
+
   /** Remaining Burmese strings embedded in app screens (placeholders, samples). */
   ui: {
     searchPlaceholder:

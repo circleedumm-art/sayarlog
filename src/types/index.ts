@@ -114,6 +114,7 @@ export interface ExamRecord {
   feedback?: string
   errorNotes?: string
   createdAt: string
+  updatedAt?: string
 }
 
 /* -------------------- 30-sec rubric / confidence pulse ------------------ */
@@ -169,6 +170,7 @@ export interface School {
   /** Reusable mini-checklists a teacher can apply in one tap while logging. */
   subskillPresets?: SubSkillPreset[]
   createdAt: string
+  updatedAt?: string
 }
 
 /** One reusable group-level mini-checklist (e.g. "Pattern Drills"). */
@@ -215,12 +217,17 @@ export interface Student {
   nextLessonTopic?: string
   /** Per-student homework / assignment tracker */
   homework?: HomeworkRecord[]
+  /** Tombstones for deleted homework item IDs (newer than item updatedAt wins). */
+  homeworkTombstones?: Record<string, string>
   /** Per-student exam / quiz score history */
   exams?: ExamRecord[]
+  /** Tombstones for deleted exam item IDs. */
+  examTombstones?: Record<string, string>
   /** YYYY-MM-DD */
   joinedAt: string
   notes?: string
   createdAt: string
+  updatedAt?: string
 }
 
 /** Shared shape for records that carry a school tag (students & groups). */
@@ -282,6 +289,7 @@ export interface SessionLog {
   /** Sub-skills pinned for a quick revisit in the next class */
   pinnedChecks?: PinnedCheck[]
   createdAt: string
+  updatedAt?: string
 }
 
 export type NewStudentInput = Omit<Student, 'id' | 'createdAt'>

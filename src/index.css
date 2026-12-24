@@ -1387,6 +1387,15 @@
   padding-block: 0.12em;
 }
 
+/* Touch screen swipe rows: prevent accidental text selection while dragging,
+   and let vertical page scrolling win without blocking horizontal gestures. */
+@media (pointer: coarse) {
+  .swipe-row {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+}
+
 /* Settings section anchors */
 .settings-nav a {
   display: inline-flex;

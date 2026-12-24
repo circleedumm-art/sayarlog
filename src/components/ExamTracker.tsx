@@ -176,6 +176,7 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
       percentage: Math.max(0, Math.min(100, percentage)),
       cefrTag,
       createdAt: existing.find((item) => item.id === editingId)?.createdAt ?? now,
+      updatedAt: now,
       ...(scoreNum !== undefined ? { score: scoreNum } : {}),
       ...(maxNum !== undefined ? { maxScore: maxNum } : {}),
       ...(feedback.trim() ? { feedback: feedback.trim().slice(0, 800) } : {}),

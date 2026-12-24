@@ -832,6 +832,11 @@ export function SettingsPage() {
     cloudOptIn,
     setCloudOptIn,
     syncStatus,
+    syncIssue,
+    lastSyncedAt,
+    online,
+    syncNow,
+    exportBackup,
     notice,
     runMigration,
     resetSampleData,
@@ -947,6 +952,8 @@ export function SettingsPage() {
   const [resetting, setResetting] = useState(false)
   const [resetAllOpen, setResetAllOpen] = useState(false)
   const [resetAllText, setResetAllText] = useState('')
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncNote, setSyncNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [resetAllBusy, setResetAllBusy] = useState(false)
   const [resetAllError, setResetAllError] = useState<string | null>(null)
 
@@ -1032,6 +1039,35 @@ export function SettingsPage() {
       } (${formatRelativeDate(result.at.slice(0, 10))})`,
     )
     chime('check')
+  }
+
+  const handleSyncNow = async () => {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncNote(null)
+    try {
+      const result = await syncNow()
+      setSyncNote({
+        kind: result.ok ? 'ok' : 'error',
+        text: result.hint ? `${result.message} ${result.hint}` : result.message,
+      })
+      chime(result.ok ? 'check' : 'error')
+    } catch (error) {
+      console.error('SayarLog: manual sync failed.', error)
+      setSyncNote({
+        kind: 'error',
+        text: 'Could not run a sync check right now. Your changes stay saved on this device.',
+      })
+      chime('error')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleSyncExport = () => {
+    const result = exportBackup()
+    setSyncNote({ kind: result.ok ? 'ok' : 'error', text: result.message })
+    chime(result.ok ? 'save' : 'error')
   }
 
   const handleExport = () => {
@@ -1915,6 +1951,80 @@ export function SettingsPage() {
             </Link>
           </div>
         </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSyncNow()}
+            disabled={syncBusy}
+            className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+          >
+            {syncBusy ? (
+              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={14} aria-hidden="true" />
+            )}
+            <span className="flex flex-col items-start leading-tight">
+              <span>{syncBusy ? 'Syncing…' : 'Sync now'}</span>
+              <span lang="my" className="font-myanmar my-safe text-[10px] font-normal opacity-85">
+                {syncBusy ? MY_COPY.sync.syncingNow : MY_COPY.sync.syncNow}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSyncExport}
+            className="btn btn-soft px-3.5 py-2 text-[12.5px]"
+          >
+            <Download size={14} aria-hidden="true" />
+            <span className="flex flex-col items-start leading-tight">
+              <span>Export JSON backup</span>
+              <span lang="my" className="font-myanmar my-safe text-[10px] font-normal opacity-85">
+                {MY_COPY.sync.exportBackup}
+              </span>
+            </span>
+          </button>
+          <span className="text-[11.5px] text-ink-mute">
+            <span className="font-myanmar my-safe" lang="my">
+              {MY_COPY.sync.lastSynced}
+            </span>{' '}
+            · {lastSyncedAt ? new Date(lastSyncedAt).toLocaleString() : `${MY_COPY.sync.neverSynced} · Not yet`} ·{' '}
+            {online ? 'Online' : 'Offline'}
+          </span>
+        </div>
+
+        {syncNote ? (
+          <p
+            role={syncNote.kind === 'error' ? 'alert' : 'status'}
+            className={classNames(
+              'mt-3 flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
+              syncNote.kind === 'error'
+                ? 'border-danger/35 text-danger'
+                : 'border-line bg-input text-ink-soft',
+            )}
+          >
+            {syncNote.kind === 'error' ? (
+              <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-sage-strong" aria-hidden="true" />
+            )}
+            {syncNote.text}
+          </p>
+        ) : null}
+
+        {syncIssue ? (
+          <div className="mt-3 rounded-2xl border border-amber/35 bg-amber-soft/30 px-3.5 py-3">
+            <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+              <AlertCircle size={14} className="shrink-0 text-amber" aria-hidden="true" />
+              {syncIssue.message}
+              <span className="chip px-2 py-0.5 text-[10px] text-ink-mute">{syncIssue.code}</span>
+            </p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">{syncIssue.hint}</p>
+            <p lang="my" className="font-myanmar my-safe mt-1.5 text-[11px] text-ink-mute">
+              {MY_COPY.sync.issueTitle} · {MY_COPY.sync.errorCode}: {syncIssue.code}
+            </p>
+          </div>
+        ) : null}
       </section>
 
       {/* Data & backup */}

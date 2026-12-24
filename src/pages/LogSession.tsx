@@ -29,6 +29,8 @@ import {
   RotateCcw,
   School as SchoolIcon,
   Sparkles,
+  Trash2,
+  Undo2,
   Users,
   X,
 } from 'lucide-react'
@@ -102,6 +104,7 @@ import {
   subskillLabel,
   type ShareLang,
 } from '../lib/i18n'
+import { MY_COPY } from '../lib/copy/my'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import {
@@ -109,6 +112,7 @@ import {
   skillsForSession,
   sortSessionsDesc,
 } from '../lib/progress'
+import { nextIsoTimestamp } from '../lib/syncMerge'
 import {
   classNames,
   formatDate,
@@ -128,6 +132,7 @@ import { SkillChecklistSection } from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
 import { SourceBadge } from '../components/SourceBadge'
+import { SwipeRow } from '../components/SwipeRow'
 import {
   TrafficLightControl,
   TrafficLightCounts,
@@ -252,12 +257,21 @@ export function LogSessionPage() {
   const [pinnedChecks, setPinnedChecks] = useState<PinnedCheck[]>([])
   const [helperNote, setHelperNote] = useState<string | null>(null)
   const [suggestionWhy, setSuggestionWhy] = useState(false)
+  const [lastDeletedHomework, setLastDeletedHomework] = useState<HomeworkRecord | null>(null)
 
   const formRef = useRef<HTMLFormElement>(null)
   const appliedParam = useRef('')
   const appliedSchoolParam = useRef('')
   const injectedCarryoverRef = useRef('')
   const carryoverRef = useRef<HTMLElement>(null)
+  const undoHomeworkTimer = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (undoHomeworkTimer.current) window.clearTimeout(undoHomeworkTimer.current)
+    },
+    [],
+  )
 
   const schoolById = useMemo(
     () => new Map(schools.map((school) => [school.id, school])),
@@ -842,7 +856,7 @@ export function LogSessionPage() {
     if (!selectedStudent) return
     const current = effectiveHomeworkStatus(record, today)
     const next = nextHomeworkStatus(current)
-    const now = new Date().toISOString()
+    const now = nextIsoTimestamp()
     const nextList = (selectedStudent.homework ?? []).map((item) =>
       item.id === record.id ? { ...item, status: next, updatedAt: now } : item,
     )
@@ -856,9 +870,47 @@ export function LogSessionPage() {
     }
   }
 
+  const handleDeleteHomework = async (record: HomeworkRecord) => {
+    if (!selectedStudent) return
+    const nextList = (selectedStudent.homework ?? []).filter((item) => item.id !== record.id)
+    try {
+      await updateStudent(selectedStudent.id, { homework: nextList })
+      if (undoHomeworkTimer.current) window.clearTimeout(undoHomeworkTimer.current)
+      setLastDeletedHomework(record)
+      undoHomeworkTimer.current = window.setTimeout(() => setLastDeletedHomework(null), 5000)
+      chime('toggle')
+    } catch (error) {
+      console.error('SayarLog: failed to delete homework.', error)
+      setSaveError('Could not delete homework. Check your connection and try again.')
+      chime('error')
+    }
+  }
+
+  const handleUndoHomework = async () => {
+    if (!selectedStudent || !lastDeletedHomework) return
+    const restored: HomeworkRecord = { ...lastDeletedHomework, updatedAt: nextIsoTimestamp() }
+    const nextList = [
+      ...(selectedStudent.homework ?? []).filter((item) => item.id !== restored.id),
+      restored,
+    ]
+    if (undoHomeworkTimer.current) {
+      window.clearTimeout(undoHomeworkTimer.current)
+      undoHomeworkTimer.current = null
+    }
+    setLastDeletedHomework(null)
+    try {
+      await updateStudent(selectedStudent.id, { homework: nextList })
+      chime('check')
+    } catch (error) {
+      console.error('SayarLog: failed to restore homework.', error)
+      setSaveError('Could not restore that homework item. Check your connection and try again.')
+      chime('error')
+    }
+  }
+
   const toggleHomeworkPin = async (record: HomeworkRecord) => {
     if (!selectedStudent) return
-    const now = new Date().toISOString()
+    const now = nextIsoTimestamp()
     const nextList = (selectedStudent.homework ?? []).map((item) =>
       item.id === record.id
         ? {
@@ -1826,41 +1878,58 @@ export function LogSessionPage() {
                             initial={motionEnabled ? { opacity: 0, y: 4 } : false}
                             animate={{ opacity: 1, y: 0 }}
                             transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
+                            className="rounded-xl"
                           >
-                            <div className="flex min-w-0 flex-1 items-center gap-2">
-                              <span
-                                className="skill-chip shrink-0"
-                                data-skill={check.skill}
-                                style={skillStyle(check.skill)}
-                              >
-                                <SkillIcon skill={check.skill} size={11} />
-                                {check.skill}
-                              </span>
-                              <span
-                                className="min-w-0 truncate text-[12px] font-medium text-ink-soft"
-                                title={check.label}
-                              >
-                                {check.label}
-                              </span>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              <span
-                                className="inline-flex items-center gap-1 text-[10.5px] text-ink-mute"
-                                title={`Rated ${check.rating} last class`}
-                              >
-                                <span
-                                  className={`tl-legend-dot tl-legend-dot-${check.rating}`}
-                                  aria-hidden="true"
-                                />
-                                was {check.rating}
-                              </span>
-                              <TrafficLightControl
-                                value={current}
-                                onChange={(rating) => rateCarryover(check, rating)}
-                                label={`Re-rate ${check.label}`}
-                              />
-                            </div>
+                            <SwipeRow
+                              onSwipeRight={() => rateCarryover(check, 'green')}
+                              onSwipeLeft={() => rateCarryover(check, 'yellow')}
+                              swipeRightLabel="Rate green"
+                              swipeRightLabelMy={MY_COPY.swipe.rateGreen}
+                              swipeRightHint={MY_COPY.swipe.advanceHint}
+                              swipeLeftLabel="Rate yellow"
+                              swipeLeftLabelMy={MY_COPY.swipe.rateYellow}
+                              swipeLeftHint={MY_COPY.swipe.deleteHint}
+                              rightIcon={<Check size={13} aria-hidden="true" />}
+                              leftIcon={<RotateCcw size={13} aria-hidden="true" />}
+                              className="rounded-xl border border-line"
+                              foregroundClassName="bg-[var(--chip-bg)] px-2.5 py-2"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-2">
+                                  <span
+                                    className="skill-chip shrink-0"
+                                    data-skill={check.skill}
+                                    style={skillStyle(check.skill)}
+                                  >
+                                    <SkillIcon skill={check.skill} size={11} />
+                                    {check.skill}
+                                  </span>
+                                  <span
+                                    className="min-w-0 truncate text-[12px] font-medium text-ink-soft"
+                                    title={check.label}
+                                  >
+                                    {check.label}
+                                  </span>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <span
+                                    className="inline-flex items-center gap-1 text-[10.5px] text-ink-mute"
+                                    title={`Rated ${check.rating} last class`}
+                                  >
+                                    <span
+                                      className={`tl-legend-dot tl-legend-dot-${check.rating}`}
+                                      aria-hidden="true"
+                                    />
+                                    was {check.rating}
+                                  </span>
+                                  <TrafficLightControl
+                                    value={current}
+                                    onChange={(rating) => rateCarryover(check, rating)}
+                                    label={`Re-rate ${check.label}`}
+                                  />
+                                </div>
+                              </div>
+                            </SwipeRow>
                           </motion.li>
                         )
                       })}
@@ -1911,68 +1980,92 @@ export function LogSessionPage() {
 
                 {pendingHomeworkItems.length > 0 ? (
                   <div className="mt-2.5 rounded-xl border border-amber/30 bg-amber-soft/35 px-2.5 py-2">
-                    <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-ink">
+                    <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium text-ink">
                       <NotebookPen size={12} aria-hidden="true" />
                       Pending homework · tap status to cycle
+                      <span lang="my" className="font-myanmar my-safe text-[10px] font-normal text-ink-mute">
+                        {MY_COPY.swipe.hint}
+                      </span>
                     </p>
                     <ul className="mt-1.5 grid gap-1.5">
                       {pendingHomeworkItems.slice(0, 5).map((record) => {
                         const status = effectiveHomeworkStatus(record, today)
                         const next = nextHomeworkStatus(status)
                         return (
-                          <li
-                            key={record.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-input px-2.5 py-1.5"
-                          >
-                            <div className="min-w-0 flex-1">
-                              <p className="flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-ink">
-                                <span className="min-w-0 truncate">{record.title}</span>
-                                <span className="hw-pill" data-status={status}>
-                                  {status}
-                                </span>
-                                {record.pinnedForNextClass ? (
-                                  <span className="chip gap-1 px-1.5 py-0.5 text-[10px]">
-                                    <Pin size={9} aria-hidden="true" />
-                                    Next class
-                                  </span>
-                                ) : null}
-                              </p>
-                              <p className="mt-0.5 text-[10.5px] text-ink-mute">
-                                Due {formatDate(record.dueDate)}
-                                {record.linkedSkill ? ` · ${record.linkedSkill}` : ''}
-                                {record.scoreOrGrade ? ` · ${record.scoreOrGrade}` : ''}
-                              </p>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => void handleHomeworkCycle(record)}
-                                title={`Mark ${next}`}
-                                className="btn btn-soft px-2 py-1 text-[10.5px]"
-                              >
-                                <RotateCcw size={10} aria-hidden="true" />
-                                {next}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => void toggleHomeworkPin(record)}
-                                aria-pressed={record.pinnedForNextClass === true}
-                                aria-label={`${record.pinnedForNextClass ? 'Unpin' : 'Pin'} ${record.title} for next class`}
-                                title={
-                                  record.pinnedForNextClass
-                                    ? 'Unpin from next class'
-                                    : 'Pin to next class'
-                                }
-                                className={classNames(
-                                  'inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors',
-                                  record.pinnedForNextClass
-                                    ? 'border-amber/50 bg-amber-soft text-amber'
-                                    : 'border-line bg-glass text-ink-mute hover:text-ink',
-                                )}
-                              >
-                                <Pin size={11} aria-hidden="true" />
-                              </button>
-                            </div>
+                          <li key={record.id} className="rounded-lg">
+                            <SwipeRow
+                              onSwipeRight={() => handleHomeworkCycle(record)}
+                              onSwipeLeft={() => handleDeleteHomework(record)}
+                              swipeRightLabel={`Mark ${next}`}
+                              swipeRightLabelMy={MY_COPY.swipe.cycleStatus}
+                              swipeRightHint={MY_COPY.swipe.advanceHint}
+                              swipeLeftLabel="Delete"
+                              swipeLeftLabelMy={MY_COPY.swipe.delete}
+                              swipeLeftHint={MY_COPY.swipe.deleteHint}
+                              className="rounded-lg border border-line"
+                              foregroundClassName="bg-input px-2.5 py-1.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="min-w-0 flex-1">
+                                  <p className="flex flex-wrap items-center gap-1.5 text-[12px] font-medium text-ink">
+                                    <span className="min-w-0 truncate">{record.title}</span>
+                                    <span className="hw-pill" data-status={status}>
+                                      {status}
+                                    </span>
+                                    {record.pinnedForNextClass ? (
+                                      <span className="chip gap-1 px-1.5 py-0.5 text-[10px]">
+                                        <Pin size={9} aria-hidden="true" />
+                                        Next class
+                                      </span>
+                                    ) : null}
+                                  </p>
+                                  <p className="mt-0.5 text-[10.5px] text-ink-mute">
+                                    Due {formatDate(record.dueDate)}
+                                    {record.linkedSkill ? ` · ${record.linkedSkill}` : ''}
+                                    {record.scoreOrGrade ? ` · ${record.scoreOrGrade}` : ''}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleHomeworkCycle(record)}
+                                    title={`Mark ${next}`}
+                                    className="btn btn-soft px-2 py-1 text-[10.5px]"
+                                  >
+                                    <RotateCcw size={10} aria-hidden="true" />
+                                    {next}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void toggleHomeworkPin(record)}
+                                    aria-pressed={record.pinnedForNextClass === true}
+                                    aria-label={`${record.pinnedForNextClass ? 'Unpin' : 'Pin'} ${record.title} for next class`}
+                                    title={
+                                      record.pinnedForNextClass
+                                        ? 'Unpin from next class'
+                                        : 'Pin to next class'
+                                    }
+                                    className={classNames(
+                                      'inline-flex h-7 w-7 items-center justify-center rounded-full border transition-colors',
+                                      record.pinnedForNextClass
+                                        ? 'border-amber/50 bg-amber-soft text-amber'
+                                        : 'border-line bg-glass text-ink-mute hover:text-ink',
+                                    )}
+                                  >
+                                    <Pin size={11} aria-hidden="true" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleDeleteHomework(record)}
+                                    title="Delete homework"
+                                    aria-label={`Delete ${record.title}`}
+                                    className="inline-flex h-7 w-7 items-center justify-center rounded-full border border-line bg-glass text-ink-mute transition-colors hover:border-danger/50 hover:text-danger"
+                                  >
+                                    <Trash2 size={11} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              </div>
+                            </SwipeRow>
                           </li>
                         )
                       })}
@@ -3490,6 +3583,58 @@ export function LogSessionPage() {
           </aside>
         </form>
       )}
+
+      <AnimatePresence>
+        {lastDeletedHomework ? (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : false}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+            className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-line bg-[var(--glass-strong)] px-4 py-3 shadow-matte backdrop-blur-xl"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-ink">Homework deleted</p>
+              <p className="truncate text-[11.5px] text-ink-mute">
+                {lastDeletedHomework.title}
+                {selectedStudent ? ` · ${selectedStudent.name}` : ''} ·{' '}
+                <span lang="my" className="font-myanmar my-safe">
+                  {MY_COPY.swipe.homeworkDeleted}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleUndoHomework()}
+              className="btn btn-primary px-3 py-1.5 text-[12px]"
+            >
+              <Undo2 size={13} aria-hidden="true" />
+              <span className="flex flex-col items-start leading-tight">
+                <span>Undo</span>
+                <span lang="my" className="font-myanmar my-safe text-[9.5px] font-normal">
+                  {MY_COPY.swipe.undo}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (undoHomeworkTimer.current) {
+                  window.clearTimeout(undoHomeworkTimer.current)
+                  undoHomeworkTimer.current = null
+                }
+                setLastDeletedHomework(null)
+              }}
+              aria-label="Dismiss undo message"
+              className="rounded-full p-1 text-ink-mute transition-colors hover:bg-sage-soft hover:text-ink"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </motion.div>
   )
 }

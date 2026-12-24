@@ -267,6 +267,7 @@ function parseExams(value: unknown): ExamRecord[] | undefined {
       'errorNotes',
       asString(raw.errorNotes) ?? asString(raw.errorNote) ?? asString(raw.errors),
     )
+    setOptionalString(record, 'updatedAt', asString(raw.updatedAt))
     items.push(record)
   })
   return items.length > 0 ? items : undefined
@@ -330,6 +331,15 @@ function inferLegacySchoolSource(raw: RawRecord): ClassSource | undefined {
   return undefined
 }
 
+function parseTombstones(value: unknown): Record<string, string> | undefined {
+  if (!isRecord(value)) return undefined
+  const entries = Object.entries(value).filter(
+    (entry): entry is [string, string] =>
+      typeof entry[0] === 'string' && entry[0].length > 0 && typeof entry[1] === 'string' && entry[1].length > 0,
+  )
+  return entries.length > 0 ? Object.fromEntries(entries) : undefined
+}
+
 function setOptionalString(target: object, key: string, value: string | undefined): void {
   const record = target as RawRecord
   if (value) record[key] = value
@@ -369,6 +379,7 @@ export function normalizeSchool(raw: unknown, index = 0): School | null {
     delete (school as unknown as RawRecord).notes
   }
   setOptionalString(school, 'timezone', asString(raw.timezone))
+  setOptionalString(school, 'updatedAt', asString(raw.updatedAt))
   if (focusSkills) school.focusSkills = focusSkills
   else delete school.focusSkills
   const presets = parsePresets(raw.subskillPresets)
@@ -433,6 +444,7 @@ export function normalizeStudent(
   setOptionalString(student, 'schedule', asString(raw.schedule))
   setOptionalString(student, 'scheduleTimezone', asString(raw.scheduleTimezone))
   setOptionalString(student, 'nextLessonTopic', asString(raw.nextLessonTopic))
+  setOptionalString(student, 'updatedAt', asString(raw.updatedAt))
   setOptionalString(
     student,
     'notes',
@@ -449,6 +461,12 @@ export function normalizeStudent(
   const exams = parseExams(raw.exams)
   if (exams) student.exams = exams
   else delete student.exams
+  const homeworkTombstones = parseTombstones(raw.homeworkTombstones)
+  if (homeworkTombstones) student.homeworkTombstones = homeworkTombstones
+  else delete student.homeworkTombstones
+  const examTombstones = parseTombstones(raw.examTombstones)
+  if (examTombstones) student.examTombstones = examTombstones
+  else delete student.examTombstones
   return student
 }
 
@@ -590,6 +608,7 @@ export function normalizeSession(
   if ('subLevel' in session) delete (session as unknown as RawRecord).subLevel
 
   setOptionalString(session, 'schoolId', asString(raw.schoolId) ?? student?.schoolId)
+  setOptionalString(session, 'updatedAt', asString(raw.updatedAt))
   setOptionalString(session, 'task', asString(raw.task))
   setOptionalString(session, 'lessonTopic', asString(raw.lessonTopic))
   setOptionalString(session, 'nextLessonTopic', asString(raw.nextLessonTopic))

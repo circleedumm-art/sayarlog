@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   CalendarDays,
@@ -9,6 +9,7 @@ import {
   Plus,
   RotateCcw,
   Trash2,
+  Undo2,
   X,
 } from 'lucide-react'
 import { SKILLS } from '../types'
@@ -24,10 +25,13 @@ import {
   reportHomework,
 } from '../lib/homework'
 import { skillStyle } from '../data/skills'
+import { MY_COPY } from '../lib/copy/my'
 import { addDaysInput, classNames, formatDate, todayInputValue } from '../lib/utils'
 import { usePreferences } from '../lib/preferences'
+import { nextIsoTimestamp } from '../lib/syncMerge'
 import { Field } from './Field'
 import { SkillIcon } from './SkillIcon'
+import { SwipeRow } from './SwipeRow'
 
 interface HomeworkTrackerProps {
   records?: HomeworkRecord[]
@@ -68,6 +72,15 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
   const [pinned, setPinned] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [lastDeleted, setLastDeleted] = useState<HomeworkRecord | null>(null)
+  const undoTimer = useRef<number | null>(null)
+
+  useEffect(
+    () => () => {
+      if (undoTimer.current) window.clearTimeout(undoTimer.current)
+    },
+    [],
+  )
 
   const sorted = useMemo(() => reportHomework(records, todayInputValue(), 100), [records])
   const pendingCount = sorted.filter(
@@ -102,14 +115,16 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
     setError(null)
   }
 
-  const persist = async (next: HomeworkRecord[]) => {
+  const persist = async (next: HomeworkRecord[]): Promise<boolean> => {
     setBusy(true)
     setError(null)
     try {
       await onSave(next.length > 0 ? next : undefined)
+      return true
     } catch {
       setError('Could not save homework. Check your connection and try again.')
       chime('error')
+      return false
     } finally {
       setBusy(false)
     }
@@ -139,7 +154,7 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
       status,
       createdAt:
         existing.find((item) => item.id === editingId)?.createdAt ?? now,
-      updatedAt: now,
+      updatedAt: nextIsoTimestamp(now),
       ...(scoreOrGrade.trim() ? { scoreOrGrade: scoreOrGrade.trim().slice(0, 40) } : {}),
       ...(feedback ? { teacherFeedback: feedback } : {}),
       ...(linkedSkill ? { linkedSkill } : {}),
@@ -148,7 +163,8 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
     const next = editingId
       ? existing.map((item) => (item.id === editingId ? record : item))
       : [...existing, record]
-    await persist(next)
+    const ok = await persist(next)
+    if (!ok) return
     chime('save')
     resetForm()
   }
@@ -158,11 +174,11 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
     const nextStatus = nextHomeworkStatus(current)
     const next = (records ?? []).map((item) =>
       item.id === record.id
-        ? { ...item, status: nextStatus, updatedAt: new Date().toISOString() }
+        ? { ...item, status: nextStatus, updatedAt: nextIsoTimestamp() }
         : item,
     )
-    await persist(next)
-    chime('check')
+    const ok = await persist(next)
+    if (ok) chime('check')
   }
 
   const togglePin = async (record: HomeworkRecord) => {
@@ -171,19 +187,46 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
         ? {
             ...item,
             pinnedForNextClass: item.pinnedForNextClass ? undefined : true,
-            updatedAt: new Date().toISOString(),
+            updatedAt: nextIsoTimestamp(),
           }
         : item,
     )
-    await persist(next)
-    chime('check')
+    const ok = await persist(next)
+    if (ok) chime('check')
+  }
+
+  const rememberDeleted = (record: HomeworkRecord) => {
+    if (undoTimer.current) window.clearTimeout(undoTimer.current)
+    setLastDeleted(record)
+    undoTimer.current = window.setTimeout(() => setLastDeleted(null), 5000)
   }
 
   const removeRecord = async (record: HomeworkRecord) => {
     const next = (records ?? []).filter((item) => item.id !== record.id)
-    await persist(next)
+    const ok = await persist(next)
+    if (!ok) return
     if (editingId === record.id) resetForm()
+    rememberDeleted(record)
     chime('toggle')
+  }
+
+  const undoDelete = async () => {
+    if (!lastDeleted) return
+    const restored: HomeworkRecord = { ...lastDeleted, updatedAt: nextIsoTimestamp() }
+    const next = [
+      ...(records ?? []).filter((item) => item.id !== restored.id),
+      restored,
+    ]
+    if (undoTimer.current) {
+      window.clearTimeout(undoTimer.current)
+      undoTimer.current = null
+    }
+    setLastDeleted(null)
+    const ok = await persist(next)
+    if (ok) {
+      setError(null)
+      chime('check')
+    }
   }
 
   return (
@@ -374,8 +417,21 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
                 key={record.id}
                 layout={motionEnabled}
                 transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
-                className="rounded-2xl border border-line bg-input px-3 py-2.5"
+                className="rounded-2xl"
               >
+                <SwipeRow
+                  disabled={busy}
+                  onSwipeRight={() => cycleStatus(record)}
+                  onSwipeLeft={() => removeRecord(record)}
+                  swipeRightLabel={CYCLE_HINT[effective]}
+                  swipeRightLabelMy={MY_COPY.swipe.cycleStatus}
+                  swipeRightHint={MY_COPY.swipe.advanceHint}
+                  swipeLeftLabel="Delete"
+                  swipeLeftLabelMy={MY_COPY.swipe.delete}
+                  swipeLeftHint={MY_COPY.swipe.deleteHint}
+                  className="rounded-2xl border border-line"
+                  foregroundClassName="bg-input px-3 py-2.5"
+                >
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -478,11 +534,73 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
                 {next === 'reviewed' && effective === 'overdue' ? (
                   <p className="mt-1 text-[10.5px] text-danger">Past due — review or mark submitted.</p>
                 ) : null}
+                </SwipeRow>
               </motion.li>
             )
           })}
         </ul>
       )}
+
+      {sorted.length > 0 ? (
+        <p className="mt-3 text-[11px] leading-relaxed text-ink-mute">
+          Touch: swipe right to cycle status, swipe left to delete with undo ·{' '}
+          <span lang="my" className="font-myanmar my-safe">
+            {MY_COPY.swipe.hint}
+          </span>
+        </p>
+      ) : null}
+
+      <AnimatePresence>
+        {lastDeleted ? (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : false}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={motionEnabled ? { opacity: 0, y: 12, scale: 0.98 } : { opacity: 0 }}
+            transition={{ duration: motionEnabled ? 0.2 : 0, ease: 'easeOut' }}
+            className="fixed inset-x-4 bottom-5 z-50 mx-auto flex max-w-md items-center gap-3 rounded-2xl border border-line bg-[var(--glass-strong)] px-4 py-3 shadow-matte backdrop-blur-xl"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-[13px] font-medium text-ink">Homework deleted</p>
+              <p className="truncate text-[11.5px] text-ink-mute">
+                {lastDeleted.title} ·{' '}
+                <span lang="my" className="font-myanmar my-safe">
+                  {MY_COPY.swipe.homeworkDeleted}
+                </span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void undoDelete()}
+              disabled={busy}
+              className="btn btn-primary px-3 py-1.5 text-[12px]"
+            >
+              <Undo2 size={13} aria-hidden="true" />
+              <span className="flex flex-col items-start leading-tight">
+                <span>Undo</span>
+                <span lang="my" className="font-myanmar my-safe text-[9.5px] font-normal">
+                  {MY_COPY.swipe.undo}
+                </span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (undoTimer.current) {
+                  window.clearTimeout(undoTimer.current)
+                  undoTimer.current = null
+                }
+                setLastDeleted(null)
+              }}
+              aria-label="Dismiss undo message"
+              className="rounded-full p-1 text-ink-mute transition-colors hover:bg-sage-soft hover:text-ink"
+            >
+              <X size={15} aria-hidden="true" />
+            </button>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </section>
   )
 }

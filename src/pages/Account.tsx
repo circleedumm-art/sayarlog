@@ -6,9 +6,11 @@ import {
   CheckCircle2,
   Cloud,
   Database,
+  Download,
   LoaderCircle,
   Lock,
   Mail,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   UserRound,
@@ -17,8 +19,9 @@ import { PageHeader } from '../components/PageHeader'
 import { PageTransition } from '../components/PageTransition'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { SyncStatusBadge } from '../components/SyncStatusBadge'
+import { MY_COPY } from '../lib/copy/my'
 import { usePreferences } from '../lib/preferences'
-import { useData } from '../lib/store'
+import { useData, type SyncStatus } from '../lib/store'
 import { classNames } from '../lib/utils'
 
 const PROFILE_KEY = 'sayarlog:account-profile:v1'
@@ -66,6 +69,11 @@ export function AccountPage() {
     cloudConfigured,
     cloudOptIn,
     setCloudOptIn,
+    syncIssue,
+    lastSyncedAt,
+    online,
+    syncNow,
+    exportBackup,
     notice,
     schools,
     students,
@@ -81,6 +89,11 @@ export function AccountPage() {
   const [profileNote, setProfileNote] = useState<string | null>(null)
   const [authNote, setAuthNote] = useState<{ kind: 'info' | 'error'; text: string } | null>(null)
   const [authBusy, setAuthBusy] = useState(false)
+  const [syncBusy, setSyncBusy] = useState(false)
+  const [syncActionNote, setSyncActionNote] = useState<{
+    kind: 'ok' | 'error' | 'info'
+    text: string
+  } | null>(null)
 
   useEffect(() => {
     try {
@@ -95,7 +108,59 @@ export function AccountPage() {
   }, [profile])
 
   const displayName = profile.name || profile.email.split('@')[0] || 'Local teacher'
-  const syncing = backend === 'cloud' && status === 'loading'
+  const syncing = backend === 'cloud' && (status === 'loading' || syncStatus === 'syncing')
+
+  const statusHeading: Record<SyncStatus, string> = {
+    'signed-out': 'Saved on this device only',
+    syncing: 'Syncing with Firestore…',
+    synced: 'Synced with Firestore',
+    offline: 'Offline — changes saved on this device',
+    error: 'Sync needs attention',
+  }
+
+  const statusDescription: Record<SyncStatus, string> = {
+    'signed-out': cloudConfigured
+      ? 'Firebase credentials were found in this build. Flip the toggle below whenever you want to connect Firestore — until then everything stays in this browser.'
+      : 'Everything is saved in this browser under sayarlog:data:v1. Connect Firestore later without losing your local notebook.',
+    syncing:
+      'Checking your Firebase session and syncing groups, students and sessions with Firestore.',
+    synced:
+      'Your groups, students and sessions sync in realtime with offline persistence. Turning sync off keeps a local copy on this device.',
+    offline:
+      'You are offline. Local edits stay saved in this browser and in the Firestore cache until the connection returns.',
+    error: cloudConfigured
+      ? 'Firestore is not responding as expected. Your notebook is still safe on this device — see the diagnosis below.'
+      : 'Firestore credentials (VITE_FIREBASE_*) are not added to this build yet. Your notebook stays in local storage and will be ready the moment they are.',
+  }
+
+  const handleSyncNow = async () => {
+    if (syncBusy) return
+    setSyncBusy(true)
+    setSyncActionNote(null)
+    try {
+      const result = await syncNow()
+      setSyncActionNote({
+        kind: result.ok ? 'ok' : 'error',
+        text: result.hint ? `${result.message} ${result.hint}` : result.message,
+      })
+      chime(result.ok ? 'check' : 'error')
+    } catch (error) {
+      console.error('SayarLog: manual sync failed.', error)
+      setSyncActionNote({
+        kind: 'error',
+        text: 'Could not run a sync check right now. Your changes stay saved on this device.',
+      })
+      chime('error')
+    } finally {
+      setSyncBusy(false)
+    }
+  }
+
+  const handleExportBackup = () => {
+    const result = exportBackup()
+    setSyncActionNote({ kind: result.ok ? 'ok' : 'error', text: result.message })
+    chime(result.ok ? 'save' : 'error')
+  }
 
   const handleProfileSave = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -194,24 +259,102 @@ export function AccountPage() {
               id="sync-status-heading"
               className="section-heading mt-1 font-display text-[23px] font-medium leading-tight text-ink"
             >
-              {syncStatus === 'synced'
-                ? 'Synced with Firestore'
-                : syncStatus === 'ready'
-                  ? 'Ready for Firestore'
-                  : 'Saved on this device only'}
+              {statusHeading[syncStatus]}
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-              {syncStatus === 'synced'
-                ? 'Your groups, students and sessions sync in realtime with offline persistence. Turning sync off keeps a local copy on this device.'
-                : syncStatus === 'ready'
-                  ? cloudConfigured
-                    ? 'Firebase credentials were found in this build. Flip the toggle below whenever you want to connect Firestore — until then everything stays in this browser.'
-                    : 'Firestore credentials (VITE_FIREBASE_*) are not added to this build yet. Your notebook stays in local storage and will be ready the moment they are.'
-                  : 'Everything is saved in this browser under sayarlog:data:v1. You can connect Firestore later without losing your local notebook.'}
+              {statusDescription[syncStatus]}
             </p>
           </div>
           <SyncStatusBadge status={syncStatus} className="px-3 py-1.5 text-[12px]" />
         </div>
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleSyncNow()}
+            disabled={syncBusy}
+            className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+          >
+            {syncBusy ? (
+              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={14} aria-hidden="true" />
+            )}
+            <span className="flex flex-col items-start leading-tight">
+              <span>{syncBusy ? 'Syncing…' : 'Sync now'}</span>
+              <span
+                lang="my"
+                className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+              >
+                {syncBusy ? MY_COPY.sync.syncingNow : MY_COPY.sync.syncNow}
+              </span>
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleExportBackup}
+            className="btn btn-soft px-3.5 py-2 text-[12.5px]"
+          >
+            <Download size={14} aria-hidden="true" />
+            <span className="flex flex-col items-start leading-tight">
+              <span>Export JSON backup</span>
+              <span
+                lang="my"
+                className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+              >
+                {MY_COPY.sync.exportBackup}
+              </span>
+            </span>
+          </button>
+        </div>
+
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink-mute">
+          <span className="font-myanmar my-safe" lang="my">
+            {MY_COPY.sync.lastSynced}
+          </span>
+          <span>
+            {lastSyncedAt
+              ? new Date(lastSyncedAt).toLocaleString()
+              : `${MY_COPY.sync.neverSynced} · Not yet`}
+          </span>
+          <span>· {online ? 'Online' : 'Offline'}</span>
+        </p>
+
+        {syncActionNote ? (
+          <p
+            role={syncActionNote.kind === 'error' ? 'alert' : 'status'}
+            className={classNames(
+              'mt-3 flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
+              syncActionNote.kind === 'error'
+                ? 'border-danger/35 text-danger'
+                : 'border-line bg-input text-ink-soft',
+            )}
+          >
+            {syncActionNote.kind === 'error' ? (
+              <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-sage-strong" aria-hidden="true" />
+            )}
+            {syncActionNote.text}
+          </p>
+        ) : null}
+
+        {syncIssue ? (
+          <div
+            role="alert"
+            className="mt-3 rounded-2xl border border-amber/35 bg-amber-soft/30 px-3.5 py-3"
+          >
+            <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-semibold text-ink">
+              <AlertCircle size={14} className="shrink-0 text-amber" aria-hidden="true" />
+              {syncIssue.message}
+              <span className="chip px-2 py-0.5 text-[10px] text-ink-mute">{syncIssue.code}</span>
+            </p>
+            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">{syncIssue.hint}</p>
+            <p lang="my" className="font-myanmar my-safe mt-1.5 text-[11px] text-ink-mute">
+              {MY_COPY.sync.issueTitle} · {MY_COPY.sync.errorCode}: {syncIssue.code}
+            </p>
+          </div>
+        ) : null}
 
         {notice ? (
           <p
