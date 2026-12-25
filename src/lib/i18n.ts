@@ -19,6 +19,13 @@ import { MY_COPY } from './copy/my'
  */
 export type ShareLang = 'en' | 'my'
 
+/** True when the browser/device UI language is Myanmar (Burmese). */
+export function browserPrefersMyanmar(): boolean {
+  if (typeof navigator === 'undefined') return false
+  const candidates = [...(navigator.languages ?? []), navigator.language].filter(Boolean)
+  return candidates.some((value) => value.toLowerCase().startsWith('my'))
+}
+
 export const SHARE_LANG_LABELS: Record<ShareLang, string> = {
   en: 'English',
   my: MY_COPY.shareLangLabel,
@@ -299,7 +306,8 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
       defaultTopic: 'Lesson topic not recorded',
       focusDefault: 'Keep building the current focus skills',
     },
-    fontStack: '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", ui-sans-serif, sans-serif',
+    fontStack:
+      '"Ovelion Regular", "Ovelion", "MyanmarSanpya", ui-sans-serif, system-ui, sans-serif',
   },
   my: MY_COPY.report,
 }

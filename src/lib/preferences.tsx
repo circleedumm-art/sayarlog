@@ -7,11 +7,24 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { DEFAULT_SCHOOL_TAGS, type Density, type MotionPreference, type SchoolTag } from '../types'
+import {
+  COLOR_MODES,
+  DEFAULT_SCHOOL_TAGS,
+  THEME_IDS,
+  type ColorMode,
+  type Density,
+  type MotionPreference,
+  type SchoolTag,
+  type ThemeId,
+} from '../types'
 
 const STORAGE_KEY = 'sayarlog:prefs:v1'
 
 export interface Preferences {
+  /** Mood-based palette id (data-theme) */
+  theme: ThemeId
+  /** Light or dark variant of the active palette (data-mode) */
+  colorMode: ColorMode
   density: Density
   sound: boolean
   motion: MotionPreference
@@ -28,6 +41,8 @@ export interface Preferences {
 export const DEFAULT_TEACHER_NAME = 'Sayar Peter'
 
 const DEFAULT_PREFERENCES: Preferences = {
+  theme: 'matcha',
+  colorMode: 'light',
   density: 'comfortable',
   sound: true,
   motion: 'system',
@@ -38,7 +53,32 @@ const DEFAULT_PREFERENCES: Preferences = {
 }
 
 const DEFAULT_MYANMAR_STACK =
-  '"SayarLog Myanmar", "Noto Sans Myanmar", "Padauk", "Myanmar Text", "Pyidaungsu", sans-serif'
+  '"MyanmarSanpya", "SayarLog Myanmar", "Noto Sans Myanmar", "Padauk", "Myanmar Text", "Pyidaungsu", sans-serif'
+
+function systemColorMode(): ColorMode {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return 'light'
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
+function cleanThemeId(value: unknown): ThemeId | null {
+  return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value)
+    ? (value as ThemeId)
+    : null
+}
+
+function cleanColorMode(value: unknown): ColorMode | null {
+  return typeof value === 'string' && (COLOR_MODES as readonly string[]).includes(value)
+    ? (value as ColorMode)
+    : null
+}
+
+function readLegacyColorMode(): ColorMode | null {
+  try {
+    return cleanColorMode(window.localStorage.getItem('sayarlog:theme'))
+  } catch {
+    return null
+  }
+}
 
 function cleanFontFamily(value: unknown): string {
   if (typeof value !== 'string') return ''
@@ -73,12 +113,19 @@ function cleanSchoolTags(value: unknown): SchoolTag[] {
 }
 
 function readPreferences(): Preferences {
+  const fallback: Preferences = {
+    ...DEFAULT_PREFERENCES,
+    colorMode: readLegacyColorMode() ?? systemColorMode(),
+  }
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (!raw) return DEFAULT_PREFERENCES
+    if (!raw) return fallback
     const parsed = JSON.parse(raw) as Partial<Preferences> | null
-    if (!parsed || typeof parsed !== 'object') return DEFAULT_PREFERENCES
+    if (!parsed || typeof parsed !== 'object') return fallback
     return {
+      theme: cleanThemeId(parsed.theme) ?? DEFAULT_PREFERENCES.theme,
+      colorMode:
+        cleanColorMode(parsed.colorMode) ?? readLegacyColorMode() ?? systemColorMode(),
       density: parsed.density === 'compact' ? 'compact' : 'comfortable',
       sound: typeof parsed.sound === 'boolean' ? parsed.sound : true,
       motion:
@@ -91,7 +138,7 @@ function readPreferences(): Preferences {
       schoolTags: cleanSchoolTags(parsed.schoolTags),
     }
   } catch {
-    return DEFAULT_PREFERENCES
+    return fallback
   }
 }
 
@@ -160,6 +207,9 @@ export interface PreferencesContextValue extends Preferences {
   /** Motion is effectively enabled (user preference + OS reduced-motion) */
   motionEnabled: boolean
   systemReducedMotion: boolean
+  setTheme: (theme: ThemeId) => void
+  setColorMode: (mode: ColorMode) => void
+  toggleColorMode: () => void
   setDensity: (density: Density) => void
   setSound: (enabled: boolean) => void
   setMotion: (motion: MotionPreference) => void
@@ -182,6 +232,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences))
+      // Keep the legacy key in sync for older builds and pre-paint fallbacks.
+      window.localStorage.setItem('sayarlog:theme', preferences.colorMode)
     } catch {
       // Storage may be unavailable; preferences still apply for this session.
     }
@@ -203,9 +255,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement
+    root.dataset.theme = preferences.theme
+    root.dataset.mode = preferences.colorMode
+    root.style.colorScheme = preferences.colorMode
     root.dataset.density = preferences.density
     root.dataset.motion = motionEnabled ? 'on' : 'off'
-  }, [preferences.density, motionEnabled])
+  }, [preferences.theme, preferences.colorMode, preferences.density, motionEnabled])
 
   // Optional custom Myanmar font family — sits first in the Burmese fallback chain.
   useEffect(() => {
@@ -236,6 +291,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       ...preferences,
       motionEnabled,
       systemReducedMotion,
+      setTheme: (theme) => update({ theme }),
+      setColorMode: (colorMode) => update({ colorMode }),
+      toggleColorMode: () =>
+        update({ colorMode: preferences.colorMode === 'light' ? 'dark' : 'light' }),
       setDensity: (density) => update({ density }),
       setSound: (sound) => update({ sound }),
       setMotion: (motion) => update({ motion }),

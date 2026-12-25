@@ -126,7 +126,7 @@ const matteCard: CSSProperties = {
 
 const eyebrowStyle: CSSProperties = {
   margin: 0,
-  fontSize: 10.5,
+  fontSize: 10,
   fontWeight: 700,
   letterSpacing: '0.14em',
   textTransform: 'uppercase',
@@ -316,7 +316,7 @@ function ReportHeader({
           <p
             style={{
               margin: '3px 0 0',
-              fontSize: 18,
+              fontSize: 17,
               fontWeight: 700,
               letterSpacing: '-0.01em',
               ...safeType(lang, 1.25, '0.06em'),
@@ -369,7 +369,7 @@ function StudentIdentity({
       <p
         style={{
           margin: 0,
-          fontSize: 31,
+          fontSize: 29,
           fontWeight: 700,
           letterSpacing: '-0.02em',
           color: '#262b33',
@@ -751,7 +751,7 @@ function OverallBody(props: OverallReportCardProps) {
             <p
               style={{
                 margin: '7px 0 0',
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: 700,
                 color: '#2b3038',
                 ...safeType(props.lang, 1.15, '0.04em'),
@@ -1054,7 +1054,7 @@ function DailyBody(props: DailyReportCardProps) {
             <p
               style={{
                 margin: '7px 0 0',
-                fontSize: 17,
+                fontSize: 16,
                 fontWeight: 700,
                 color: '#2b3038',
                 ...safeType(props.lang, 1.2, '0.04em'),
@@ -1080,9 +1080,9 @@ function DailyBody(props: DailyReportCardProps) {
         <p
           style={{
             margin: '6px 0 0',
-            fontSize: 20,
+            fontSize: 18,
             fontWeight: 700,
-            letterSpacing: '-0.01em',
+            letterSpacing: '-0.015em',
             color: '#263024',
             ...safeType(props.lang, 1.3, '0.06em'),
           }}

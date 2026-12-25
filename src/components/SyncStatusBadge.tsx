@@ -8,6 +8,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { MY_COPY } from '../lib/copy/my'
+import { browserPrefersMyanmar, type ShareLang } from '../lib/i18n'
 import type { SyncStatus } from '../lib/store'
 import { classNames } from '../lib/utils'
 
@@ -30,38 +31,42 @@ const SYNC_STATUS_TONE: Record<SyncStatus, string> = {
   error: 'border-danger/40 bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] text-danger',
 }
 
-/** Small matte-glass badge that shows where the notebook currently lives. */
+/**
+ * Small matte-glass badge that shows where the notebook currently lives.
+ * Renders a single language (English or Burmese) to stay compact and calm.
+ */
 export function SyncStatusBadge({
   status,
   className,
   showDetail = false,
-  showMyanmar = true,
+  lang,
 }: {
   status: SyncStatus
   className?: string
   showDetail?: boolean
-  showMyanmar?: boolean
+  /** Active UI language; defaults to the browser language. */
+  lang?: ShareLang
 }) {
   const Icon = SYNC_STATUS_ICON[status] ?? RefreshCw
+  const language: ShareLang = lang ?? (browserPrefersMyanmar() ? 'my' : 'en')
+  const label =
+    language === 'my' ? MY_COPY.sync.statusLabels[status] : SYNC_STATUS_LABEL[status]
+  const detail =
+    language === 'my' ? MY_COPY.sync.statusDetails[status] : SYNC_STATUS_DETAIL[status]
   return (
     <span
       className={classNames(
         'chip px-2.5 py-1 text-[11.5px]',
+        language === 'my' && 'font-myanmar my-safe',
         SYNC_STATUS_TONE[status],
         className,
       )}
-      title={SYNC_STATUS_DETAIL[status]}
+      title={detail}
+      lang={language === 'my' ? 'my' : undefined}
     >
       <Icon size={13} aria-hidden="true" />
-      {SYNC_STATUS_LABEL[status]}
-      {showMyanmar ? (
-        <span lang="my" className="font-myanmar my-safe text-[11px] font-normal opacity-85">
-          · {MY_COPY.sync.statusLabels[status]}
-        </span>
-      ) : null}
-      {showDetail ? (
-        <span className="font-normal text-ink-mute"> · {SYNC_STATUS_DETAIL[status]}</span>
-      ) : null}
+      <span>{label}</span>
+      {showDetail ? <span className="font-normal text-ink-mute"> · {detail}</span> : null}
     </span>
   )
 }

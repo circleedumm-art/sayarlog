@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
@@ -7,7 +7,8 @@ import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
 import { PreferencesProvider, usePreferences } from './lib/preferences'
 import { DataProvider, useData } from './lib/store'
-import { ThemeProvider } from './lib/theme'
+import { ThemeProvider, useTheme } from './lib/theme'
+import type { ColorMode, ThemeId } from './types'
 import { AccountPage } from './pages/Account'
 import { CalendarPage } from './pages/Calendar'
 import { DashboardPage } from './pages/Dashboard'
@@ -66,6 +67,59 @@ function AppShell() {
   )
 }
 
+/**
+ * Mirrors the mood theme + colour mode into the signed-in Firestore profile
+ * (users/{uid}) and restores them on a new device once the cloud profile loads.
+ * Local preferences remain the instant source of truth so guest mode never waits.
+ */
+function AppearanceCloudSync() {
+  const { authUser, backend, cloudProfile, updateCloudProfile } = useData()
+  const { theme, mode, setTheme, setMode } = useTheme()
+  const hydratedUidRef = useRef<string | null>(null)
+  const pendingRef = useRef<{
+    uid: string
+    theme?: ThemeId
+    colorMode?: ColorMode
+  } | null>(null)
+
+  useEffect(() => {
+    if (!authUser || backend !== 'cloud') {
+      hydratedUidRef.current = null
+      pendingRef.current = null
+    }
+  }, [authUser, backend])
+
+  useEffect(() => {
+    if (!authUser || backend !== 'cloud' || !cloudProfile) return
+    if (hydratedUidRef.current === authUser.uid) return
+    hydratedUidRef.current = authUser.uid
+    const cloudTheme = cloudProfile.theme
+    const cloudMode = cloudProfile.colorMode
+    if (!cloudTheme && !cloudMode) return
+    pendingRef.current = { uid: authUser.uid, theme: cloudTheme, colorMode: cloudMode }
+    if (cloudTheme && cloudTheme !== theme) setTheme(cloudTheme)
+    if (cloudMode && cloudMode !== mode) setMode(cloudMode)
+  }, [authUser, backend, cloudProfile, theme, mode, setTheme, setMode])
+
+  useEffect(() => {
+    if (!authUser || backend !== 'cloud' || !cloudProfile) return
+    if (hydratedUidRef.current !== authUser.uid) return
+    const pending = pendingRef.current
+    if (pending && pending.uid === authUser.uid) {
+      const themeReady = !pending.theme || pending.theme === theme
+      const modeReady = !pending.colorMode || pending.colorMode === mode
+      if (!themeReady || !modeReady) return
+      pendingRef.current = null
+    }
+    if (cloudProfile.theme === theme && cloudProfile.colorMode === mode) return
+    void updateCloudProfile({ theme, colorMode: mode }).catch((error) => {
+      console.warn('SayarLog: could not sync appearance preference to the cloud profile.', error)
+    })
+  }, [authUser, backend, cloudProfile, theme, mode, updateCloudProfile])
+
+  return null
+}
+
 function MotionBoundary({ children }: { children: ReactNode }) {
   const { motionEnabled } = usePreferences()
   return (
@@ -76,17 +130,18 @@ function MotionBoundary({ children }: { children: ReactNode }) {
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
-      <ThemeProvider>
-        <PreferencesProvider>
+      <PreferencesProvider>
+        <ThemeProvider>
           <MotionBoundary>
             <DataProvider>
+              <AppearanceCloudSync />
               <BrowserRouter>
                 <AppShell />
               </BrowserRouter>
             </DataProvider>
           </MotionBoundary>
-        </PreferencesProvider>
-      </ThemeProvider>
+        </ThemeProvider>
+      </PreferencesProvider>
     </MotionConfig>
   )
 }

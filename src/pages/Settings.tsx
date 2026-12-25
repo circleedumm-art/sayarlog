@@ -40,12 +40,14 @@ import {
   DEFAULT_SCHOOL_TAGS,
   type CEFRLevel,
   type ClassSource,
+  type ColorMode,
   type Density,
   type MotionPreference,
   type School,
   type SchoolTag,
   type Skill,
   type SubSkillPreset,
+  type ThemeId,
 } from '../types'
 import { CefrLevelSelect } from '../components/CefrLevelSelect'
 import { Field } from '../components/Field'
@@ -71,6 +73,44 @@ const TIMEZONE_SUGGESTIONS = [
   'Europe/London',
   'America/New_York',
   'Australia/Sydney',
+]
+
+const THEME_CHOICES: Array<{
+  id: ThemeId
+  label: string
+  hint: string
+  swatches: [string, string, string]
+}> = [
+  {
+    id: 'monochrome',
+    label: 'Monochrome',
+    hint: 'Ink & paper',
+    swatches: ['#f7f7f5', '#6e6e6e', '#161616'],
+  },
+  {
+    id: 'matcha',
+    label: 'Matcha',
+    hint: 'Sage & tea',
+    swatches: ['#f3f5ee', '#8faa7e', '#4f7048'],
+  },
+  {
+    id: 'terracotta',
+    label: 'Terracotta',
+    hint: 'Clay & amber',
+    swatches: ['#faf3ec', '#c4704f', '#9c4f32'],
+  },
+  {
+    id: 'indigo',
+    label: 'Indigo',
+    hint: 'Slate & periwinkle',
+    swatches: ['#f1f3fa', '#6f7bc4', '#4450a0'],
+  },
+  {
+    id: 'rosewood',
+    label: 'Rosewood',
+    hint: 'Plum & rose',
+    swatches: ['#f9f1f2', '#b0708b', '#8d4662'],
+  },
 ]
 
 const NAV_LINKS: Array<{ href: string; label: string }> = [
@@ -840,7 +880,7 @@ export function SettingsPage() {
     resetAllData,
     deleteSchool,
   } = useData()
-  const { theme, setTheme } = useTheme()
+  const { theme, mode, setTheme, setMode } = useTheme()
   const {
     density,
     setDensity,
@@ -998,9 +1038,15 @@ export function SettingsPage() {
     chime('toggle')
   }
 
-  const handleThemeChange = (next: 'light' | 'dark') => {
+  const handleThemeChange = (next: ThemeId) => {
     if (next === theme) return
     setTheme(next)
+    chime('toggle')
+  }
+
+  const handleModeChange = (next: ColorMode) => {
+    if (next === mode) return
+    setMode(next)
     chime('toggle')
   }
 
@@ -1189,7 +1235,7 @@ export function SettingsPage() {
             Appearance, sound &amp; motion
           </h2>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-            Preferences are remembered on this device only and are never synced to Firestore.
+            Theme and light/dark mode sync with your account; density, sound and motion stay on this device.
           </p>
         </div>
 
@@ -1204,19 +1250,65 @@ export function SettingsPage() {
                 <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
                   Theme &amp; density
                 </h3>
-                <p className="text-[11.5px] text-ink-mute">Matte light or matte dark</p>
+                <p className="text-[11.5px] text-ink-mute">Five moods · light or dark</p>
               </div>
             </div>
 
             <div className="mt-4 space-y-4">
               <div>
-                <p className="detail-label">Theme</p>
-                <SegmentedControl<'light' | 'dark'>
-                  layoutId="settings-theme"
-                  label="Colour theme"
+                <div className="flex items-center justify-between gap-2">
+                  <p className="detail-label">Mood theme</p>
+                  <span className="text-[10.5px] text-ink-mute">5 palettes</span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Mood theme"
+                  className="mt-2 grid grid-cols-2 gap-1.5"
+                >
+                  {THEME_CHOICES.map((choice) => {
+                    const active = choice.id === theme
+                    return (
+                      <button
+                        key={choice.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => handleThemeChange(choice.id)}
+                        className="theme-choice"
+                      >
+                        <span className="theme-swatches" aria-hidden="true">
+                          {choice.swatches.map((color) => (
+                            <span key={color} style={{ background: color }} />
+                          ))}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[12px] font-medium leading-tight text-ink">
+                            {choice.label}
+                          </span>
+                          <span className="block truncate text-[10px] leading-tight text-ink-mute">
+                            {choice.hint}
+                          </span>
+                        </span>
+                        {active ? (
+                          <Check
+                            size={13}
+                            className="shrink-0 text-sage-strong"
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <p className="detail-label">Mode</p>
+                <SegmentedControl<ColorMode>
+                  layoutId="settings-mode"
+                  label="Light or dark mode"
                   className="mt-2 w-full sm:w-auto"
-                  value={theme}
-                  onChange={handleThemeChange}
+                  value={mode}
+                  onChange={handleModeChange}
                   options={[
                     {
                       id: 'light',
@@ -1241,9 +1333,8 @@ export function SettingsPage() {
                   ]}
                 />
                 <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
-                  Warm alabaster glass with matte sage, coral, amber, indigo &amp; plum for
-                  daylight; deep slate charcoal with vivid matte pastels for evening. The top-bar
-                  toggle stays in sync.
+                  Pick a palette mood, then switch light or dark without losing it. The top-bar
+                  toggle flips mode instantly and stays in sync.
                 </p>
               </div>
 
@@ -1510,11 +1601,12 @@ export function SettingsPage() {
               {MY_COPY.ui.myanmarFontFamilyLabel}
             </p>
             <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-              Optional. Name any Myanmar font installed on this device (for example{' '}
+              Self-hosted <span className="font-medium text-ink">MyanmarSanpya</span> is built in.
+              Optionally name any Myanmar font installed on this device (for example{' '}
               <span className="font-medium text-ink">Noto Sans Myanmar</span>,{' '}
               <span className="font-medium text-ink">Padauk</span> or{' '}
-              <span className="font-medium text-ink">Pyidaungsu</span>). It is applied to Burmese
-              share recaps and cards; Unicode text still renders with the built-in fallback.
+              <span className="font-medium text-ink">Pyidaungsu</span>) to apply it to Burmese
+              share recaps and cards.
             </p>
             <label htmlFor="brand-myanmar-font" className="detail-label mt-4 block">
               Font family name

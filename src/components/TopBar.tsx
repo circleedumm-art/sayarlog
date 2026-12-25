@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { Link, useLocation } from 'react-router-dom'
 import { MY_COPY } from '../lib/copy/my'
+import { browserPrefersMyanmar, type ShareLang } from '../lib/i18n'
 import type { SyncStatus } from '../lib/store'
 import { useData } from '../lib/store'
 import { classNames } from '../lib/utils'
@@ -76,9 +77,21 @@ const SYNC_LABEL = MY_COPY.sync.statusLabelsEn
 
 export function TopBar() {
   const { pathname } = useLocation()
-  const { syncStatus, syncNow } = useData()
+  const { syncStatus, syncNow, cloudProfile } = useData()
   const [syncingNow, setSyncingNow] = useState(false)
   const accountActive = pathname.startsWith('/account')
+  const lang: ShareLang =
+    cloudProfile?.defaultLanguage ?? (browserPrefersMyanmar() ? 'my' : 'en')
+  const syncLabel =
+    lang === 'my' ? MY_COPY.sync.statusLabels[syncStatus] : SYNC_LABEL[syncStatus]
+  const syncDetail =
+    lang === 'my'
+      ? MY_COPY.sync.statusDetails[syncStatus]
+      : MY_COPY.sync.statusDetailsEn[syncStatus]
+  const syncNowLabel = lang === 'my' ? MY_COPY.sync.syncNow : 'Sync now'
+  const accountLabel =
+    lang === 'my' ? MY_COPY.sync.accountLabel.my : MY_COPY.sync.accountLabel.en
+
   const handleSyncNow = async () => {
     if (syncingNow) return
     setSyncingNow(true)
@@ -91,18 +104,18 @@ export function TopBar() {
 
   return (
     <header className="topbar sticky top-0 z-40">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-3 sm:px-6 lg:px-8">
         <Link
           to="/"
           aria-label="SayarLog — CEFR Student Progress & Micro-Assessment"
-          className="group flex min-w-0 items-center gap-2.5 rounded-full pr-1"
+          className="group flex min-w-0 shrink-0 items-center gap-2.5 rounded-full pr-1"
         >
           <LogoMark className="h-8 w-8 drop-shadow-sm transition-transform duration-300 group-hover:-rotate-3 sm:h-9 sm:w-9" />
           <span className="flex min-w-0 flex-col leading-none">
-            <span className="hidden truncate font-display text-[17px] font-semibold tracking-[-0.01em] text-ink min-[380px]:inline sm:text-[19px]">
+            <span className="hidden truncate font-display text-[17px] font-semibold tracking-[-0.02em] text-ink min-[380px]:inline sm:text-[19px]">
               SayarLog
             </span>
-            <span className="mt-1 hidden text-[10.5px] font-medium leading-none tracking-[0.01em] text-ink-mute md:block">
+            <span className="mt-1 hidden text-[10px] font-medium leading-none tracking-[0.015em] text-ink-mute lg:block">
               CEFR Student Progress &amp; Micro-Assessment
             </span>
           </span>
@@ -121,7 +134,7 @@ export function TopBar() {
                 to={item.to}
                 aria-current={active ? 'page' : undefined}
                 className={classNames(
-                  'relative flex items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-medium transition-colors duration-200 sm:px-3.5 sm:text-[13px]',
+                  'relative inline-flex h-8 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[12px] font-medium transition-colors duration-200 sm:h-9 sm:px-3 sm:text-[12.5px]',
                   active ? 'text-ink' : 'text-ink-soft hover:text-ink',
                 )}
               >
@@ -129,17 +142,24 @@ export function TopBar() {
                   <motion.span
                     layoutId="sayarlog-nav-pill"
                     className="absolute inset-0 rounded-full border border-line bg-sage-soft"
-                    transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
                   />
                 ) : null}
                 <Icon
                   size={15}
                   strokeWidth={1.9}
                   aria-hidden="true"
-                  className={classNames('relative z-10', active ? 'text-sage-strong' : 'text-ink-mute')}
+                  className={classNames(
+                    'relative z-10 shrink-0',
+                    active ? 'text-sage-strong' : 'text-ink-mute',
+                  )}
                 />
-                <span className="relative z-10 hidden sm:inline">{item.label}</span>
-                <span className="relative z-10 sm:hidden">{item.shortLabel}</span>
+                <span className="relative z-10 hidden whitespace-nowrap sm:inline">
+                  {item.label}
+                </span>
+                <span className="relative z-10 whitespace-nowrap sm:hidden">
+                  {item.shortLabel}
+                </span>
               </Link>
             )
           })}
@@ -149,9 +169,9 @@ export function TopBar() {
           type="button"
           onClick={() => void handleSyncNow()}
           disabled={syncingNow}
-          aria-label={`Sync now — ${SYNC_LABEL[syncStatus]}`}
-          title={`Tap to sync now · ${SYNC_LABEL[syncStatus]} · ${MY_COPY.sync.statusLabels[syncStatus]}`}
-          className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full border border-line bg-glass px-2 text-[11px] font-medium text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink disabled:opacity-70 sm:px-2.5"
+          aria-label={syncingNow ? syncNowLabel : `${syncLabel} — ${syncNowLabel}`}
+          title={`${syncLabel} — ${syncDetail} · ${syncNowLabel}`}
+          className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-line bg-glass px-2.5 text-[11.5px] font-medium text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink disabled:opacity-70 sm:h-10"
         >
           <span
             aria-hidden="true"
@@ -160,25 +180,26 @@ export function TopBar() {
               SYNC_DOT[syncStatus],
             )}
           />
-          <span className="hidden flex-col items-start leading-tight xl:inline-flex">
-            <span>{syncingNow ? 'Checking…' : SYNC_LABEL[syncStatus]}</span>
-            <span
-              lang="my"
-              className="font-myanmar my-safe text-[9.5px] font-normal text-ink-mute"
-            >
-              {syncingNow ? MY_COPY.sync.syncingNow : MY_COPY.sync.statusLabels[syncStatus]}
-            </span>
+          <span className="hidden whitespace-nowrap sm:inline">
+            {syncingNow ? (lang === 'my' ? MY_COPY.sync.syncingNow : 'Checking…') : syncLabel}
           </span>
-          <RefreshCw size={13} aria-hidden="true" className="shrink-0" />
+          <RefreshCw
+            size={13}
+            aria-hidden="true"
+            className={classNames(
+              'shrink-0',
+              syncingNow && 'motion-safe:animate-spin',
+            )}
+          />
         </button>
 
         <Link
           to="/account"
-          aria-label={`Account & sync — ${SYNC_LABEL[syncStatus]} ${MY_COPY.sync.statusLabels[syncStatus]}`}
+          aria-label={`${accountLabel} — ${syncLabel}. ${syncDetail}`}
           aria-current={accountActive ? 'page' : undefined}
-          title={`Account & sync · ${SYNC_LABEL[syncStatus]} · ${MY_COPY.sync.statusLabels[syncStatus]}`}
+          title={`${accountLabel} · ${syncLabel} — ${syncDetail}`}
           className={classNames(
-            'relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border bg-glass text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink',
+            'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-glass text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink sm:h-10 sm:w-10',
             accountActive ? 'border-sage-strong/60 text-sage-strong' : 'border-line',
           )}
         >

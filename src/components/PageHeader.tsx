@@ -16,11 +16,13 @@ export function PageHeader({ eyebrow, title, subtitle, actions }: PageHeaderProp
             {eyebrow}
           </div>
         ) : null}
-        <h1 className="font-display text-[clamp(1.9rem,4vw,2.6rem)] font-medium leading-[1.05] tracking-[-0.015em] text-ink">
+        <h1 className="font-display text-[clamp(1.75rem,3.6vw,2.35rem)] font-medium leading-[1.04] tracking-[-0.02em] text-ink">
           {title}
         </h1>
         {subtitle ? (
-          <p className="mt-2.5 text-[14.5px] leading-relaxed text-ink-soft">{subtitle}</p>
+          <p className="mt-2 max-w-[62ch] text-[13.5px] leading-relaxed text-ink-soft">
+            {subtitle}
+          </p>
         ) : null}
       </div>
       {actions ? <div className="flex flex-wrap items-center gap-2.5">{actions}</div> : null}

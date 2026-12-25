@@ -603,7 +603,7 @@ export function DashboardPage() {
               <p className="eyebrow">Schedule</p>
               <h2
                 id="today-classes-heading"
-                className="section-heading mt-0.5 font-display text-[22px] font-semibold leading-tight text-ink"
+                className="section-heading mt-0.5 font-display text-[20px] font-semibold leading-tight text-ink"
               >
                 Today&apos;s Classes
               </h2>
@@ -737,7 +737,7 @@ export function DashboardPage() {
           <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
             <h2
               id="schools-heading"
-              className="section-heading font-display text-[22px] font-medium leading-tight text-ink"
+              className="section-heading font-display text-[20px] font-semibold leading-tight text-ink"
             >
               Groups
             </h2>
@@ -811,7 +811,7 @@ export function DashboardPage() {
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h2
                 id="students-heading"
-                className="section-heading font-display text-[22px] font-medium leading-tight text-ink"
+                className="section-heading font-display text-[20px] font-semibold leading-tight text-ink"
               >
                 Student Directory
               </h2>
@@ -1129,7 +1129,7 @@ export function DashboardPage() {
                   <p className="eyebrow">Overview</p>
                   <h2
                     id="summary-heading"
-                    className="section-heading mt-1 font-display text-[23px] font-semibold leading-tight text-ink"
+                    className="section-heading mt-1 font-display text-[21px] font-semibold leading-tight text-ink"
                   >
                     Progress Summary
                   </h2>
@@ -1152,7 +1152,7 @@ export function DashboardPage() {
               <div className="mt-5 grid grid-cols-2 gap-2.5">
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Overall readiness</p>
-                  <p className="mt-1.5 font-display text-[22px] font-semibold leading-tight text-ink">
+                  <p className="mt-1.5 font-display text-[20px] font-semibold leading-tight text-ink">
                     {overallBand ? (
                       <span className={`band ${BAND_CLASS[overallBand.key]}`}>
                         {overallBand.label}
@@ -1169,7 +1169,7 @@ export function DashboardPage() {
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Attendance</p>
-                  <p className="mt-1 font-display text-[28px] font-semibold leading-none tabular-nums text-ink">
+                  <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
                     {summaryAttendance.rate === null ? '—' : `${summaryAttendance.rate}%`}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
@@ -1178,7 +1178,7 @@ export function DashboardPage() {
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Sessions logged</p>
-                  <p className="mt-1 font-display text-[28px] font-semibold leading-none tabular-nums text-ink">
+                  <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
                     {sessions.length}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
@@ -1187,7 +1187,7 @@ export function DashboardPage() {
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Needs review</p>
-                  <p className="mt-1 font-display text-[28px] font-semibold leading-none tabular-nums text-ink">
+                  <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
                     {needsReviewIds.size}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">

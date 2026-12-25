@@ -29,6 +29,7 @@ import {
 import {
   DEFAULT_SCHOOL_TAG,
   SKILLS,
+  type ColorMode,
   type ExamRecord,
   type HomeworkRecord,
   type NewSessionInput,
@@ -37,6 +38,7 @@ import {
   type SessionLog,
   type Skill,
   type Student,
+  type ThemeId,
 } from '../types'
 import { createSeedData } from '../data/seed'
 import { MY_COPY } from './copy/my'
@@ -82,6 +84,10 @@ export interface CloudProfile {
   photoURL?: string
   initials?: string
   defaultLanguage: DefaultLanguage
+  /** Mood palette preference, mirrored from local preferences */
+  theme?: ThemeId
+  /** Light/dark preference, mirrored from local preferences */
+  colorMode?: ColorMode
   updatedAt?: string
 }
 
@@ -90,6 +96,8 @@ export interface ProfileInput {
   photoURL?: string
   initials?: string
   defaultLanguage?: DefaultLanguage
+  theme?: ThemeId
+  colorMode?: ColorMode
 }
 
 export interface AuthUserSummary {
@@ -239,6 +247,24 @@ function normalizeDefaultLanguage(value: unknown): DefaultLanguage {
   return value === 'my' ? 'my' : 'en'
 }
 
+const THEME_ID_VALUES: readonly ThemeId[] = [
+  'monochrome',
+  'matcha',
+  'terracotta',
+  'indigo',
+  'rosewood',
+]
+
+function normalizeThemeId(value: unknown): ThemeId | undefined {
+  return typeof value === 'string' && (THEME_ID_VALUES as readonly string[]).includes(value)
+    ? (value as ThemeId)
+    : undefined
+}
+
+function normalizeColorMode(value: unknown): ColorMode | undefined {
+  return value === 'light' || value === 'dark' ? value : undefined
+}
+
 function normalizeProfile(
   raw: Record<string, unknown> | undefined,
   fallback?: { displayName?: string; email?: string; photoURL?: string },
@@ -254,12 +280,16 @@ function normalizeProfile(
   const photoURL = sanitizePhotoUrl(raw?.photoURL) ?? sanitizePhotoUrl(fallback?.photoURL)
   const initials = sanitizeInitials(raw?.initials)
   const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined
+  const theme = normalizeThemeId(raw?.theme)
+  const colorMode = normalizeColorMode(raw?.colorMode)
   return {
     displayName,
     email,
     ...(photoURL ? { photoURL } : {}),
     ...(initials ? { initials } : {}),
     defaultLanguage: normalizeDefaultLanguage(raw?.defaultLanguage),
+    ...(theme ? { theme } : {}),
+    ...(colorMode ? { colorMode } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   }
 }
@@ -271,6 +301,8 @@ function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<
     photoURL: profile.photoURL,
     initials: profile.initials,
     defaultLanguage: profile.defaultLanguage,
+    theme: profile.theme,
+    colorMode: profile.colorMode,
     updatedAt: profile.updatedAt,
     createdAt,
   })
@@ -1325,7 +1357,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
               previous.email === next.email &&
               previous.photoURL === next.photoURL &&
               previous.initials === next.initials &&
-              previous.defaultLanguage === next.defaultLanguage
+              previous.defaultLanguage === next.defaultLanguage &&
+              previous.theme === next.theme &&
+              previous.colorMode === next.colorMode
             ) {
               return previous
             }
@@ -1380,6 +1414,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         photoURL: sanitizePhotoUrl(input.photoURL),
         initials: sanitizeInitials(input.initials),
         defaultLanguage: normalizeDefaultLanguage(input.defaultLanguage),
+        ...(normalizeThemeId(input.theme) ? { theme: normalizeThemeId(input.theme) } : {}),
+        ...(normalizeColorMode(input.colorMode)
+          ? { colorMode: normalizeColorMode(input.colorMode) }
+          : {}),
         updatedAt: now,
       }
       const payload = { ...profileForFirestore(profile), createdAt: now }
@@ -1430,6 +1468,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
         defaultLanguage: normalizeDefaultLanguage(
           patch.defaultLanguage ?? base.defaultLanguage,
         ),
+        ...(('theme' in patch ? normalizeThemeId(patch.theme) : base.theme)
+          ? {
+              theme: 'theme' in patch ? normalizeThemeId(patch.theme) : base.theme,
+            }
+          : {}),
+        ...(('colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode)
+          ? {
+              colorMode:
+                'colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode,
+            }
+          : {}),
         updatedAt: now,
       }
       const payload: Record<string, unknown> = profileForFirestore(profile)

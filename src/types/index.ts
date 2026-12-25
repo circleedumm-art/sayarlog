@@ -28,7 +28,20 @@ export const SKILLS = [
 ] as const
 export type Skill = (typeof SKILLS)[number]
 
-export type Theme = 'light' | 'dark'
+export const THEME_IDS = [
+  'monochrome',
+  'matcha',
+  'terracotta',
+  'indigo',
+  'rosewood',
+] as const
+export type ThemeId = (typeof THEME_IDS)[number]
+
+export const COLOR_MODES = ['light', 'dark'] as const
+export type ColorMode = (typeof COLOR_MODES)[number]
+
+/** @deprecated Use `ColorMode`; kept as a compatibility alias. */
+export type Theme = ColorMode
 export type Density = 'comfortable' | 'compact'
 export type MotionPreference = 'system' | 'on' | 'off'
 

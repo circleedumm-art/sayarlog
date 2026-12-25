@@ -2981,7 +2981,7 @@ export function LogSessionPage() {
                 placeholder={reflectionMeta.placeholder}
               />
               <div className="mt-2">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                <p className="detail-label">
                   Catch of the class · tap to add
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -3008,7 +3008,7 @@ export function LogSessionPage() {
                 </div>
               </div>
               <div className="mt-2">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                <p className="detail-label">
                   Reflection starters · tap to add
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -3131,7 +3131,7 @@ export function LogSessionPage() {
 
               {flaggedErrors.length > 0 ? (
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
+                  <span className="detail-label">
                     Attached
                   </span>
                   {flaggedErrors.map((tag) => (
@@ -3217,7 +3217,7 @@ export function LogSessionPage() {
                       <>
                         <Avatar name={selectedStudent.name} size="md" />
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold leading-tight text-ink">
+                          <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">
                             {selectedStudent.name}
                           </p>
                           {selectedStudent.nameMy ? (
@@ -3286,7 +3286,7 @@ export function LogSessionPage() {
                       <SchoolIcon size={19} aria-hidden="true" />
                     </span>
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold leading-tight text-ink">
+                      <p className="truncate text-[13.5px] font-semibold leading-tight text-ink">
                         {classSchool?.name ?? 'Select a group'}
                       </p>
                       <p className="mt-0.5 truncate text-[11.5px] text-ink-mute">
@@ -3359,7 +3359,7 @@ export function LogSessionPage() {
 
               <div className="mt-3.5 flex items-center justify-between gap-3 rounded-2xl border border-line bg-input p-4">
                 <div>
-                  <p className="text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-mute">
+                  <p className="detail-label">
                     {mode === 'class' ? 'Shared checklist' : 'Overall session'}
                   </p>
                   <p className="mt-1.5 text-[15px] font-medium text-ink">

@@ -25,8 +25,8 @@ interface SegmentedControlProps<T extends string> {
 
 /**
  * Click-driven segmented control. The active pill is a single shared element
- * (Framer `layoutId`) that morphs between options over ~200ms; when motion is
- * disabled or reduced, it snaps instantly.
+ * (Framer `layoutId`) that glides between options on a short spring; when
+ * motion is disabled or reduced, it snaps instantly.
  */
 export function SegmentedControl<T extends string>({
   value,
@@ -41,7 +41,7 @@ export function SegmentedControl<T extends string>({
   const autoId = useId()
   const morphId = layoutId ?? `segmented-${autoId}`
   const transition = motionEnabled
-    ? { duration: 0.2, ease: 'easeOut' as const }
+    ? { type: 'spring' as const, stiffness: 460, damping: 36, mass: 0.7 }
     : { duration: 0 }
 
   return (
@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({
             title={option.title}
             onClick={() => onChange(option.id)}
             className={classNames(
-              'relative disabled:cursor-not-allowed disabled:opacity-45',
+              'relative whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-45',
               buttonClassName,
               option.className,
             )}

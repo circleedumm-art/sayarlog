@@ -13,34 +13,61 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#F5F0E8" id="theme-color-meta" />
+    <meta name="theme-color" content="#f3f5ee" id="theme-color-meta" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400..800&family=Inter:wght@400;500;600;700&family=Noto+Sans+Myanmar:wght@400;500;600&display=swap"
-      rel="stylesheet"
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/Ovelion%20Regular.woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/MyanmarSanpya.woff2"
+      crossorigin
     />
     <script>
-      // Apply the saved theme before first paint to avoid a flash of the wrong palette.
+      // Apply the saved theme + colour mode before first paint to avoid a palette flash.
       (function () {
         try {
-          var stored = localStorage.getItem('sayarlog:theme');
-          var theme =
-            stored === 'light' || stored === 'dark'
-              ? stored
-              : window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light';
+          var themes = ['monochrome', 'matcha', 'terracotta', 'indigo', 'rosewood'];
+          var metaColors = {
+            monochrome: { light: '#f7f7f5', dark: '#0f0f10' },
+            matcha: { light: '#f3f5ee', dark: '#10150f' },
+            terracotta: { light: '#faf3ec', dark: '#18110e' },
+            indigo: { light: '#f1f3fa', dark: '#0d1020' },
+            rosewood: { light: '#f9f1f2', dark: '#180f13' },
+          };
+          var theme = 'matcha';
+          var mode = null;
+          var raw = localStorage.getItem('sayarlog:prefs:v1');
+          if (raw) {
+            var prefs = JSON.parse(raw);
+            if (prefs && themes.indexOf(prefs.theme) >= 0) theme = prefs.theme;
+            if (prefs && (prefs.colorMode === 'light' || prefs.colorMode === 'dark')) {
+              mode = prefs.colorMode;
+            }
+          }
+          if (!mode) {
+            var legacy = localStorage.getItem('sayarlog:theme');
+            if (legacy === 'light' || legacy === 'dark') mode = legacy;
+          }
+          if (!mode) {
+            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+          }
           document.documentElement.dataset.theme = theme;
-          document.documentElement.style.colorScheme = theme;
+          document.documentElement.dataset.mode = mode;
+          document.documentElement.style.colorScheme = mode;
           var meta = document.getElementById('theme-color-meta');
-          if (meta) meta.setAttribute('content', theme === 'dark' ? '#11151A' : '#F5F0E8');
+          if (meta) meta.setAttribute('content', metaColors[theme][mode]);
         } catch (e) {}
       })();
     </script>

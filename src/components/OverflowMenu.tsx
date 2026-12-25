@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { MoreHorizontal, type LucideIcon } from 'lucide-react'
 import { usePreferences } from '../lib/preferences'
@@ -14,9 +21,19 @@ interface OverflowMenuProps {
   children: (close: () => void) => ReactNode
 }
 
+const VIEWPORT_MARGIN = 8
+const PANEL_GAP = 6
+
+interface PanelCoords {
+  top: number
+  left: number
+  opensUp: boolean
+}
+
 /**
  * Single overflow/disclosure trigger for secondary actions and options.
- * Expands with a short click-driven fade/slide; instant when motion is off.
+ * The panel is fixed-positioned and viewport-clamped so it never clips off
+ * screen. It expands with a short spring fade/slide; instant when motion is off.
  */
 export function OverflowMenu({
   label,
@@ -28,8 +45,20 @@ export function OverflowMenu({
   children,
 }: OverflowMenuProps) {
   const [open, setOpen] = useState(false)
+  const [coords, setCoords] = useState<PanelCoords | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const panelRef = useRef<HTMLDivElement>(null)
   const { motionEnabled } = usePreferences()
+
+  const close = useCallback(() => {
+    setOpen(false)
+  }, [])
+
+  const dismissToTrigger = useCallback(() => {
+    setOpen(false)
+    buttonRef.current?.focus()
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -37,7 +66,10 @@ export function OverflowMenu({
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        dismissToTrigger()
+      }
     }
     document.addEventListener('mousedown', onPointerDown)
     document.addEventListener('touchstart', onPointerDown)
@@ -47,11 +79,53 @@ export function OverflowMenu({
       document.removeEventListener('touchstart', onPointerDown)
       document.removeEventListener('keydown', onKeyDown)
     }
-  }, [open])
+  }, [open, dismissToTrigger])
+
+  useLayoutEffect(() => {
+    if (!open) return
+    const position = () => {
+      const trigger = buttonRef.current
+      const panel = panelRef.current
+      if (!trigger || !panel) return
+      const triggerRect = trigger.getBoundingClientRect()
+      const panelRect = panel.getBoundingClientRect()
+      const viewportWidth = window.innerWidth
+      const viewportHeight = window.innerHeight
+      const maxLeft = Math.max(
+        VIEWPORT_MARGIN,
+        viewportWidth - panelRect.width - VIEWPORT_MARGIN,
+      )
+      const preferredLeft =
+        align === 'right' ? triggerRect.right - panelRect.width : triggerRect.left
+      const left = Math.min(Math.max(VIEWPORT_MARGIN, preferredLeft), maxLeft)
+      const spaceBelow = viewportHeight - triggerRect.bottom - PANEL_GAP - VIEWPORT_MARGIN
+      const opensUp = spaceBelow < panelRect.height && triggerRect.top > spaceBelow
+      const top = opensUp
+        ? Math.max(VIEWPORT_MARGIN, triggerRect.top - panelRect.height - PANEL_GAP)
+        : Math.min(
+            triggerRect.bottom + PANEL_GAP,
+            Math.max(VIEWPORT_MARGIN, viewportHeight - panelRect.height - VIEWPORT_MARGIN),
+          )
+      setCoords((previous) => {
+        if (previous && previous.top === top && previous.left === left && previous.opensUp === opensUp) {
+          return previous
+        }
+        return { top, left, opensUp }
+      })
+    }
+    position()
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    return () => {
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [open, align])
 
   return (
     <div ref={rootRef} className={classNames('relative inline-flex', className)}>
       <button
+        ref={buttonRef}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -69,19 +143,33 @@ export function OverflowMenu({
       <AnimatePresence>
         {open ? (
           <motion.div
+            ref={panelRef}
             role="menu"
             aria-label={label}
-            initial={motionEnabled ? { opacity: 0, y: -4, scale: 0.98 } : false}
+            initial={motionEnabled ? { opacity: 0, y: coords?.opensUp ? 4 : -4, scale: 0.97 } : false}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={motionEnabled ? { opacity: 0, y: -4, scale: 0.98 } : { opacity: 0 }}
-            transition={{ duration: motionEnabled ? 0.18 : 0, ease: 'easeOut' }}
+            exit={motionEnabled ? { opacity: 0, y: coords?.opensUp ? 4 : -4, scale: 0.97 } : { opacity: 0 }}
+            transition={
+              motionEnabled
+                ? { type: 'spring', stiffness: 480, damping: 34, mass: 0.65 }
+                : { duration: 0 }
+            }
+            style={{
+              position: 'fixed',
+              top: coords?.top ?? 0,
+              left: coords?.left ?? 0,
+              visibility: coords ? 'visible' : 'hidden',
+              transformOrigin: `${align === 'right' ? 'right' : 'left'} ${
+                coords?.opensUp ? 'bottom' : 'top'
+              }`,
+            }}
             className={classNames(
-              'absolute top-full z-40 mt-1.5 min-w-[220px] rounded-xl border border-line bg-[var(--glass-strong)] p-2 shadow-soft',
-              align === 'right' ? 'right-0' : 'left-0',
+              'z-50 min-w-[220px] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-xl border border-line bg-[var(--glass-strong)] p-2 shadow-soft',
+              'max-h-[min(420px,calc(100vh-5rem))]',
               panelClassName,
             )}
           >
-            {children(() => setOpen(false))}
+            {children(close)}
           </motion.div>
         ) : null}
       </AnimatePresence>

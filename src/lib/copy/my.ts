@@ -264,7 +264,7 @@ export const MY_COPY = {
       focusDefault: 'လက်ရှိ လေ့ကျင့်နေတဲ့ အပိုင်းတွေကို ဆက်ထိန်းထားပါ',
     },
     fontStack:
-      '"Plus Jakarta Sans", Inter, "Noto Sans Myanmar", "Padauk", "Myanmar Text", ui-sans-serif, sans-serif',
+      '"MyanmarSanpya", "SayarLog Myanmar", "Noto Sans Myanmar", "Padauk", "Myanmar Text", ui-sans-serif, sans-serif',
   } satisfies ReportCopy,
 
   /** Lesson reflection starters shown beside the teacher-notes field. */
@@ -295,6 +295,18 @@ export const MY_COPY = {
       synced: 'Live sync connected — changes appear across devices instantly.',
       offline: 'Offline — cached changes stay saved here and sync automatically when you reconnect.',
       error: 'Cloud sync needs attention — open Account & sync for the exact fix.',
+    },
+    accountLabel: { en: 'Account & sync', my: 'အကောင့်နှင့် ထပ်တူပြုမှု' },
+    statusDetails: {
+      'signed-out': 'ဧည့်သည်မုဒ် — သင့်မှတ်တမ်းကို ဤစက်ပေါ်တွင်သာ သိမ်းဆည်းထားသည်။',
+      syncing:
+        'ပြောင်းလဲမှုများကို ဤစက်တွင် သိမ်းဆည်းပြီး Firestore သို့ အချိန်နှင့်တစ်ပြေးညီ ပို့ဆောင်နေသည်။',
+      synced:
+        'တိုက်ရိုက် ထပ်တူပြုမှု ချိတ်ဆက်ထားသည် — ပြောင်းလဲမှုများကို စက်အားလုံးတွင် ချက်ချင်းတွေ့မြင်ရသည်။',
+      offline:
+        'အော့ဖ်လိုင်း — သိမ်းထားသော ပြောင်းလဲမှုများကို ဤစက်တွင် ဆက်လက်သိမ်းဆည်းထားပြီး ပြန်လည်ချိတ်ဆက်သည့်အခါ အလိုအလျောက် ထပ်တူပြုမည်။',
+      error:
+        'Cloud ထပ်တူပြုမှုကို စစ်ဆေးရန် လိုအပ်သည် — တိကျသော ဖြေရှင်းနည်းအတွက် Account & sync ကို ဖွင့်ပါ။',
     },
     syncNow: 'ယခု ထပ်တူပြုရန်',
     syncingNow: 'စစ်ဆေးနေသည်…',

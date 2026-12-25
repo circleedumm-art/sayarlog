@@ -917,7 +917,7 @@ export function StudentProfilePage() {
           <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-start sm:gap-5">
             <Avatar name={student.name} size="xl" />
             <div className="min-w-0">
-              <h1 className="font-display text-[clamp(1.8rem,3.6vw,2.4rem)] font-medium leading-[1.08] tracking-[-0.015em] text-ink">
+              <h1 className="font-display text-[clamp(1.7rem,3.2vw,2.15rem)] font-medium leading-[1.06] tracking-[-0.02em] text-ink">
                 {student.name}
               </h1>
               {student.nameMy ? (
@@ -1189,7 +1189,7 @@ export function StudentProfilePage() {
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <p className="eyebrow">Attendance</p>
-              <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
+              <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
                 Present, late &amp; absences
               </h2>
             </div>
@@ -1239,7 +1239,7 @@ export function StudentProfilePage() {
         <div className="glass card-pad flex h-full flex-col rounded-[28px]">
           <div>
             <p className="eyebrow">Planning</p>
-            <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
+            <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
               Next lesson &amp; focus
             </h2>
           </div>
@@ -1247,7 +1247,7 @@ export function StudentProfilePage() {
           <div className="mt-3.5 rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">Planned next topic</p>
             {plannedNextTopic ? (
-              <p className="mt-1.5 font-display text-[19px] font-medium leading-snug text-ink">
+              <p className="mt-1.5 font-display text-[17px] font-medium leading-snug text-ink">
                 {plannedNextTopic}
               </p>
             ) : (
@@ -1379,7 +1379,7 @@ export function StudentProfilePage() {
         <div className="glass card-pad flex h-full flex-col rounded-[28px]">
           <div>
             <p className="eyebrow">Readiness trend</p>
-            <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
+            <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
               Progress over time
             </h2>
             <p className="mt-1 text-xs text-ink-mute">
@@ -1463,7 +1463,7 @@ export function StudentProfilePage() {
         <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
             <p className="eyebrow">Skill maps</p>
-            <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
+            <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
               Tracked skills first
             </h2>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-mute">
@@ -1597,7 +1597,7 @@ export function StudentProfilePage() {
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div>
               <p className="eyebrow">History</p>
-              <h2 className="section-heading mt-1 font-display text-[22px] font-medium leading-tight text-ink">
+              <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
                 Session log
               </h2>
             </div>
@@ -1722,7 +1722,7 @@ export function StudentProfilePage() {
                 <p className="eyebrow">Reports &amp; Telegram</p>
                 <h2
                   id="export-card-heading"
-                  className="mt-0.5 font-display text-[22px] font-medium leading-tight text-ink"
+                  className="mt-0.5 font-display text-[20px] font-semibold leading-tight text-ink"
                 >
                   Report card preview
                 </h2>
