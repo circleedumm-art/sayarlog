@@ -1,5 +1,15 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app'
-import { getAuth, signInAnonymously, type Auth, type User } from 'firebase/auth'
+import {
+  GoogleAuthProvider,
+  createUserWithEmailAndPassword,
+  getAuth,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  type Auth,
+  type User,
+} from 'firebase/auth'
 import {
   getFirestore,
   initializeFirestore,
@@ -118,12 +128,84 @@ export function diagnoseFirebaseError(error: unknown): FirebaseDiagnostic {
   if (code === 'auth/operation-not-allowed') {
     return {
       code,
-      message: 'Anonymous sign-in is disabled for this Firebase project.',
-      hint: 'Enable Firebase Console → Authentication → Sign-in method → Anonymous, then tap Sync now.',
+      message: 'This sign-in method is disabled for this Firebase project.',
+      hint: 'Enable Firebase Console → Authentication → Sign-in method → Email/Password and Google, then try again.',
     }
   }
 
-  if (code === 'auth/network-request-failed' || code === 'unavailable' || code === 'firestore/unavailable') {
+  if (code === 'auth/email-already-in-use') {
+    return {
+      code,
+      message: 'An account already exists with this email address.',
+      hint: 'Switch to Log in and enter your password, or use a different email to sign up.',
+    }
+  }
+
+  if (code === 'auth/weak-password') {
+    return {
+      code,
+      message: 'That password is too weak.',
+      hint: 'Use at least 6 characters for your password and try again.',
+    }
+  }
+
+  if (code === 'auth/invalid-email') {
+    return {
+      code,
+      message: 'Enter a valid email address.',
+      hint: 'Check the email spelling (for example, you@example.com) and try again.',
+    }
+  }
+
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return {
+      code,
+      message: 'Email or password is incorrect.',
+      hint: 'Check both fields and try again, or switch to Sign up if this is your first time.',
+    }
+  }
+
+  if (code === 'auth/user-disabled') {
+    return {
+      code,
+      message: 'This account has been disabled.',
+      hint: 'Contact the Firebase project owner to restore access.',
+    }
+  }
+
+  if (code === 'auth/popup-blocked') {
+    return {
+      code,
+      message: 'Your browser blocked the Google sign-in pop-up.',
+      hint: 'Allow pop-ups for this site, or open SayarLog in a new tab and try Google sign-in again.',
+    }
+  }
+
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return {
+      code,
+      message: 'Google sign-in was closed before it finished.',
+      hint: 'Tap Continue with Google again when you are ready.',
+    }
+  }
+
+  if (code === 'auth/account-exists-with-different-credential') {
+    return {
+      code,
+      message: 'This email already uses a different sign-in method.',
+      hint: 'Log in with the original method (for example Email & password), then link Google from your account.',
+    }
+  }
+
+  if (
+    code === 'auth/network-request-failed' ||
+    code === 'unavailable' ||
+    code === 'firestore/unavailable'
+  ) {
     return {
       code: 'auth/network-request-failed',
       message: 'Firebase cannot be reached right now.',
@@ -155,7 +237,7 @@ export function diagnoseFirebaseError(error: unknown): FirebaseDiagnostic {
     return {
       code,
       message: 'Firebase asked SayarLog to slow down sign-in attempts.',
-      hint: 'Wait a moment, then tap Sync now. Your on-device notebook stays available meanwhile.',
+      hint: 'Wait a moment, then try again. Your on-device notebook stays available meanwhile.',
     }
   }
 
@@ -212,35 +294,47 @@ export function getFirebase(): FirebaseServices | null {
   return services
 }
 
-let pendingSignIn: Promise<User> | null = null
-
-/**
- * Ensure there is a signed-in user. Accounts are anonymous by default so
- * the notebook opens straight away; enable the Anonymous provider in
- * Firebase Authentication. An existing session (e.g. a linked account)
- * is reused as-is. Concurrent calls share one sign-in attempt.
- */
-export async function ensureSignedIn(
-  fb: FirebaseServices | null = getFirebase(),
-): Promise<User> {
+export async function signUpWithEmail(email: string, password: string): Promise<User> {
+  const fb = getFirebase()
   if (!fb) throw new Error('Firebase is not configured.')
-  if (fb.auth.currentUser) return fb.auth.currentUser
+  const credential = await createUserWithEmailAndPassword(fb.auth, email, password)
+  if (!credential.user) throw new Error('Could not create the account.')
+  return credential.user
+}
 
-  // Wait for persisted auth state to restore before creating a new guest.
-  if (typeof fb.auth.authStateReady === 'function') {
-    await fb.auth.authStateReady()
-    if (fb.auth.currentUser) return fb.auth.currentUser
-  }
+export async function signInWithEmail(email: string, password: string): Promise<User> {
+  const fb = getFirebase()
+  if (!fb) throw new Error('Firebase is not configured.')
+  const credential = await signInWithEmailAndPassword(fb.auth, email, password)
+  if (!credential.user) throw new Error('Could not sign in.')
+  return credential.user
+}
 
-  if (!pendingSignIn) {
-    pendingSignIn = signInAnonymously(fb.auth)
-      .then((credential) => {
-        if (!credential.user) throw new Error('Could not start a guest session.')
-        return credential.user
-      })
-      .finally(() => {
-        pendingSignIn = null
-      })
-  }
-  return pendingSignIn
+export async function signInWithGoogle(): Promise<User> {
+  const fb = getFirebase()
+  if (!fb) throw new Error('Firebase is not configured.')
+  const provider = new GoogleAuthProvider()
+  provider.setCustomParameters({ prompt: 'select_account' })
+  const credential = await signInWithPopup(fb.auth, provider)
+  if (!credential.user) throw new Error('Could not sign in with Google.')
+  return credential.user
+}
+
+export async function signOutCloud(): Promise<void> {
+  const fb = getFirebase()
+  if (!fb) return
+  await signOut(fb.auth)
+}
+
+export async function updateCloudAuthProfile(
+  displayName: string,
+  photoURL?: string | null,
+): Promise<void> {
+  const fb = getFirebase()
+  const user = fb?.auth.currentUser
+  if (!user) return
+  await updateProfile(user, {
+    displayName,
+    photoURL: photoURL && photoURL.trim() ? photoURL.trim() : null,
+  })
 }

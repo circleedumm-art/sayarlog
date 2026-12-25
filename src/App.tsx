@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
+import { ConflictDialog } from './components/ConflictDialog'
 import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
 import { PreferencesProvider, usePreferences } from './lib/preferences'
@@ -49,6 +50,8 @@ function AppShell() {
           </Routes>
         </AnimatePresence>
       </main>
+
+      <ConflictDialog />
 
       <footer className="mx-auto w-full max-w-6xl px-4 pb-7 sm:px-6 lg:px-8">
         <div className="flex flex-col items-center justify-between gap-2 border-t border-line pt-5 text-[11.5px] text-ink-mute sm:flex-row">

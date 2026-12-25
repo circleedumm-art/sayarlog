@@ -119,3 +119,34 @@ export function mergeVersionedRecords<T extends VersionedItem>(
   }
   return [...byId.values()]
 }
+
+/** Union two tombstone maps, keeping the newest deletion timestamp per id. */
+export function mergeTombstones(
+  current: TombstoneMap | undefined,
+  incoming: TombstoneMap | undefined,
+): TombstoneMap {
+  const merged: TombstoneMap = { ...(current ?? {}) }
+  Object.entries(incoming ?? {}).forEach(([id, timestamp]) => {
+    const existing = merged[id]
+    if (!existing || timestamp > existing) merged[id] = timestamp
+  })
+  return merged
+}
+
+/**
+ * Merge two per-item collections without treating a simple absence as a
+ * deletion; only explicit tombstones remove items, and newer items revive.
+ */
+export function mergeTombstonedItems<T extends VersionedItem>(
+  current: readonly T[] | undefined,
+  incoming: readonly T[] | undefined,
+  currentTombstones: TombstoneMap | undefined,
+  incomingTombstones: TombstoneMap | undefined,
+): { items: T[]; tombstones: TombstoneMap } {
+  const tombstones = mergeTombstones(currentTombstones, incomingTombstones)
+  const items = filterTombstonedItems(
+    mergeVersionedRecords(current ?? [], incoming ?? []),
+    tombstones,
+  )
+  return { items: items ?? [], tombstones }
+}

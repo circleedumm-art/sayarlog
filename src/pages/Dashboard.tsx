@@ -382,7 +382,7 @@ export function DashboardPage() {
             <span>Dashboard</span>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-normal normal-case tracking-normal text-ink-mute">
               <span className="h-1 w-1 rounded-full bg-current opacity-60" aria-hidden="true" />
-              {backend === 'cloud' ? 'Synced with Firestore' : 'Saved on this device'}
+              {backend === 'cloud' ? 'Synced with Firestore' : 'Guest mode · Saved on this device'}
             </span>
           </>
         }

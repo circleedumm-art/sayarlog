@@ -828,9 +828,6 @@ export function SettingsPage() {
     sessions,
     status,
     backend,
-    cloudConfigured,
-    cloudOptIn,
-    setCloudOptIn,
     syncStatus,
     syncIssue,
     lastSyncedAt,
@@ -1907,8 +1904,8 @@ export function SettingsPage() {
               Cloud sync profile
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-              Local-first by default. Connect Firestore later when you want realtime sync — the
-              toggle stays off even when Firebase credentials exist in this build.
+              Guest mode saves on this device. Log in or sign up from Account &amp; sync to keep
+              your groups, students and sessions in Firestore and stream them across devices.
             </p>
           </div>
           <SyncStatusBadge status={syncStatus} className="px-3 py-1.5 text-[12px]" />
@@ -1916,40 +1913,21 @@ export function SettingsPage() {
 
         <div className="mt-4 flex flex-col gap-3 rounded-2xl border border-line bg-input px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <p className="text-[13.5px] font-semibold text-ink">Connect Firestore later</p>
+            <p className="text-[13.5px] font-semibold text-ink">
+              {backend === 'cloud' ? 'Signed in — cloud sync active' : 'Guest mode — saved on this device'}
+            </p>
             <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">
-              {cloudOptIn
-                ? cloudConfigured
-                  ? backend === 'cloud'
-                    ? 'On — syncing with Firestore when online and caching offline.'
-                    : 'On — connecting to Firestore…'
-                  : 'On, waiting for VITE_FIREBASE_* credentials. Local storage stays active meanwhile.'
-                : cloudConfigured
-                  ? 'Off — Firebase config is present, but the notebook stays on this device until you switch this on.'
-                  : 'Off — no Firebase credentials are configured, so SayarLog runs fully offline in this browser.'}
+              {backend === 'cloud'
+                ? 'Firestore is the source of truth for this account. Changes stream live across every signed-in device, with offline caching.'
+                : 'No account is needed to keep teaching. Sign in or create a profile from Account & sync whenever you want to move guest data into the cloud.'}
             </p>
           </div>
-          <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={cloudOptIn}
-              aria-label="Connect Firestore later"
-              onClick={() => {
-                setCloudOptIn(!cloudOptIn)
-                chime('toggle')
-              }}
-              className="toggle"
-            >
-              <span className="toggle-knob" aria-hidden="true" />
-            </button>
-            <Link
-              to="/account"
-              className="btn btn-soft px-3.5 py-2 text-[12.5px] no-underline"
-            >
-              Open account &amp; sign-in
-            </Link>
-          </div>
+          <Link
+            to="/account"
+            className="btn btn-soft shrink-0 px-3.5 py-2 text-[12.5px] no-underline"
+          >
+            Open account &amp; sign-in
+          </Link>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -2044,9 +2022,9 @@ export function SettingsPage() {
               Where your notebook lives
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-              Back up, export or restore your notebook. Local storage is always the default; when
-              Firestore is connected and opted in, both modes keep the same safe, non-destructive
-              migration rules.
+              Back up, export or restore your notebook. Guest mode keeps everything in this
+              browser; when you are logged in, Firestore is the live source of truth with offline
+              caching and the same safe, non-destructive migration rules.
             </p>
           </div>
           <span
@@ -2060,7 +2038,7 @@ export function SettingsPage() {
             ) : (
               <HardDrive size={13} aria-hidden="true" />
             )}
-            {backend === 'cloud' ? 'Firebase Firestore sync' : 'Local device storage'}
+            {backend === 'cloud' ? 'Cloud Firestore sync' : 'Guest device storage'}
           </span>
         </div>
 
@@ -2244,7 +2222,8 @@ export function SettingsPage() {
           <div className="rounded-2xl border border-line bg-input p-4 sm:col-span-2 lg:col-span-2">
             <p className="detail-label">Privacy-first by design</p>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-soft">
-              Your notebook starts on this device and only syncs when you opt in. Student-facing
+              Guest mode saves your notebook on this device; signing in moves it into your cloud
+              account. Student-facing
               recaps hide private teacher notes and internal error tags by default, and the
               Burmese share mode keeps labels in natural Myanmar language.
             </p>

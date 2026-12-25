@@ -13,11 +13,7 @@ service cloud.firestore {
       return signedIn() && data.get('ownerId', '') == uid();
     }
 
-    function legacyRecord(data) {
-      return data.get('ownerId', '') == '';
-    }
-
-    // Per-user profile / future nested notebook storage.
+    // Per-user profile and future nested notebook storage.
     match /users/{userId} {
       allow read, write: if signedIn() && uid() == userId;
 
@@ -26,39 +22,31 @@ service cloud.firestore {
       }
     }
 
-    // Actual SayarLog notebook collections. Records written by the app carry
-    // `ownerId` = signed-in anonymous/teacher UID. Legacy records created
-    // before ownership stamps existed remain readable while signed in, and may
-    // be claimed once by the first signed-in writer (the app stamps `ownerId`
-    // on every update). Once claimed, only that owner can update or delete.
+    // Actual SayarLog notebook collections. Every record is stamped with
+    // `ownerId` = the signed-in Firebase Auth UID, and each account can only
+    // read or modify its own notebook. Guest mode never touches Firestore.
     match /groups/{docId} {
-      allow read: if signedIn();
+      allow read: if ownerMatches(resource.data);
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
-      allow update: if signedIn()
-        && request.resource.data.get('ownerId', '') == uid()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
-      allow delete: if signedIn()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
     }
 
     match /students/{docId} {
-      allow read: if signedIn();
+      allow read: if ownerMatches(resource.data);
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
-      allow update: if signedIn()
-        && request.resource.data.get('ownerId', '') == uid()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
-      allow delete: if signedIn()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
     }
 
     match /sessions/{docId} {
-      allow read: if signedIn();
+      allow read: if ownerMatches(resource.data);
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
-      allow update: if signedIn()
-        && request.resource.data.get('ownerId', '') == uid()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
-      allow delete: if signedIn()
-        && (ownerMatches(resource.data) || legacyRecord(resource.data));
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
     }
   }
 }

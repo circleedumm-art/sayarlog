@@ -11,22 +11,8 @@ import { MY_COPY } from '../lib/copy/my'
 import type { SyncStatus } from '../lib/store'
 import { classNames } from '../lib/utils'
 
-const SYNC_STATUS_LABEL: Record<SyncStatus, string> = {
-  'signed-out': 'Local Only',
-  syncing: 'Saving…',
-  synced: 'Live sync',
-  offline: 'Offline',
-  error: 'Sync issue',
-}
-
-const SYNC_STATUS_DETAIL: Record<SyncStatus, string> = {
-  'signed-out':
-    'Saved safely in this browser. Connect Firestore from Account & sync when you are ready.',
-  syncing: 'Saving changes locally and streaming them to Firestore in realtime.',
-  synced: 'Live sync connected — changes appear across devices instantly.',
-  offline: 'Offline — cached changes stay saved here and sync automatically when you reconnect.',
-  error: 'Cloud sync needs attention — open Account & sync for the exact fix.',
-}
+const SYNC_STATUS_LABEL = MY_COPY.sync.statusLabelsEn
+const SYNC_STATUS_DETAIL = MY_COPY.sync.statusDetailsEn
 
 const SYNC_STATUS_ICON: Record<SyncStatus, LucideIcon> = {
   'signed-out': HardDrive,

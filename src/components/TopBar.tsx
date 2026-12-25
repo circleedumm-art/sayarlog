@@ -72,13 +72,7 @@ const SYNC_DOT: Record<SyncStatus, string> = {
   error: 'bg-danger',
 }
 
-const SYNC_LABEL: Record<SyncStatus, string> = {
-  'signed-out': 'Local Only',
-  syncing: 'Saving…',
-  synced: 'Live sync',
-  offline: 'Offline',
-  error: 'Sync issue',
-}
+const SYNC_LABEL = MY_COPY.sync.statusLabelsEn
 
 export function TopBar() {
   const { pathname } = useLocation()

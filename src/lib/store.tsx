@@ -14,6 +14,7 @@ import {
   deleteDoc,
   deleteField,
   doc,
+  getDoc,
   getDocFromServer,
   getDocs,
   onSnapshot,
@@ -38,47 +39,78 @@ import {
   type Student,
 } from '../types'
 import { createSeedData } from '../data/seed'
+import { MY_COPY } from './copy/my'
 import {
   buildSkillPercentages,
   calculateOverallPercentage,
 } from '../data/subskillChecklists'
 import {
   diagnoseFirebaseError,
-  ensureSignedIn,
   getFirebase,
   hasFirebaseConfig,
   missingFirebaseConfigDiagnostic,
   offlineDiagnostic,
+  signInWithEmail as signInEmailCloud,
+  signInWithGoogle as signInGoogleCloud,
+  signOutCloud,
+  signUpWithEmail as signUpEmailCloud,
+  updateCloudAuthProfile,
   type FirebaseDiagnostic,
   type FirebaseServices,
 } from './firebase'
 import { migrateData, type MigratableData } from './migrate'
 import { compact, newId, todayInputValue } from './utils'
 import { isAttendanceOnly, sortSessionsDesc } from './progress'
-import { filterTombstonedItems, mergeTimestampedItems, nextIsoTimestamp } from './syncMerge'
+import {
+  filterTombstonedItems,
+  mergeTimestampedItems,
+  mergeTombstonedItems,
+  mergeVersionedRecords,
+  nextIsoTimestamp,
+} from './syncMerge'
 
 export const STORAGE_KEY = 'sayarlog:data:v1'
-/** Local preference: only connect Firestore when the teacher opts in. */
-export const CLOUD_OPT_IN_KEY = 'sayarlog:cloud-opt-in:v1'
-
-function readCloudOptIn(): boolean {
-  try {
-    return window.localStorage.getItem(CLOUD_OPT_IN_KEY) === '1'
-  } catch {
-    return false
-  }
-}
-
-function writeCloudOptIn(enabled: boolean): void {
-  try {
-    window.localStorage.setItem(CLOUD_OPT_IN_KEY, enabled ? '1' : '0')
-  } catch {
-    // Storage may be unavailable — the toggle still works for this session.
-  }
-}
 
 /** Human-readable sync state shown in the header and /account. */
 export type SyncStatus = 'signed-out' | 'syncing' | 'synced' | 'offline' | 'error'
+
+export type DefaultLanguage = 'en' | 'my'
+
+export interface CloudProfile {
+  displayName: string
+  email: string
+  photoURL?: string
+  initials?: string
+  defaultLanguage: DefaultLanguage
+  updatedAt?: string
+}
+
+export interface ProfileInput {
+  displayName: string
+  photoURL?: string
+  initials?: string
+  defaultLanguage?: DefaultLanguage
+}
+
+export interface AuthUserSummary {
+  uid: string
+  email: string
+  displayName: string
+  photoURL: string
+}
+
+export interface DataCounts {
+  groups: number
+  students: number
+  sessions: number
+}
+
+export type ConflictChoice = 'cloud' | 'device' | 'merge'
+
+export interface SyncConflict {
+  local: DataCounts
+  cloud: DataCounts
+}
 
 export interface SyncNowResult {
   ok: boolean
@@ -120,34 +152,311 @@ function parseRawLocal(): Partial<Record<keyof MigratableData, unknown>> | null 
   }
 }
 
-function loadLocalData(): LocalData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<Record<keyof MigratableData, unknown>> | null
-      const rawSchools = Array.isArray(parsed?.schools)
-        ? parsed.schools
-        : Array.isArray(parsed?.groups)
-          ? parsed.groups
-          : null
-      if (
-        parsed &&
-        rawSchools &&
-        Array.isArray(parsed.students) &&
-        Array.isArray(parsed.sessions)
-      ) {
-        // Migrate old records in memory without discarding any fields.
-        return migrateData({
-          schools: rawSchools,
-          students: parsed.students,
-          sessions: parsed.sessions,
-        })
-      }
-    }
-  } catch (error) {
-    console.warn('SayarLog: could not read saved device data, loading sample data.', error)
+function loadStoredGuestData(): LocalData | null {
+  const parsed = parseRawLocal()
+  if (!parsed) return null
+  const rawSchools = Array.isArray(parsed.schools)
+    ? parsed.schools
+    : Array.isArray(parsed.groups)
+      ? parsed.groups
+      : null
+  if (rawSchools && Array.isArray(parsed.students) && Array.isArray(parsed.sessions)) {
+    // Migrate old records in memory without discarding any fields.
+    return migrateData({
+      schools: rawSchools,
+      students: parsed.students,
+      sessions: parsed.sessions,
+    })
   }
-  return createSeedData()
+  return null
+}
+
+function loadLocalData(): LocalData {
+  return loadStoredGuestData() ?? createSeedData()
+}
+
+function hasStoredGuestData(): boolean {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY) !== null
+  } catch {
+    return false
+  }
+}
+
+function saveGuestData(data: LocalData): void {
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        schools: data.schools,
+        students: data.students,
+        sessions: data.sessions,
+      }),
+    )
+  } catch (error) {
+    console.warn('SayarLog: could not save guest data on this device.', error)
+  }
+}
+
+function clearGuestStorage(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // Storage may be unavailable — nothing else to clear.
+  }
+}
+
+function dataCounts(data: LocalData): DataCounts {
+  return {
+    groups: data.schools.length,
+    students: data.students.length,
+    sessions: data.sessions.length,
+  }
+}
+
+function totalCount(counts: DataCounts): number {
+  return counts.groups + counts.students + counts.sessions
+}
+
+function sanitizePhotoUrl(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const trimmed = value.trim()
+  if (!trimmed) return undefined
+  if (/^https?:\/\//i.test(trimmed) || /^data:image\//i.test(trimmed)) {
+    return trimmed.slice(0, 320_000)
+  }
+  return undefined
+}
+
+function sanitizeInitials(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const cleaned = value.replace(/[^\p{L}\p{N}]/gu, '').trim().slice(0, 2).toUpperCase()
+  return cleaned || undefined
+}
+
+function normalizeDefaultLanguage(value: unknown): DefaultLanguage {
+  return value === 'my' ? 'my' : 'en'
+}
+
+function normalizeProfile(
+  raw: Record<string, unknown> | undefined,
+  fallback?: { displayName?: string; email?: string; photoURL?: string },
+): CloudProfile {
+  const displayName =
+    typeof raw?.displayName === 'string' && raw.displayName.trim()
+      ? raw.displayName.trim().slice(0, 80)
+      : (fallback?.displayName ?? '').trim().slice(0, 80)
+  const email =
+    typeof raw?.email === 'string' && raw.email.trim()
+      ? raw.email.trim().slice(0, 160)
+      : (fallback?.email ?? '').trim().slice(0, 160)
+  const photoURL = sanitizePhotoUrl(raw?.photoURL) ?? sanitizePhotoUrl(fallback?.photoURL)
+  const initials = sanitizeInitials(raw?.initials)
+  const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined
+  return {
+    displayName,
+    email,
+    ...(photoURL ? { photoURL } : {}),
+    ...(initials ? { initials } : {}),
+    defaultLanguage: normalizeDefaultLanguage(raw?.defaultLanguage),
+    ...(updatedAt ? { updatedAt } : {}),
+  }
+}
+
+function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<string, unknown> {
+  return compact({
+    displayName: profile.displayName,
+    email: profile.email,
+    photoURL: profile.photoURL,
+    initials: profile.initials,
+    defaultLanguage: profile.defaultLanguage,
+    updatedAt: profile.updatedAt,
+    createdAt,
+  })
+}
+
+function dataFromMigratable(raw: MigratableData): LocalData {
+  const normalized = migrateData(raw)
+  return {
+    schools: normalized.schools,
+    students: normalized.students.map(reconcileStudentTombstones),
+    sessions: normalized.sessions,
+  }
+}
+
+function mergeStudents(localStudents: Student[], cloudStudents: Student[]): Student[] {
+  const byId = new Map<string, Student>()
+  for (const student of localStudents) byId.set(student.id, student)
+  for (const cloud of cloudStudents) {
+    const local = byId.get(cloud.id)
+    if (!local) {
+      byId.set(cloud.id, cloud)
+      continue
+    }
+    const localVersion = local.updatedAt || local.createdAt || ''
+    const cloudVersion = cloud.updatedAt || cloud.createdAt || ''
+    const base = cloudVersion >= localVersion ? cloud : local
+    const homework = mergeTombstonedItems<HomeworkRecord>(
+      local.homework,
+      cloud.homework,
+      local.homeworkTombstones,
+      cloud.homeworkTombstones,
+    )
+    const exams = mergeTombstonedItems<ExamRecord>(
+      local.exams,
+      cloud.exams,
+      local.examTombstones,
+      cloud.examTombstones,
+    )
+    const next: Student = { ...base }
+    if (homework.items.length > 0) next.homework = homework.items
+    else delete next.homework
+    if (Object.keys(homework.tombstones).length > 0) {
+      next.homeworkTombstones = homework.tombstones
+    } else {
+      delete next.homeworkTombstones
+    }
+    if (exams.items.length > 0) next.exams = exams.items
+    else delete next.exams
+    if (Object.keys(exams.tombstones).length > 0) {
+      next.examTombstones = exams.tombstones
+    } else {
+      delete next.examTombstones
+    }
+    byId.set(cloud.id, next)
+  }
+  return [...byId.values()]
+}
+
+function mergeLocalAndCloud(local: LocalData, cloud: LocalData): LocalData {
+  return {
+    schools: mergeVersionedRecords<School>(local.schools, cloud.schools),
+    students: mergeStudents(local.students, cloud.students),
+    sessions: mergeVersionedRecords<SessionLog>(local.sessions, cloud.sessions),
+  }
+}
+
+type CloudCollectionKey = 'schools' | 'students' | 'sessions'
+
+const CLOUD_COLLECTIONS: ReadonlyArray<{ name: string; key: CloudCollectionKey }> = [
+  { name: SCHOOLS_COLLECTION, key: 'schools' },
+  { name: 'students', key: 'students' },
+  { name: 'sessions', key: 'sessions' },
+]
+
+async function uploadDataToCloud(
+  fb: FirebaseServices,
+  uid: string,
+  data: LocalData,
+  deleteCandidates: Partial<Record<string, string[]>> = {},
+): Promise<void> {
+  const ops: Array<
+    | { kind: 'delete'; ref: ReturnType<typeof doc> }
+    | { kind: 'set'; ref: ReturnType<typeof doc>; data: Record<string, unknown> }
+  > = []
+
+  for (const def of CLOUD_COLLECTIONS) {
+    const records = data[def.key] as unknown as Array<{ id: string } & Record<string, unknown>>
+    const keep = new Set(records.map((record) => record.id))
+    for (const id of deleteCandidates[def.name] ?? []) {
+      if (!keep.has(id)) ops.push({ kind: 'delete', ref: doc(fb.db, def.name, id) })
+    }
+    for (const record of records) {
+      const { id, ...rest } = record
+      ops.push({
+        kind: 'set',
+        ref: doc(fb.db, def.name, id),
+        data: { ...compact(rest), ownerId: uid },
+      })
+    }
+  }
+
+  for (let index = 0; index < ops.length; index += 400) {
+    const batch = writeBatch(fb.db)
+    for (const op of ops.slice(index, index + 400)) {
+      if (op.kind === 'delete') batch.delete(op.ref)
+      else batch.set(op.ref, op.data)
+    }
+    await batch.commit()
+  }
+}
+
+function idsForCollections(data: LocalData): Record<string, string[]> {
+  return {
+    [SCHOOLS_COLLECTION]: data.schools.map((school) => school.id),
+    students: data.students.map((student) => student.id),
+    sessions: data.sessions.map((session) => session.id),
+  }
+}
+
+interface ExistingCloudIds {
+  schools: Set<string>
+  students: Set<string>
+  sessions: Set<string>
+}
+
+function existingCloudIdsFrom(data: LocalData): ExistingCloudIds {
+  return {
+    schools: new Set(data.schools.map((school) => school.id)),
+    students: new Set(data.students.map((student) => student.id)),
+    sessions: new Set(data.sessions.map((session) => session.id)),
+  }
+}
+
+const EMPTY_CLOUD_IDS: ExistingCloudIds = {
+  schools: new Set(),
+  students: new Set(),
+  sessions: new Set(),
+}
+
+/**
+ * Sample / seed records use deterministic ids (grp-*, st-*, seed-*). Because
+ * cloud collections live at the top level, two accounts must never write the
+ * same document id. Remap deterministic ids to fresh unique ids before a
+ * cloud upload, unless this account already owns that exact record. All
+ * student/school references are updated with the new ids.
+ */
+function prepareForCloudUpload(data: LocalData, existing: ExistingCloudIds): LocalData {
+  const isFixedSeedId = (id: string) =>
+    id.startsWith('grp-') || id.startsWith('st-') || id.startsWith('seed-')
+
+  const schoolIdMap = new Map<string, string>()
+  const studentIdMap = new Map<string, string>()
+
+  const schools = data.schools.map((school) => {
+    if (!isFixedSeedId(school.id) || existing.schools.has(school.id)) return school
+    const id = newId()
+    schoolIdMap.set(school.id, id)
+    return { ...school, id }
+  })
+
+  const students = data.students.map((student) => {
+    let next = student
+    if (isFixedSeedId(student.id) && !existing.students.has(student.id)) {
+      const id = newId()
+      studentIdMap.set(student.id, id)
+      next = { ...next, id }
+    }
+    const mappedSchool = schoolIdMap.get(next.schoolId)
+    if (mappedSchool) next = { ...next, schoolId: mappedSchool }
+    return next
+  })
+
+  const sessions = data.sessions.map((session) => {
+    let next = session
+    if (isFixedSeedId(session.id) && !existing.sessions.has(session.id)) {
+      next = { ...next, id: newId() }
+    }
+    const mappedStudent = studentIdMap.get(next.studentId)
+    if (mappedStudent) next = { ...next, studentId: mappedStudent }
+    if (next.schoolId && schoolIdMap.has(next.schoolId)) {
+      next = { ...next, schoolId: schoolIdMap.get(next.schoolId) }
+    }
+    return next
+  })
+
+  return { schools, students, sessions }
 }
 
 export interface MigrationResult {
@@ -177,11 +486,17 @@ export interface DataContextValue {
   backend: Backend
   /** True when VITE_FIREBASE_* credentials are present in the build */
   cloudConfigured: boolean
-  /** True when the teacher opted in to "Connect Firestore later" */
-  cloudOptIn: boolean
-  /** Turn the optional Firestore connection on or off (persisted locally) */
-  setCloudOptIn: (enabled: boolean) => void
-  /** Explicit sync state: signed-out · syncing · synced · offline · error */
+  /** True once Firebase Auth has checked for a restored session (or instant in guest-only builds) */
+  authReady: boolean
+  /** True while the signed-in user's users/{uid} profile is loading */
+  profileLoading: boolean
+  /** True when a signed-in account still needs its "Create your profile" step */
+  needsProfile: boolean
+  /** Lightweight summary of the Firebase Auth user (no credentials) */
+  authUser: AuthUserSummary | null
+  /** Cloud profile stored at users/{uid} */
+  cloudProfile: CloudProfile | null
+  /** Explicit sync state: signed-out (guest) · syncing · synced · offline · error */
   syncStatus: SyncStatus
   /** Actionable cloud/auth problem when sync is offline or errored */
   syncIssue: FirebaseDiagnostic | null
@@ -189,11 +504,26 @@ export interface DataContextValue {
   lastSyncedAt: string | null
   /** Browser connectivity flag */
   online: boolean
+  /** Pending local-vs-cloud conflict waiting for the user's choice */
+  conflict: SyncConflict | null
+  /** True while a conflict choice is being applied to Firestore */
+  conflictBusy: boolean
+  /** Resolve a local/cloud conflict without silently overwriting either side */
+  resolveConflict: (choice: ConflictChoice) => Promise<void>
+  /** Create the signed-in account's users/{uid} profile */
+  createCloudProfile: (input: ProfileInput) => Promise<void>
+  /** Update the signed-in account's users/{uid} profile */
+  updateCloudProfile: (patch: Partial<ProfileInput>) => Promise<void>
+  /** Real Firebase Auth actions */
+  signUpEmail: (email: string, password: string) => Promise<void>
+  signInEmail: (email: string, password: string) => Promise<void>
+  signInGoogle: () => Promise<void>
+  signOutUser: () => Promise<void>
   /** Verify auth/Firestore now and reconnect listeners if needed */
   syncNow: () => Promise<SyncNowResult>
   /** Download the full notebook as a JSON backup */
   exportBackup: () => ExportBackupResult
-  /** Set when cloud sync was configured but unavailable, so the app fell back to device storage */
+  /** Set when cloud sync was unavailable or a guest notebook was moved */
   notice: string | null
   dismissNotice: () => void
   addStudent: (input: NewStudentInput) => Promise<Student>
@@ -402,36 +732,43 @@ function applyLocalPatch<T extends { id: string }>(
 
 export function DataProvider({ children }: { children: ReactNode }) {
   const cloudConfigured = hasFirebaseConfig
-  const [cloudOptIn, setCloudOptInState] = useState<boolean>(readCloudOptIn)
-  // Local-first: Firestore only activates when credentials exist AND the
-  // teacher explicitly flips "Connect Firestore later" on.
-  const configuredForCloud = cloudConfigured && cloudOptIn
-  const localBoot = useMemo(() => (configuredForCloud ? null : loadLocalData()), [configuredForCloud])
+  const bootLocal = useMemo(() => loadLocalData(), [])
 
-  const [backend, setBackend] = useState<Backend>(configuredForCloud ? 'cloud' : 'local')
-  const [status, setStatus] = useState<DataStatus>(configuredForCloud ? 'loading' : 'ready')
-  const [schools, setSchools] = useState<School[]>(localBoot?.schools ?? [])
-  const [students, setStudents] = useState<Student[]>(localBoot?.students ?? [])
-  const [sessions, setSessions] = useState<SessionLog[]>(localBoot?.sessions ?? [])
+  const [backend, setBackend] = useState<Backend>('local')
+  const [status, setStatus] = useState<DataStatus>('ready')
+  const [authReady, setAuthReady] = useState<boolean>(!cloudConfigured)
+  const [authUser, setAuthUser] = useState<AuthUserSummary | null>(null)
+  const [profileLoading, setProfileLoading] = useState(false)
+  const [needsProfile, setNeedsProfile] = useState(false)
+  const [cloudProfile, setCloudProfile] = useState<CloudProfile | null>(null)
+  const [schools, setSchools] = useState<School[]>(bootLocal.schools)
+  const [students, setStudents] = useState<Student[]>(bootLocal.students)
+  const [sessions, setSessions] = useState<SessionLog[]>(bootLocal.sessions)
   const [notice, setNotice] = useState<string | null>(null)
-  const [syncState, setSyncState] = useState<SyncStatus>(
-    configuredForCloud ? 'syncing' : 'signed-out',
-  )
+  const [syncState, setSyncState] = useState<SyncStatus>('signed-out')
   const [syncIssue, setSyncIssue] = useState<FirebaseDiagnostic | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
   const [online, setOnline] = useState<boolean>(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   )
   const [cloudRetryToken, setCloudRetryToken] = useState(0)
+  const [conflict, setConflict] = useState<SyncConflict | null>(null)
+  const [conflictBusy, setConflictBusy] = useState(false)
 
-  const backendRef = useRef<Backend>(backend)
-  useEffect(() => {
-    backendRef.current = backend
-  }, [backend])
-
+  const backendRef = useRef<Backend>('local')
   const schoolsRef = useRef<School[]>(schools)
   const studentsRef = useRef<Student[]>(students)
   const sessionsRef = useRef<SessionLog[]>(sessions)
+  const guestEngagedRef = useRef<boolean>(hasStoredGuestData())
+  const cloudUidRef = useRef<string | null>(null)
+  const conflictContextRef = useRef<{
+    token: symbol
+    resolve: (choice: ConflictChoice) => Promise<void>
+  } | null>(null)
+
+  useEffect(() => {
+    backendRef.current = backend
+  }, [backend])
   useEffect(() => {
     schoolsRef.current = schools
   }, [schools])
@@ -442,13 +779,181 @@ export function DataProvider({ children }: { children: ReactNode }) {
     sessionsRef.current = sessions
   }, [sessions])
 
+  const markGuestTouched = useCallback(() => {
+    if (backendRef.current === 'local') guestEngagedRef.current = true
+  }, [])
+
+  const hasAuthUser = Boolean(authUser)
+  const canSyncCloud = Boolean(authUser && cloudProfile && !needsProfile && !profileLoading)
+
+  /* ------------------------------ Firebase Auth ---------------------------- */
+  useEffect(() => {
+    if (!cloudConfigured) {
+      setAuthReady(true)
+      return
+    }
+    let fb: FirebaseServices | null = null
+    try {
+      fb = getFirebase()
+    } catch (error) {
+      console.warn('SayarLog: could not start Firebase Auth.', error)
+      setAuthReady(true)
+      setSyncIssue(diagnoseFirebaseError(error))
+      return
+    }
+    if (!fb) {
+      setAuthReady(true)
+      return
+    }
+    const activeFb = fb
+    let cancelled = false
+    const unsubscribe = onAuthStateChanged(activeFb.auth, (user) => {
+      if (cancelled) return
+      setAuthReady(true)
+      if (!user) {
+        setAuthUser(null)
+        return
+      }
+      setAuthUser({
+        uid: user.uid,
+        email: user.email ?? '',
+        displayName: user.displayName ?? '',
+        photoURL: user.photoURL ?? '',
+      })
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [cloudConfigured])
+
+  /* --------------------- Cloud profile at users/{uid} ---------------------- */
+  useEffect(() => {
+    const uid = authUser?.uid
+    if (!uid) {
+      setCloudProfile(null)
+      setNeedsProfile(false)
+      setProfileLoading(false)
+      return
+    }
+    let cancelled = false
+    setProfileLoading(true)
+    setNeedsProfile(false)
+
+    const fallback = {
+      displayName: authUser?.displayName ?? '',
+      email: authUser?.email ?? '',
+      photoURL: authUser?.photoURL ?? '',
+    }
+
+    const loadProfile = async () => {
+      try {
+        const fb = getFirebase()
+        if (!fb) throw new Error('Firebase is not configured.')
+        const snapshot = await getDoc(doc(fb.db, 'users', uid))
+        if (cancelled) return
+        if (snapshot.exists()) {
+          setCloudProfile(
+            normalizeProfile(snapshot.data() as Record<string, unknown>, fallback),
+          )
+          setNeedsProfile(false)
+        } else {
+          setCloudProfile(null)
+          setNeedsProfile(true)
+        }
+      } catch (error) {
+        if (cancelled) return
+        console.warn('SayarLog: could not load the cloud profile.', error)
+        const issue = diagnoseFirebaseError(error)
+        const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
+        const offline =
+          browserOffline ||
+          issue.code === 'auth/network-request-failed' ||
+          issue.code === 'network/offline' ||
+          issue.code === 'unavailable'
+        if (offline) {
+          // Signed-in offline sessions keep working from the local Firestore cache.
+          setCloudProfile(normalizeProfile(undefined, fallback))
+          setNeedsProfile(false)
+        } else {
+          setCloudProfile(null)
+          setNeedsProfile(true)
+        }
+      } finally {
+        if (!cancelled) setProfileLoading(false)
+      }
+    }
+    void loadProfile()
+    return () => {
+      cancelled = true
+    }
+    // Only reload when the account UID changes; profile edits update state directly.
+  }, [authUser?.uid, cloudConfigured])
+
+  /* ------------------- Restore Guest mode when signed out ------------------ */
+  useEffect(() => {
+    if (!authReady) return
+    if (canSyncCloud) return
+    if (profileLoading) return
+
+    if (hasAuthUser) {
+      if (!needsProfile) {
+        // Profile is still loading — keep the current view calm and wait.
+        setSyncState('syncing')
+        return
+      }
+      // Keep the guest notebook available behind the "Create your profile" step.
+      if (backendRef.current !== 'local') {
+        const local = loadLocalData()
+        guestEngagedRef.current = hasStoredGuestData()
+        setSchools(local.schools)
+        setStudents(local.students)
+        setSessions(local.sessions)
+        backendRef.current = 'local'
+        setBackend('local')
+      }
+      setStatus('ready')
+      setSyncState('syncing')
+      setLastSyncedAt(null)
+      setConflict(null)
+      setSyncIssue(null)
+      return
+    }
+
+    // Signed out → clean Guest mode backed by this device's localStorage.
+    const local = loadLocalData()
+    guestEngagedRef.current = hasStoredGuestData()
+    backendRef.current = 'local'
+    setBackend('local')
+    setStatus('ready')
+    setSchools(local.schools)
+    setStudents(local.students)
+    setSessions(local.sessions)
+    setCloudProfile(null)
+    setNeedsProfile(false)
+    setSyncState('signed-out')
+    setSyncIssue(null)
+    setLastSyncedAt(null)
+    setConflict(null)
+    setConflictBusy(false)
+  }, [authReady, canSyncCloud, profileLoading, hasAuthUser, needsProfile])
+
+  /* ---------------------------- Guest persistence -------------------------- */
+  useEffect(() => {
+    if (backend !== 'local' || status !== 'ready') return
+    if (!guestEngagedRef.current) return
+    saveGuestData({ schools, students, sessions })
+  }, [backend, status, schools, students, sessions])
+
   /* ---------------------------- online / offline --------------------------- */
   useEffect(() => {
     if (typeof window === 'undefined') return
     const handleOnline = () => {
       setOnline(true)
-      if (!cloudConfigured || !cloudOptIn) return
-      setSyncState((previous) => (previous === 'offline' || previous === 'error' ? 'syncing' : previous))
+      if (!cloudUidRef.current) return
+      setSyncState((previous) =>
+        previous === 'offline' || previous === 'error' ? 'syncing' : previous,
+      )
       setSyncIssue((previous) =>
         previous &&
         (previous.code === 'network/offline' ||
@@ -457,15 +962,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ? null
           : previous,
       )
-      // Firestore's persistent cache/listeners resume automatically; only
-      // reconnect the cloud effect if we had fallen back to local storage.
       if (backendRef.current !== 'cloud') {
         setCloudRetryToken((token) => token + 1)
       }
     }
     const handleOffline = () => {
       setOnline(false)
-      if (!cloudConfigured || !cloudOptIn) return
+      if (!cloudUidRef.current) return
       setSyncState('offline')
       setSyncIssue(offlineDiagnostic())
     }
@@ -475,61 +978,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [cloudConfigured, cloudOptIn])
+  }, [])
 
-  /* ---------- Cloud: Auth + Firestore realtime listeners (with offline cache) ---------- */
+  /* ------- Signed-in Firestore realtime listeners + sync resolution ------- */
   useEffect(() => {
-    if (!configuredForCloud) {
-      // Opted out (or credentials unavailable): keep what is on screen and
-      // persist it on this device so switching back is seamless.
-      if (backendRef.current === 'cloud') {
-        try {
-          window.localStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              version: 2,
-              schools: schoolsRef.current,
-              students: studentsRef.current,
-              sessions: sessionsRef.current,
-            }),
-          )
-        } catch {
-          // Ignore storage errors — state still stays usable for this session.
-        }
-        setBackend('local')
-        setStatus('ready')
-        setNotice(null)
-      }
-      if (cloudOptIn && !cloudConfigured) {
-        const issue = missingFirebaseConfigDiagnostic()
-        setSyncState('error')
-        setSyncIssue(issue)
-        setNotice(`${issue.message} ${issue.hint}`)
-      } else {
-        setSyncState('signed-out')
-        setSyncIssue(null)
-        setNotice(null)
-      }
-      return
-    }
+    const uid = authUser?.uid
+    if (!canSyncCloud || !uid) return
 
     let fb: FirebaseServices | null = null
     try {
       fb = getFirebase()
     } catch (error) {
       const issue = diagnoseFirebaseError(error)
-      setBackend('local')
-      setStatus('ready')
       setSyncState('error')
       setSyncIssue(issue)
-      setNotice(`Cloud sync unavailable: ${issue.message} ${issue.hint}`)
+      setNotice(`${issue.message} ${issue.hint}`)
       return
     }
-
     if (!fb) {
       const issue = missingFirebaseConfigDiagnostic()
-      setBackend('local')
-      setStatus('ready')
       setSyncState('error')
       setSyncIssue(issue)
       setNotice(`${issue.message} ${issue.hint}`)
@@ -537,153 +1004,86 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
 
     const activeFb = fb
-    setBackend('cloud')
-    if (backendRef.current !== 'cloud') setStatus('loading')
-    setSyncState('syncing')
-    setSyncIssue(null)
-
-    type CollectionKey = 'schools' | 'students' | 'sessions'
-    interface SourceNet {
-      fromCache: boolean
-      pending: boolean
-    }
+    cloudUidRef.current = uid
 
     let cancelled = false
-    let seeded = false
-    let activeUid: string | null = null
-    let authUnsubscribe: (() => void) | null = null
+    let resolved = false
+    let applying = false
+    let conflictOpen = false
+    const token = Symbol('cloud-sync')
     const unsubscribers: Array<() => void> = []
 
-    // Raw records as they arrive; each snapshot re-runs the safe in-memory migration.
-    let latest: MigratableData = { groups: [], students: [], sessions: [] }
-    let loaded = { schools: false, students: false, sessions: false, user: false }
-    let net: Record<CollectionKey | 'user', SourceNet> = {
+    const latest: MigratableData = { groups: [], students: [], sessions: [] }
+    const loaded = { schools: false, students: false, sessions: false, user: false }
+    const net: Record<CloudCollectionKey | 'user', { fromCache: boolean; pending: boolean }> = {
       schools: { fromCache: false, pending: false },
       students: { fromCache: false, pending: false },
       sessions: { fromCache: false, pending: false },
       user: { fromCache: false, pending: false },
     }
 
-    const resetDataState = () => {
-      seeded = false
-      latest = { groups: [], students: [], sessions: [] }
-      loaded = { schools: false, students: false, sessions: false, user: false }
-      net = {
-        schools: { fromCache: false, pending: false },
-        students: { fromCache: false, pending: false },
-        sessions: { fromCache: false, pending: false },
-        user: { fromCache: false, pending: false },
-      }
+    const guestData: LocalData =
+      backendRef.current === 'local'
+        ? {
+            schools: schoolsRef.current,
+            students: studentsRef.current,
+            sessions: sessionsRef.current,
+          }
+        : loadLocalData()
+    const guestEngagedAtStart = guestEngagedRef.current
+
+    const getCloudData = () => dataFromMigratable(latest)
+
+    const applyData = (data: LocalData) => {
+      setSchools(data.schools)
+      setStudents(data.students)
+      setSessions(data.sessions)
     }
+    const applyCloud = () => applyData(getCloudData())
 
     const detach = () => {
       unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
     }
 
-    const applyLatest = () => {
-      const normalized = migrateData(latest)
-      setSchools(normalized.schools)
-      setStudents(normalized.students.map(reconcileStudentTombstones))
-      setSessions(normalized.sessions)
-    }
-
     const refreshSyncState = () => {
       if (cancelled) return
-      const allLoaded = loaded.schools && loaded.students && loaded.sessions && loaded.user
-      const anyFromCache = net.schools.fromCache || net.students.fromCache || net.sessions.fromCache || net.user.fromCache
-      const anyPending = net.schools.pending || net.students.pending || net.sessions.pending || net.user.pending
       const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
       if (browserOffline) {
         setSyncState('offline')
+        setSyncIssue(offlineDiagnostic())
         return
       }
-      // Local optimistic writes carry pending metadata until the server acks.
+      if (conflictOpen || applying) {
+        setSyncState('syncing')
+        return
+      }
+      const allLoaded =
+        loaded.schools && loaded.students && loaded.sessions && loaded.user
+      const anyFromCache =
+        net.schools.fromCache ||
+        net.students.fromCache ||
+        net.sessions.fromCache ||
+        net.user.fromCache
+      const anyPending =
+        net.schools.pending ||
+        net.students.pending ||
+        net.sessions.pending ||
+        net.user.pending
+      if (!allLoaded) {
+        setSyncState('syncing')
+        return
+      }
       if (anyPending || anyFromCache) {
         setSyncState('syncing')
         return
       }
-      if (allLoaded) {
-        setSyncState('synced')
-        setSyncIssue(null)
-        setLastSyncedAt(new Date().toISOString())
-      }
+      setSyncState('synced')
+      setSyncIssue(null)
+      setLastSyncedAt(new Date().toISOString())
     }
 
-    const fallbackToLocal = (error: unknown) => {
+    const handleSnapshotError = (error: unknown) => {
       if (cancelled) return
-      const issue = diagnoseFirebaseError(error)
-      const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
-      const offline =
-        browserOffline ||
-        issue.code === 'auth/network-request-failed' ||
-        issue.code === 'network/offline' ||
-        issue.code === 'unavailable'
-      console.warn('SayarLog: cloud sync unavailable — switching to on-device storage.', error)
-      authUnsubscribe?.()
-      authUnsubscribe = null
-      detach()
-      activeUid = null
-      resetDataState()
-      const local = loadLocalData()
-      setSchools(local.schools)
-      setStudents(local.students)
-      setSessions(local.sessions)
-      setBackend('local')
-      setStatus('ready')
-      setSyncState(offline ? 'offline' : 'error')
-      setSyncIssue(offline ? offlineDiagnostic() : issue)
-      setNotice(
-        `Cloud sync unavailable: ${offline ? offlineDiagnostic().message : issue.message} ${
-          offline ? offlineDiagnostic().hint : issue.hint
-        }`,
-      )
-    }
-
-    const maybeSeed = async () => {
-      if (cancelled || seeded || activeUid === null) return
-      if (!loaded.schools || !loaded.students || !loaded.sessions) return
-      // Wait for the server-confirmed view; never seed from an offline cache.
-      if (net.schools.fromCache || net.students.fromCache || net.sessions.fromCache) return
-      const uidAtSeed = activeUid
-      seeded = true
-
-      const isEmpty =
-        (latest.groups?.length ?? 0) === 0 &&
-        latest.students.length === 0 &&
-        latest.sessions.length === 0
-
-      // Never overwrite live cloud data: only seed when all three collections are empty.
-      if (isEmpty) {
-        try {
-          const seed = createSeedData()
-          const batch = writeBatch(activeFb.db)
-          const seedWrite = (data: Record<string, unknown>) => {
-            const withOwner = withOwnerId(activeFb, compact(data))
-            return uidAtSeed ? { ...withOwner, ownerId: uidAtSeed } : withOwner
-          }
-          seed.schools.forEach(({ id, ...data }) => {
-            batch.set(doc(activeFb.db, SCHOOLS_COLLECTION, id), seedWrite(data))
-          })
-          seed.students.forEach(({ id, ...data }) => {
-            batch.set(doc(activeFb.db, 'students', id), seedWrite(data))
-          })
-          seed.sessions.forEach(({ id, ...data }) => {
-            batch.set(doc(activeFb.db, 'sessions', id), seedWrite(data))
-          })
-          await batch.commit()
-          if (!cancelled && activeUid === uidAtSeed) {
-            setSchools(seed.schools)
-            setStudents(seed.students)
-            setSessions(seed.sessions)
-          }
-        } catch (error) {
-          console.warn('SayarLog: could not write starter data to Firestore.', error)
-        }
-      }
-    }
-
-    const handleSnapshotError = (error: unknown, uid: string) => {
-      if (cancelled || activeUid !== uid) return
       const issue = diagnoseFirebaseError(error)
       const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
       const offline =
@@ -692,18 +1092,155 @@ export function DataProvider({ children }: { children: ReactNode }) {
         issue.code === 'network/offline' ||
         issue.code === 'unavailable'
       if (offline) {
-        // Keep the cloud backend (and its IndexedDB cache) and surface offline.
         setSyncState('offline')
         setSyncIssue(offlineDiagnostic())
         return
       }
-      fallbackToLocal(error)
+      setSyncState('error')
+      setSyncIssue(issue)
+      setNotice(`${issue.message} ${issue.hint}`)
+    }
+
+    const performUpload = async (
+      source: LocalData,
+      deleteCandidates: Partial<Record<string, string[]>>,
+    ) => {
+      applying = true
+      setSyncState('syncing')
+      setSyncIssue(null)
+      try {
+        const prepared = prepareForCloudUpload(source, existingCloudIdsFrom(getCloudData()))
+        await uploadDataToCloud(activeFb, uid, prepared, deleteCandidates)
+        clearGuestStorage()
+        guestEngagedRef.current = false
+        resolved = true
+        conflictOpen = false
+        conflictContextRef.current = null
+        backendRef.current = 'cloud'
+        setBackend('cloud')
+        setStatus('ready')
+        setConflict(null)
+        applyData(prepared)
+      } finally {
+        applying = false
+      }
+      refreshSyncState()
+    }
+
+    const finishWithCloud = (noticeText?: string) => {
+      clearGuestStorage()
+      guestEngagedRef.current = false
+      resolved = true
+      conflictOpen = false
+      conflictContextRef.current = null
+      backendRef.current = 'cloud'
+      setBackend('cloud')
+      setStatus('ready')
+      setConflict(null)
+      applyCloud()
+      if (noticeText) setNotice(noticeText)
+      refreshSyncState()
+    }
+
+    const failSync = (error: unknown, prefix?: string) => {
+      if (cancelled) return
+      console.warn('SayarLog: cloud sync operation failed.', error)
+      const issue = diagnoseFirebaseError(error)
+      const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
+      const offline =
+        browserOffline ||
+        issue.code === 'auth/network-request-failed' ||
+        issue.code === 'network/offline' ||
+        issue.code === 'unavailable'
+      setSyncState(offline ? 'offline' : 'error')
+      setSyncIssue(offline ? offlineDiagnostic() : issue)
+      const finalIssue = offline ? offlineDiagnostic() : issue
+      setNotice(
+        `${prefix ? `${prefix} ` : ''}${finalIssue.message} ${finalIssue.hint}`,
+      )
+    }
+
+    const maybeInitialDecision = () => {
+      if (cancelled || resolved || applying || conflictOpen) return
+      if (!loaded.schools || !loaded.students || !loaded.sessions) return
+
+      const serverConfirmed =
+        !net.schools.fromCache && !net.students.fromCache && !net.sessions.fromCache
+
+      if (!serverConfirmed) {
+        // Offline cache is still safe to display for an already-synced account.
+        if (!guestEngagedAtStart) {
+          resolved = true
+          backendRef.current = 'cloud'
+          setBackend('cloud')
+          setStatus('ready')
+          applyCloud()
+          refreshSyncState()
+        }
+        return
+      }
+
+      const cloudData = getCloudData()
+      const cloudCounts = dataCounts(cloudData)
+      const localCounts = guestEngagedAtStart
+        ? dataCounts(guestData)
+        : { groups: 0, students: 0, sessions: 0 }
+      const cloudEmpty = totalCount(cloudCounts) === 0
+      const localEmpty = totalCount(localCounts) === 0
+
+      if (localEmpty) {
+        if (cloudEmpty) {
+          const source = guestEngagedAtStart ? guestData : createSeedData()
+          void performUpload(source, {}).catch((error) => failSync(error))
+          return
+        }
+        finishWithCloud(MY_COPY.account.notices.cloudLoaded.en)
+        return
+      }
+
+      if (cloudEmpty) {
+        void performUpload(guestData, {})
+          .then(() => {
+            if (!cancelled) setNotice(MY_COPY.account.notices.movedGuest.en)
+          })
+          .catch((error) => failSync(error))
+        return
+      }
+
+      // Both this device and the cloud account have records — never overwrite silently.
+      conflictOpen = true
+      setConflict({ local: localCounts, cloud: cloudCounts })
+      conflictContextRef.current = {
+        token,
+        resolve: async (choice) => {
+          if (cancelled) return
+          try {
+            if (choice === 'cloud') {
+              finishWithCloud(MY_COPY.account.notices.keptCloud.en)
+              return
+            }
+            const cloudDataNow = getCloudData()
+            if (choice === 'device') {
+              await performUpload(guestData, idsForCollections(cloudDataNow))
+              if (!cancelled) setNotice(MY_COPY.account.notices.keptDevice.en)
+              return
+            }
+            const merged = mergeLocalAndCloud(guestData, cloudDataNow)
+            await performUpload(merged, {})
+            if (!cancelled) setNotice(MY_COPY.account.notices.mergedBoth.en)
+          } catch (error) {
+            applying = false
+            failSync(error, 'Could not apply your choice.')
+            throw error
+          }
+        },
+      }
+      setSyncState('syncing')
     }
 
     const subscribeCollection = (
-      uid: string,
       name: string,
-      key: CollectionKey,
+      key: CloudCollectionKey,
       read: (snapshot: QuerySnapshot<DocumentData>) => void,
     ) => {
       const reference = query(
@@ -714,137 +1251,221 @@ export function DataProvider({ children }: { children: ReactNode }) {
         reference,
         { includeMetadataChanges: true },
         (snapshot) => {
-          if (cancelled || activeUid !== uid) return
+          if (cancelled) return
           const dataChanged = !loaded[key] || snapshot.docChanges().length > 0
           loaded[key] = true
           net[key] = {
             fromCache: snapshot.metadata.fromCache,
             pending: snapshot.metadata.hasPendingWrites,
           }
-          if (dataChanged) {
-            read(snapshot)
-            applyLatest()
+          if (dataChanged) read(snapshot)
+          if (loaded.schools && loaded.students && loaded.sessions) setStatus('ready')
+          if (conflictOpen) {
+            setConflict((previous) =>
+              previous ? { ...previous, cloud: dataCounts(getCloudData()) } : previous,
+            )
           }
-          if (loaded.schools && loaded.students && loaded.sessions) {
-            setStatus('ready')
+          maybeInitialDecision()
+          if (
+            resolved &&
+            !applying &&
+            !conflictOpen &&
+            loaded.schools &&
+            loaded.students &&
+            loaded.sessions
+          ) {
+            applyCloud()
           }
           refreshSyncState()
-          void maybeSeed()
         },
-        (error) => handleSnapshotError(error, uid),
+        (error) => handleSnapshotError(error),
       )
       unsubscribers.push(unsubscribe)
     }
 
-    const attachForUser = (uid: string) => {
-      if (cancelled || activeUid === uid) return
-      const switching = activeUid !== null
-      detach()
-      resetDataState()
-      activeUid = uid
-      if (switching) {
-        // Clear the previous account immediately so its records never flash.
-        setSchools([])
-        setStudents([])
-        setSessions([])
-        setLastSyncedAt(null)
-        setStatus('loading')
-      }
-      setBackend('cloud')
-      setSyncState('syncing')
-      setSyncIssue(null)
-
-      subscribeCollection(uid, SCHOOLS_COLLECTION, 'schools', (snapshot) => {
-        latest.groups = snapshot.docs.map((entry) => ({
-          ...(entry.data() as Record<string, unknown>),
-          id: entry.id,
-        }))
-      })
-      subscribeCollection(uid, 'students', 'students', (snapshot) => {
-        latest.students = snapshot.docs.map((entry) => ({
-          ...(entry.data() as Record<string, unknown>),
-          id: entry.id,
-        }))
-      })
-      subscribeCollection(uid, 'sessions', 'sessions', (snapshot) => {
-        latest.sessions = snapshot.docs.map((entry) => ({
-          ...(entry.data() as Record<string, unknown>),
-          id: entry.id,
-        }))
-      })
-
-      const userUnsubscribe = onSnapshot(
-        doc(activeFb.db, 'users', uid),
-        { includeMetadataChanges: true },
-        (snapshot) => {
-          if (cancelled || activeUid !== uid) return
-          loaded.user = true
-          net.user = {
-            fromCache: snapshot.metadata.fromCache,
-            pending: snapshot.metadata.hasPendingWrites,
-          }
-          refreshSyncState()
-        },
-        (error) => handleSnapshotError(error, uid),
-      )
-      unsubscribers.push(userUnsubscribe)
-    }
-
-    authUnsubscribe = onAuthStateChanged(activeFb.auth, (user) => {
-      if (cancelled) return
-      if (user) {
-        attachForUser(user.uid)
-        return
-      }
-      // Only react to a sign-out after a user session was attached (ignore the
-      // initial null event while ensureSignedIn is starting anonymous auth).
-      if (activeUid === null) return
-      detach()
-      activeUid = null
-      resetDataState()
-      setSchools([])
-      setStudents([])
-      setSessions([])
-      setLastSyncedAt(null)
-      setStatus('ready')
-      setSyncState('signed-out')
-      setSyncIssue(null)
+    subscribeCollection(SCHOOLS_COLLECTION, 'schools', (snapshot) => {
+      latest.groups = snapshot.docs.map((entry) => ({
+        ...(entry.data() as Record<string, unknown>),
+        id: entry.id,
+      }))
+    })
+    subscribeCollection('students', 'students', (snapshot) => {
+      latest.students = snapshot.docs.map((entry) => ({
+        ...(entry.data() as Record<string, unknown>),
+        id: entry.id,
+      }))
+    })
+    subscribeCollection('sessions', 'sessions', (snapshot) => {
+      latest.sessions = snapshot.docs.map((entry) => ({
+        ...(entry.data() as Record<string, unknown>),
+        id: entry.id,
+      }))
     })
 
-    const connect = async () => {
-      try {
-        const user = await ensureSignedIn(activeFb)
-        if (cancelled || activeFb.auth.currentUser?.uid !== user.uid) return
-        attachForUser(user.uid)
-      } catch (error) {
-        fallbackToLocal(error)
-      }
-    }
-
-    void connect()
+    const userUnsubscribe = onSnapshot(
+      doc(activeFb.db, 'users', uid),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (cancelled) return
+        loaded.user = true
+        net.user = {
+          fromCache: snapshot.metadata.fromCache,
+          pending: snapshot.metadata.hasPendingWrites,
+        }
+        if (snapshot.exists()) {
+          const next = normalizeProfile(snapshot.data() as Record<string, unknown>, {
+            displayName: authUser?.displayName,
+            email: authUser?.email,
+            photoURL: authUser?.photoURL,
+          })
+          setCloudProfile((previous) => {
+            if (
+              previous &&
+              previous.displayName === next.displayName &&
+              previous.email === next.email &&
+              previous.photoURL === next.photoURL &&
+              previous.initials === next.initials &&
+              previous.defaultLanguage === next.defaultLanguage
+            ) {
+              return previous
+            }
+            return next
+          })
+        }
+        refreshSyncState()
+      },
+      (error) => handleSnapshotError(error),
+    )
+    unsubscribers.push(userUnsubscribe)
 
     return () => {
       cancelled = true
-      authUnsubscribe?.()
       detach()
-      activeUid = null
+      if (cloudUidRef.current === uid) cloudUidRef.current = null
+      if (conflictContextRef.current?.token === token) {
+        conflictContextRef.current = null
+      }
     }
-  }, [configuredForCloud, cloudRetryToken, cloudConfigured, cloudOptIn])
+  }, [authUser?.uid, canSyncCloud, cloudRetryToken])
 
-  /* ---------- Local mode: persist to localStorage ---------- */
-  useEffect(() => {
-    if (backend !== 'local' || status !== 'ready') return
-    try {
-      window.localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ version: 2, schools, students, sessions }),
+  /* ------------------------- Account & auth actions ------------------------ */
+  const signUpEmail = useCallback(async (email: string, password: string): Promise<void> => {
+    await signUpEmailCloud(email.trim(), password)
+  }, [])
+
+  const signInEmail = useCallback(async (email: string, password: string): Promise<void> => {
+    await signInEmailCloud(email.trim(), password)
+  }, [])
+
+  const signInGoogle = useCallback(async (): Promise<void> => {
+    await signInGoogleCloud()
+  }, [])
+
+  const signOutUser = useCallback(async (): Promise<void> => {
+    await signOutCloud()
+  }, [])
+
+  const createCloudProfile = useCallback(
+    async (input: ProfileInput): Promise<void> => {
+      const uid = authUser?.uid
+      if (!uid) throw new Error('Not signed in.')
+      const fb = getFirebase()
+      if (!fb) throw new Error('Firebase is not configured.')
+      const displayName = input.displayName.replace(/\s+/g, ' ').trim().slice(0, 80)
+      if (!displayName) throw new Error(MY_COPY.account.validation.displayName.en)
+      const now = new Date().toISOString()
+      const profile: CloudProfile = {
+        displayName,
+        email: authUser?.email ?? '',
+        photoURL: sanitizePhotoUrl(input.photoURL),
+        initials: sanitizeInitials(input.initials),
+        defaultLanguage: normalizeDefaultLanguage(input.defaultLanguage),
+        updatedAt: now,
+      }
+      const payload = { ...profileForFirestore(profile), createdAt: now }
+      await setDoc(doc(fb.db, 'users', uid), payload, { merge: true })
+      await updateCloudAuthProfile(profile.displayName, profile.photoURL ?? null).catch(
+        (error) => console.warn('SayarLog: could not update Firebase Auth profile.', error),
       )
-    } catch (error) {
-      console.warn('SayarLog: could not save data on this device.', error)
+      setCloudProfile(profile)
+      setAuthUser((previous) =>
+        previous
+          ? {
+              ...previous,
+              displayName: profile.displayName,
+              photoURL: profile.photoURL ?? '',
+            }
+          : previous,
+      )
+      setNeedsProfile(false)
+    },
+    [authUser],
+  )
+
+  const updateCloudProfile = useCallback(
+    async (patch: Partial<ProfileInput>): Promise<void> => {
+      const uid = authUser?.uid
+      if (!uid) throw new Error('Not signed in.')
+      const fb = getFirebase()
+      if (!fb) throw new Error('Firebase is not configured.')
+      const base =
+        cloudProfile ??
+        normalizeProfile(undefined, {
+          displayName: authUser?.displayName,
+          email: authUser?.email,
+          photoURL: authUser?.photoURL,
+        })
+      const displayName = (patch.displayName ?? base.displayName)
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 80)
+      if (!displayName) throw new Error(MY_COPY.account.validation.displayName.en)
+      const now = new Date().toISOString()
+      const profile: CloudProfile = {
+        displayName,
+        email: base.email || authUser?.email || '',
+        photoURL:
+          'photoURL' in patch ? sanitizePhotoUrl(patch.photoURL) : base.photoURL,
+        initials: 'initials' in patch ? sanitizeInitials(patch.initials) : base.initials,
+        defaultLanguage: normalizeDefaultLanguage(
+          patch.defaultLanguage ?? base.defaultLanguage,
+        ),
+        updatedAt: now,
+      }
+      const payload: Record<string, unknown> = profileForFirestore(profile)
+      if ('photoURL' in patch && !profile.photoURL) payload.photoURL = deleteField()
+      if ('initials' in patch && !profile.initials) payload.initials = deleteField()
+      await setDoc(doc(fb.db, 'users', uid), payload, { merge: true })
+      await updateCloudAuthProfile(profile.displayName, profile.photoURL ?? null).catch(
+        (error) => console.warn('SayarLog: could not update Firebase Auth profile.', error),
+      )
+      setCloudProfile(profile)
+      setAuthUser((previous) =>
+        previous
+          ? {
+              ...previous,
+              displayName: profile.displayName,
+              photoURL: profile.photoURL ?? '',
+            }
+          : previous,
+      )
+    },
+    [authUser, cloudProfile],
+  )
+
+  const resolveConflict = useCallback(async (choice: ConflictChoice): Promise<void> => {
+    const context = conflictContextRef.current
+    if (!context) return
+    setConflictBusy(true)
+    try {
+      await context.resolve(choice)
+    } finally {
+      setConflictBusy(false)
     }
-  }, [backend, status, schools, students, sessions])
+  }, [])
 
   const addSession = useCallback(async (input: NewSessionInput): Promise<SessionLog> => {
+    markGuestTouched()
     const checks = input.subskillChecks ?? []
     const attendance = input.attendance ?? 'present'
     const attendanceOnly =
@@ -918,9 +1539,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
 
     return session
-  }, [])
+  }, [markGuestTouched])
 
   const deleteSession = useCallback(async (id: string): Promise<SessionLog | null> => {
+    markGuestTouched()
     const removed = sessionsRef.current.find((session) => session.id === id) ?? null
     if (!removed) return null
 
@@ -944,9 +1566,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
     }
     return removed
-  }, [])
+  }, [markGuestTouched])
 
   const restoreSession = useCallback(async (session: SessionLog): Promise<void> => {
+    markGuestTouched()
     const restored: SessionLog = {
       ...session,
       updatedAt: nextIsoTimestamp(session.updatedAt ?? session.createdAt),
@@ -972,9 +1595,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw error
       }
     }
-  }, [])
+  }, [markGuestTouched])
 
   const addStudent = useCallback(async (input: NewStudentInput): Promise<Student> => {
+    markGuestTouched()
     const now = new Date().toISOString()
     const base = compact({
       ...input,
@@ -1007,7 +1631,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
 
     return student
-  }, [])
+  }, [markGuestTouched])
 
   const applyStudentLocalPatch = useCallback((id: string, patch: Record<string, unknown>) => {
     setStudents((previous) => applyLocalPatch(previous, id, patch))
@@ -1015,6 +1639,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const updateStudent = useCallback(
     async (id: string, patch: Partial<Omit<Student, 'id'>>): Promise<void> => {
+      markGuestTouched()
       const now = new Date().toISOString()
       const existing = studentsRef.current.find((student) => student.id === id) ?? null
       if (!existing) throw new Error('Student no longer exists.')
@@ -1045,13 +1670,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [applyStudentLocalPatch],
+    [applyStudentLocalPatch, markGuestTouched],
   )
 
   /* -------------------------------- schools ------------------------------- */
 
   const addSchool = useCallback(
     async (input: Omit<School, 'id' | 'createdAt'>): Promise<School> => {
+      markGuestTouched()
       const now = new Date().toISOString()
       const base = compact({
         ...input,
@@ -1087,11 +1713,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
       return school
     },
-    [],
+    [markGuestTouched],
   )
 
   const updateSchool = useCallback(
     async (id: string, patch: Partial<Omit<School, 'id'>>): Promise<void> => {
+      markGuestTouched()
       const now = new Date().toISOString()
       const clean = compact(patch)
       const removable = ['timezone', 'focusSkills', 'subskillPresets'] as const
@@ -1127,10 +1754,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       setSchools((previous) => applyLocalPatch(previous, id, localPatch))
     },
-    [],
+    [markGuestTouched],
   )
 
   const deleteSchool = useCallback(async (id: string): Promise<void> => {
+    markGuestTouched()
     const affected = studentsRef.current.filter((student) => student.schoolId === id)
     const previousSchools = schoolsRef.current
     const previousStudents = studentsRef.current
@@ -1171,13 +1799,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw error
       }
     }
-  }, [])
+  }, [markGuestTouched])
 
   /* ------------------------- migration / sample data ---------------------- */
 
   const runMigration = useCallback((): MigrationResult => {
     const at = new Date().toISOString()
     if (backendRef.current === 'local') {
+      guestEngagedRef.current = true
       const raw = parseRawLocal()
       let legacyDetected = false
       if (raw) {
@@ -1241,47 +1870,59 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const resetSampleData = useCallback(async (): Promise<void> => {
+    markGuestTouched()
     const seed = createSeedData()
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
       if (!fb) throw new Error('Firebase is not configured.')
+      const prepared = prepareForCloudUpload(seed, EMPTY_CLOUD_IDS)
       const batch = writeBatch(fb.db)
-      seed.schools.forEach(({ id, ...data }) =>
+      const at = new Date().toISOString()
+      prepared.schools.forEach(({ id, ...data }) =>
         batch.set(
           doc(fb.db, SCHOOLS_COLLECTION, id),
-          withOwnerId(fb, compact({ ...data, updatedAt: new Date().toISOString() })),
+          withOwnerId(fb, compact({ ...data, updatedAt: at })),
         ),
       )
-      seed.students.forEach(({ id, ...data }) =>
+      prepared.students.forEach(({ id, ...data }) =>
         batch.set(
           doc(fb.db, 'students', id),
-          withOwnerId(fb, compact({ ...data, updatedAt: new Date().toISOString() })),
+          withOwnerId(fb, compact({ ...data, updatedAt: at })),
         ),
       )
-      seed.sessions.forEach(({ id, ...data }) =>
+      prepared.sessions.forEach(({ id, ...data }) =>
         batch.set(
           doc(fb.db, 'sessions', id),
-          withOwnerId(fb, compact({ ...data, updatedAt: new Date().toISOString() })),
+          withOwnerId(fb, compact({ ...data, updatedAt: at })),
         ),
       )
       await batch.commit()
+      setSchools(prepared.schools)
+      setStudents(prepared.students)
+      setSessions(prepared.sessions)
+      return
     }
     setSchools(seed.schools)
     setStudents(seed.students)
     setSessions(seed.sessions)
-  }, [])
+  }, [markGuestTouched])
 
   /** Delete every document in a Firestore collection in safe 400-op batches. */
-  const clearCloudCollection = useCallback(async (fb: NonNullable<ReturnType<typeof getFirebase>>, name: string) => {
-    for (let pass = 0; pass < 40; pass += 1) {
-      const snapshot = await getDocs(collection(fb.db, name))
-      if (snapshot.empty) return
-      const batch = writeBatch(fb.db)
-      snapshot.docs.slice(0, 400).forEach((entry) => batch.delete(entry.ref))
-      await batch.commit()
-      if (snapshot.size <= 400) return
-    }
-  }, [])
+  const clearCloudCollection = useCallback(
+    async (fb: NonNullable<ReturnType<typeof getFirebase>>, name: string, uid: string) => {
+      for (let pass = 0; pass < 40; pass += 1) {
+        const snapshot = await getDocs(
+          query(collection(fb.db, name), where('ownerId', '==', uid)),
+        )
+        if (snapshot.empty) return
+        const batch = writeBatch(fb.db)
+        snapshot.docs.slice(0, 400).forEach((entry) => batch.delete(entry.ref))
+        await batch.commit()
+        if (snapshot.size <= 400) return
+      }
+    },
+    [],
+  )
 
   const resetAllData = useCallback(async (): Promise<ResetAllDataResult> => {
     const failedCollections: string[] = []
@@ -1290,12 +1931,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if (!fb) {
         failedCollections.push('schools', 'students', 'sessions')
       } else {
-        for (const name of [SCHOOLS_COLLECTION, 'students', 'sessions']) {
-          try {
-            await clearCloudCollection(fb, name)
-          } catch (error) {
-            console.warn(`SayarLog: could not clear Firestore collection "${name}".`, error)
-            failedCollections.push(name)
+        const uid = fb.auth.currentUser?.uid
+        if (!uid) {
+          failedCollections.push('schools', 'students', 'sessions')
+        } else {
+          for (const name of [SCHOOLS_COLLECTION, 'students', 'sessions']) {
+            try {
+              await clearCloudCollection(fb, name, uid)
+            } catch (error) {
+              console.warn(`SayarLog: could not clear Firestore collection "${name}".`, error)
+              failedCollections.push(name)
+            }
           }
         }
       }
@@ -1309,6 +1955,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       console.warn('SayarLog: could not clear the local device cache.', error)
     }
+    guestEngagedRef.current = backendRef.current === 'local'
     setSchools([])
     setStudents([])
     setSessions([])
@@ -1318,42 +1965,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const dismissNotice = useCallback(() => setNotice(null), [])
 
-  const setCloudOptIn = useCallback(
-    (enabled: boolean) => {
-      writeCloudOptIn(enabled)
-      setCloudOptInState(enabled)
-      if (!enabled) {
-        setSyncState('signed-out')
-        setSyncIssue(null)
-        return
-      }
-      if (!cloudConfigured) {
-        const issue = missingFirebaseConfigDiagnostic()
-        setSyncState('error')
-        setSyncIssue(issue)
-        setNotice(`${issue.message} ${issue.hint}`)
-        return
-      }
-      setSyncState('syncing')
-      setSyncIssue(null)
-    },
-    [cloudConfigured],
-  )
-
   const syncNow = useCallback(async (): Promise<SyncNowResult> => {
-    if (!cloudConfigured) {
-      const issue = missingFirebaseConfigDiagnostic()
-      setSyncState(cloudOptIn ? 'error' : 'signed-out')
-      setSyncIssue(issue)
-      return { ok: false, status: cloudOptIn ? 'error' : 'signed-out', message: issue.message, hint: issue.hint }
-    }
-    if (!cloudOptIn) {
-      const message = 'Cloud sync is turned off on this device.'
-      const hint = 'Turn on “Connect Firestore later” above, then tap Sync now to connect Firestore.'
+    if (!authUser) {
+      const message = 'You are using Guest mode on this device.'
+      const hint = 'Log in or sign up from Account to sync your notebook across devices.'
       setSyncState('signed-out')
       setSyncIssue(null)
       setNotice(`${message} ${hint}`)
       return { ok: false, status: 'signed-out', message, hint }
+    }
+    if (needsProfile) {
+      const message = 'Finish creating your profile to turn on cloud sync.'
+      const hint = 'Open Account and save your profile first.'
+      setNotice(`${message} ${hint}`)
+      return { ok: false, status: 'syncing', message, hint }
+    }
+    if (!cloudConfigured) {
+      const issue = missingFirebaseConfigDiagnostic()
+      setSyncState('error')
+      setSyncIssue(issue)
+      return { ok: false, status: 'error', message: issue.message, hint: issue.hint }
     }
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       const issue = offlineDiagnostic()
@@ -1381,10 +2012,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSyncState('syncing')
     setSyncIssue(null)
     try {
-      const user = await ensureSignedIn(fb)
+      const uid = fb.auth.currentUser?.uid ?? authUser.uid
       // A single tiny server round-trip checks auth, rules and connectivity
       // without re-downloading the whole notebook; listeners stream the rest.
-      await getDocFromServer(doc(fb.db, 'users', user.uid))
+      await getDocFromServer(doc(fb.db, 'users', uid))
       setSyncState('synced')
       setSyncIssue(null)
       setNotice(null)
@@ -1410,7 +2041,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const finalIssue = offline ? offlineDiagnostic() : issue
       return { ok: false, status: nextStatus, message: finalIssue.message, hint: finalIssue.hint }
     }
-  }, [cloudConfigured, cloudOptIn])
+  }, [authUser, needsProfile, cloudConfigured])
 
   const exportBackup = useCallback((): ExportBackupResult => {
     const payload = {
@@ -1446,12 +2077,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
       status,
       backend,
       cloudConfigured,
-      cloudOptIn,
-      setCloudOptIn,
+      authReady,
+      profileLoading,
+      needsProfile,
+      authUser,
+      cloudProfile,
       syncStatus: syncState,
       syncIssue,
       lastSyncedAt,
       online,
+      conflict,
+      conflictBusy,
+      resolveConflict,
+      createCloudProfile,
+      updateCloudProfile,
+      signUpEmail,
+      signInEmail,
+      signInGoogle,
+      signOutUser,
       syncNow,
       exportBackup,
       notice,
@@ -1475,12 +2118,24 @@ export function DataProvider({ children }: { children: ReactNode }) {
       status,
       backend,
       cloudConfigured,
-      cloudOptIn,
-      setCloudOptIn,
+      authReady,
+      profileLoading,
+      needsProfile,
+      authUser,
+      cloudProfile,
       syncState,
       syncIssue,
       lastSyncedAt,
       online,
+      conflict,
+      conflictBusy,
+      resolveConflict,
+      createCloudProfile,
+      updateCloudProfile,
+      signUpEmail,
+      signInEmail,
+      signInGoogle,
+      signOutUser,
       syncNow,
       exportBackup,
       notice,
