@@ -88,37 +88,53 @@ const THEME_CHOICES: Array<{
   id: ThemeId
   label: string
   hint: string
-  swatches: [string, string, string]
+  /** Primary · secondary · tertiary accents for each colour mode. */
+  swatches: Record<ColorMode, [string, string, string]>
 }> = [
   {
     id: 'monochrome',
     label: 'Monochrome',
-    hint: 'Ink & paper',
-    swatches: ['#f7f7f5', '#6e6e6e', '#161616'],
+    hint: 'Ink · slate · paper',
+    swatches: {
+      light: ['#1d1d1d', '#6e6e6e', '#a3a3a3'],
+      dark: ['#f5f5f4', '#a8a8a8', '#6a6a6a'],
+    },
   },
   {
     id: 'matcha',
     label: 'Matcha',
-    hint: 'Sage & tea',
-    swatches: ['#f3f5ee', '#8faa7e', '#4f7048'],
+    hint: 'Sage · plum · ochre',
+    swatches: {
+      light: ['#4f7048', '#965a78', '#b5873e'],
+      dark: ['#b8dab1', '#e5a6c0', '#e6bd7e'],
+    },
   },
   {
     id: 'terracotta',
     label: 'Terracotta',
-    hint: 'Clay & amber',
-    swatches: ['#faf3ec', '#c4704f', '#9c4f32'],
+    hint: 'Clay · teal · slate-indigo',
+    swatches: {
+      light: ['#9c4f32', '#477f7b', '#5d6694'],
+      dark: ['#f0b091', '#8dc4bf', '#aab2e4'],
+    },
   },
   {
     id: 'indigo',
     label: 'Indigo',
-    hint: 'Slate & periwinkle',
-    swatches: ['#f1f3fa', '#6f7bc4', '#4450a0'],
+    hint: 'Twilight · apricot · chartreuse',
+    swatches: {
+      light: ['#4450a0', '#c9875b', '#87974f'],
+      dark: ['#bdc6ff', '#efb488', '#c8d49a'],
+    },
   },
   {
     id: 'rosewood',
     label: 'Rosewood',
-    hint: 'Plum & rose',
-    swatches: ['#f9f1f2', '#b0708b', '#8d4662'],
+    hint: 'Rosewood · moss · sand',
+    swatches: {
+      light: ['#8d4662', '#6f8455', '#b8935f'],
+      dark: ['#efb7cb', '#b2c79a', '#e7c89c'],
+    },
   },
 ]
 
@@ -1315,7 +1331,7 @@ export function SettingsPage() {
                         className="theme-choice"
                       >
                         <span className="theme-swatches" aria-hidden="true">
-                          {choice.swatches.map((color) => (
+                          {choice.swatches[mode].map((color) => (
                             <span key={color} style={{ background: color }} />
                           ))}
                         </span>
@@ -1416,9 +1432,10 @@ export function SettingsPage() {
             </div>
 
             <p className="mt-4 text-[12px] leading-relaxed text-ink-soft">
-              Seasonal ambience switches on automatically for Christmas, New Year, Valentine&apos;s
-              Day, Thadingyut, Thingyan and Teachers&apos; Day. Pick a festival below to preview it
-              now, or turn overlays off.
+              Seasonal ambience switches on automatically for each festival window (three or
+              more local days), including Christmas, New Year, Valentine&apos;s Day, Thadingyut,
+              Thingyan and Teachers&apos; Day. Pick a festival below to preview it now, or turn
+              overlays off.
             </p>
             <div
               role="group"
@@ -1470,8 +1487,9 @@ export function SettingsPage() {
                     </>
                   ) : (
                     <>
-                      No festival is active today. Fixed dates: Dec 25, Jan 1, Feb 14, Apr 13–17
-                      and Oct 5; Thadingyut follows the Myanmar lunar calendar (next:{' '}
+                      No festival is active today. Auto spans at least 3 days: Christmas Dec 24–26,
+                      New Year Dec 31–Jan 2, Valentine&apos;s Feb 13–15, Thingyan Apr 13–17,
+                      Teachers&apos; Day Oct 4–6, and Thadingyut around the full moon (next:{' '}
                       {nextFestivalDate('thadingyut')}).
                     </>
                   )

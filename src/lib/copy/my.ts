@@ -15,7 +15,7 @@
  * ---------------------------------------------------------------------------
  */
 import type { AttendanceStatus, HomeworkStatus, Skill } from '../../types'
-import type { RecapCopy, ReportCopy, TelegramRecapCopy } from '../i18n'
+import type { RecapCopy, ReflectionCopy, ReportCopy, TelegramRecapCopy } from '../i18n'
 
 /** Machine-readable marker so the copy slot can be audited / flagged in UI. */
 export const MY_COPY_STATUS = 'reviewed' as const
@@ -308,6 +308,59 @@ export const MY_COPY = {
     copied: 'ကူးယူပြီးပါပြီ',
     topic: 'ခေါင်းစဉ်',
   } satisfies RecapCopy,
+
+  /** Post-class reflection deck — vibe stamp + three-card prompts + recap. */
+  reflection: {
+    eyebrow: 'သင်ခန်းစာအပြီး ပြန်လည်သုံးသပ်ချက်',
+    title: 'ပြန်လည်သုံးသပ်မှု ကတ်များ',
+    subtitle: 'မဖြစ်မနေ မလိုပါ — ခံစားချက်ကို အမှတ်အသားလုပ်ပြီး ကတ်သုံးကတ်ကို လှန်ကြည့်ပါ။',
+    vibeLabel: 'ဆရာ့ ခံစားချက် အမှတ်အသား',
+    vibeHint: 'တစ်ခုကို နှိပ်ပါ — ချက်ချင်း သိမ်းမည်',
+    clearVibe: 'အမှတ်အသား ဖျက်ရန်',
+    vibeLabels: {
+      'in-the-zone': 'အာရုံစူးစိုက်မှု ကောင်း',
+      breakthrough: 'အောင်မြင်မှု ခုန်တက်',
+      'gentle-reset': 'နူးညံ့စွာ အသစ်ပြန်စ',
+      'high-energy': 'စွမ်းအင်ပြည့်ဝ',
+      'deep-drill': 'အနက်ရှိုင်း လေ့ကျင့်ခန်း',
+    },
+    cardsLabel: 'ကတ်သုံးကတ် ပြန်လည်သုံးသပ်မှု',
+    cardCounter: (current, total) => `ကတ် ${current} / ${total}`,
+    prompts: {
+      biggestWin: {
+        title: 'ဒီနေ့ အကြီးမားဆုံး အောင်မြင်မှု',
+        hint: 'ဒီနေ့ ကျောင်းသား ဘာကို နားလည်သွားသလဲ?',
+        placeholder: 'ဒီနေ့ ရရှိခဲ့တဲ့ အောင်မြင်မှုတစ်ခု…',
+      },
+      surprisingMoment: {
+        title: 'အံ့အားသင့်စရာ အခိုက်အတန့်',
+        hint: 'မထင်မှတ်ဘဲ တွေ့ရှိခဲ့တာ — အားသာချက် ဒါမှမဟုတ် လိုအပ်ချက်?',
+        placeholder: 'မထင်မှတ်ဘဲ ဖြစ်ခဲ့တာ…',
+      },
+      nextClassHook: {
+        title: 'နောက်တစ်ချိန် စတင်ရန် ချိတ်ဆက်ချက်',
+        hint: 'နောက်တစ်ချိန်ကို စတင်မယ့် စကားတစ်ကြောင်း သို့မဟုတ် လှုပ်ရှားမှုတစ်ခု။',
+        placeholder: 'နောက်တစ်ချိန် ဒီလိုစတင်မယ်…',
+      },
+    },
+    prevCard: 'ယခင်',
+    nextCard: 'နောက်သို့',
+    flipHint: 'ခေါင်းစီးကို ဘေးတိုက်ပွတ်ပါ သို့မဟုတ် မြှားဖြင့် လှန်ပါ',
+    save: 'ပြန်လည်သုံးသပ်ချက် သိမ်းရန်',
+    saving: 'သိမ်းနေသည်…',
+    saved: 'သိမ်းပြီးပါပြီ',
+    saveError: 'သိမ်းဆည်း၍ မရပါ။ ထပ်စမ်းပါ။',
+    copyRecap: 'အနှစ်ချုပ် ကူးယူရန်',
+    copied: 'ကူးယူပြီးပါပြီ',
+    copyFailed: 'ကလစ်ဘုတ် မရနိုင်ပါ — ထပ်စမ်းပါ သို့မဟုတ် စာသားကို ရွေးပြီး ကူးပါ။',
+    langLabel: 'ပြန်လည်သုံးသပ်ချက် ဘာသာစကား',
+    recapTitle: 'ပြန်လည်သုံးသပ်မှု အနှစ်ချုပ်',
+    recapDate: 'ရက်စွဲ',
+    recapTopic: 'ခေါင်းစဉ်',
+    recapVibe: 'ခံစားချက်',
+    recapEmpty: 'ပြန်လည်သုံးသပ်ချက် မှတ်စု မရှိသေးပါ။',
+    optionalNote: 'မဖြစ်မနေ မလိုပါ · သင်ကူးယူ သို့မဟုတ် မျှဝေမှသာလျှင် အခြားသူမြင်မည်။',
+  } satisfies ReflectionCopy,
 
   /** Three-line Telegram recap. */
   telegramRecap: {

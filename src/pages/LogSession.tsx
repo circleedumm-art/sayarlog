@@ -128,6 +128,7 @@ import { Field } from '../components/Field'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
+import { PostClassReflectionDeck } from '../components/PostClassReflectionDeck'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { SkillChecklistSection } from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
@@ -1670,6 +1671,8 @@ export function LogSessionPage() {
             </button>
           </div>
         </section>
+
+        <PostClassReflectionDeck session={recapSession} className="mt-4 backdrop-blur-xl" />
       </motion.div>
     )
   }

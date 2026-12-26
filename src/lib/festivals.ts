@@ -14,21 +14,21 @@ export const FESTIVAL_DEFINITIONS: Record<FestivalId, FestivalDefinition> = {
     id: 'christmas',
     label: 'Christmas',
     tagline: 'Soft snow and evergreen warmth',
-    dateRule: 'Every December 25',
+    dateRule: 'Dec 24–26 · 3 days',
     symbol: '❄',
   },
   newyear: {
     id: 'newyear',
     label: 'New Year',
     tagline: 'Golden confetti and fresh starts',
-    dateRule: 'Every January 1',
+    dateRule: 'Dec 31–Jan 2 · 3 days',
     symbol: '✦',
   },
   valentine: {
     id: 'valentine',
     label: "Valentine's Day",
     tagline: 'Floating hearts and gentle rose light',
-    dateRule: 'Every February 14',
+    dateRule: 'Feb 13–15 · 3 days',
     symbol: '♥',
   },
   thadingyut: {
@@ -36,14 +36,14 @@ export const FESTIVAL_DEFINITIONS: Record<FestivalId, FestivalDefinition> = {
     label: 'Thadingyut',
     tagline: 'Lantern glow for the end of Buddhist Lent',
     // Full moon of Thadingyut (ME month 7, 15th waxing) computed below.
-    dateRule: 'Myanmar lunar full moon of Thadingyut (Oct–Nov)',
+    dateRule: 'Lunar full moon ±1 day',
     symbol: '✦',
   },
   thingyan: {
     id: 'thingyan',
     label: 'Thingyan',
     tagline: 'Cool water drops for the Myanmar New Year',
-    dateRule: 'Every April 13–17',
+    dateRule: 'Apr 13–17 · 5 days',
     symbol: '❖',
   },
   teachersday: {
@@ -53,7 +53,7 @@ export const FESTIVAL_DEFINITIONS: Record<FestivalId, FestivalDefinition> = {
     // Documented fallback: Myanmar Teachers' Day is commonly listed on
     // October 5; an exact lunar rule is not consistently published, so this
     // fixed date plus the Settings manual preview covers it.
-    dateRule: 'Every October 5',
+    dateRule: 'Oct 4–6 · 3 days',
     symbol: '✎',
   },
 }
@@ -173,6 +173,22 @@ function isoFromDate(date: Date): string {
   return `${year}-${month}-${day}`
 }
 
+/** Convert a YYYY-MM-DD local date into an integer day index (UTC-safe). */
+function isoDayNumber(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number)
+  return Math.round(Date.UTC(y, m - 1, d) / 86_400_000)
+}
+
+/** True when `iso` falls within `[startIso, endIso]` inclusive (lexicographic ISO order). */
+function isoWithin(iso: string, startIso: string, endIso: string): boolean {
+  return iso >= startIso && iso <= endIso
+}
+
+/** True when `iso` is within ±radius days of the anchor local date. */
+function isoNear(iso: string, anchorIso: string, radius: number): boolean {
+  return Math.abs(isoDayNumber(iso) - isoDayNumber(anchorIso)) <= radius
+}
+
 /** All festival ids active on a local YYYY-MM-DD calendar date. */
 export function festivalsOnDate(iso: string): FestivalId[] {
   const [yearText, monthText, dayText] = iso.split('-')
@@ -181,14 +197,31 @@ export function festivalsOnDate(iso: string): FestivalId[] {
   const day = Number(dayText)
   if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) return []
   const active: FestivalId[] = []
-  if (month === 12 && day === 25) active.push('christmas')
-  if (month === 1 && day === 1) active.push('newyear')
-  if (month === 2 && day === 14) active.push('valentine')
-  if (month === 4 && day >= 13 && day <= 17) active.push('thingyan')
-  if (month === 10 && day === 5) active.push('teachersday')
-  if (month === 10 || month === 11) {
-    if (thadingyutDate(year) === iso) active.push('thadingyut')
+
+  // Christmas: Dec 24–26 (3 local days)
+  if (month === 12 && day >= 24 && day <= 26) active.push('christmas')
+
+  // New Year: Dec 31 – Jan 2 (3 local days across the year boundary)
+  if ((month === 12 && day === 31) || (month === 1 && day >= 1 && day <= 2)) {
+    active.push('newyear')
   }
+
+  // Valentine's Day: Feb 13–15 (3 local days)
+  if (month === 2 && day >= 13 && day <= 15) active.push('valentine')
+
+  // Thingyan: Apr 13–17 (5 local days)
+  if (month === 4 && day >= 13 && day <= 17) active.push('thingyan')
+
+  // Teachers' Day: Oct 4–6 (3 local days)
+  if (month === 10 && day >= 4 && day <= 6) active.push('teachersday')
+
+  // Thadingyut: full moon day ±1 local day (3 days). Check neighbouring
+  // Gregorian years too so the window stays robust around year edges.
+  const nearFullMoon = [year - 1, year, year + 1].some((y) =>
+    isoNear(iso, thadingyutDate(y), 1),
+  )
+  if (nearFullMoon) active.push('thadingyut')
+
   return active
 }
 
@@ -206,24 +239,60 @@ export function resolveActiveFestival(
   return festivalsOnDate(isoFromDate(date))[0] ?? null
 }
 
-/** Next occurrence of each fixed-date festival, used by Settings preview. */
+/** Shift an ISO local date by a whole number of days. */
+function shiftIso(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const date = new Date(y, m - 1, d)
+  date.setDate(date.getDate() + deltaDays)
+  return isoFromDate(date)
+}
+
+/** Fixed multi-day windows: start ISO for a given Gregorian year. */
+function fixedWindowStart(id: Exclude<FestivalId, 'thadingyut'>, year: number): string | null {
+  switch (id) {
+    case 'christmas':
+      return `${year}-12-24`
+    case 'newyear':
+      return `${year}-12-31`
+    case 'valentine':
+      return `${year}-02-13`
+    case 'thingyan':
+      return `${year}-04-13`
+    case 'teachersday':
+      return `${year}-10-04`
+  }
+}
+
+/**
+ * Next occurrence (window start) of each festival, used by the Settings
+ * preview. Multi-day windows return the first active local day; if the
+ * current date already sits inside the window, today is returned.
+ */
 export function nextFestivalDate(id: FestivalId, from: Date = new Date()): string {
   const year = from.getFullYear()
   const todayIso = isoFromDate(from)
-  if (id === 'thingyan') {
-    const candidate = `${year}-04-13`
-    return candidate >= todayIso ? candidate : `${year + 1}-04-13`
-  }
+
   if (id === 'thadingyut') {
-    const candidate = thadingyutDate(year)
-    return candidate >= todayIso ? candidate : thadingyutDate(year + 1)
+    const windows = [year - 1, year, year + 1].map((y) => ({
+      start: shiftIso(thadingyutDate(y), -1),
+      end: shiftIso(thadingyutDate(y), 1),
+    }))
+    const active = windows.find((w) => isoWithin(todayIso, w.start, w.end))
+    if (active) return todayIso
+    const upcoming = windows.find((w) => w.start >= todayIso)
+    return upcoming ? upcoming.start : shiftIso(thadingyutDate(year + 2), -1)
   }
-  const monthDay: Record<Exclude<FestivalId, 'thingyan' | 'thadingyut'>, string> = {
-    christmas: '12-25',
-    newyear: '01-01',
-    valentine: '02-14',
-    teachersday: '10-05',
-  }
-  const candidate = `${year}-${monthDay[id]}`
-  return candidate >= todayIso ? candidate : `${year + 1}-${monthDay[id]}`
+
+  // Check the previous, current and next year's windows: Jan 1–2 belongs to
+  // the window that started Dec 31 of the previous year.
+  const windows = [year - 1, year, year + 1]
+    .map((candidateYear) => {
+      const start = fixedWindowStart(id, candidateYear)
+      return start ? { start, end: shiftIso(start, id === 'thingyan' ? 4 : 2) } : null
+    })
+    .filter((w): w is { start: string; end: string } => w !== null)
+  const active = windows.find((w) => isoWithin(todayIso, w.start, w.end))
+  if (active) return todayIso
+  const upcoming = windows.find((w) => w.start >= todayIso)
+  return upcoming?.start ?? fixedWindowStart(id, year + 2) ?? todayIso
 }

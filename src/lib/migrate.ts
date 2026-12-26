@@ -28,6 +28,7 @@ import {
   calculateOverallPercentage,
 } from '../data/subskillChecklists'
 import { sortSessionsDesc } from './progress'
+import { normalizeReflection } from './reflection'
 import { clamp, toDateInput } from './utils'
 
 type RawRecord = Record<string, unknown>
@@ -646,6 +647,9 @@ export function normalizeSession(
   const pinnedChecks = parsePinnedChecks(raw.pinnedChecks)
   if (pinnedChecks) session.pinnedChecks = pinnedChecks
   else delete session.pinnedChecks
+  const reflection = normalizeReflection(raw.reflection)
+  if (reflection) session.reflection = reflection
+  else delete session.reflection
 
   // Quick per-skill notes captured in the single-entry logger.
   const rawSkillNotes = raw.skillNotes

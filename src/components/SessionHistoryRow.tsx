@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, ChevronDown, LoaderCircle, Trash2 } from 'lucide-react'
+import { CalendarDays, ChevronDown, LoaderCircle, Sparkles, Trash2 } from 'lucide-react'
 import type { SessionLog } from '../types'
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
+import { REFLECTION_COPY } from '../lib/i18n'
 import { countTrafficLights } from '../data/subskillChecklists'
 import {
   isAttendanceOnly,
@@ -15,6 +16,7 @@ import {
 import { usePreferences } from '../lib/preferences'
 import { classNames, formatDate } from '../lib/utils'
 import { AttendancePill } from './Attendance'
+import { PostClassReflectionDeck } from './PostClassReflectionDeck'
 import { SkillIcon } from './SkillIcon'
 import { SourceBadge } from './SourceBadge'
 import { TrafficLightCounts, TrafficLightPill } from './TrafficLight'
@@ -107,6 +109,12 @@ export function SessionHistoryRow({
             ) : (
               <span className="chip border-dashed text-[10.5px]">Legacy entry · no checklist</span>
             )}
+            {session.reflection?.vibe ? (
+              <span className="vibe-badge" data-vibe={session.reflection.vibe}>
+                <Sparkles size={10} aria-hidden="true" />
+                {REFLECTION_COPY.en.vibeLabels[session.reflection.vibe]}
+              </span>
+            ) : null}
             {flagged.slice(0, 2).map((tag) => (
               <span key={tag} className="flag-tag">
                 {tag}
@@ -291,6 +299,8 @@ export function SessionHistoryRow({
                   </div>
                 ) : null}
               </div>
+
+              <PostClassReflectionDeck session={session} />
 
               {onDelete ? (
                 <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">

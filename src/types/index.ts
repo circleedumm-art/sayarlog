@@ -279,6 +279,26 @@ export interface Student {
 /** Shared shape for records that carry a school tag (students & groups). */
 export type StudentOrSchool = Student | School
 
+/** Optional playful one-tap teacher vibe stamp from post-class reflection. */
+export type VibeStamp =
+  | 'in-the-zone'
+  | 'breakthrough'
+  | 'gentle-reset'
+  | 'high-energy'
+  | 'deep-drill'
+
+/** Optional post-class reflection stored per session and synced with Firestore. */
+export interface SessionReflection {
+  vibe?: VibeStamp
+  /** Prompt 1 — biggest win of the lesson. */
+  biggestWin?: string
+  /** Prompt 2 — surprising moment. */
+  surprisingMoment?: string
+  /** Prompt 3 — hook to open the next class. */
+  nextClassHook?: string
+  updatedAt?: string
+}
+
 export interface SessionLog {
   id: string
   studentId: string
@@ -334,6 +354,8 @@ export interface SessionLog {
   confidencePulse?: ConfidencePulse
   /** Sub-skills pinned for a quick revisit in the next class */
   pinnedChecks?: PinnedCheck[]
+  /** Optional post-class reflection deck (vibe stamp + three prompts) */
+  reflection?: SessionReflection
   createdAt: string
   updatedAt?: string
 }

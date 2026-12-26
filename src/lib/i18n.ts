@@ -4,7 +4,9 @@ import type {
   HomeworkStatus,
   Skill,
   SubskillCheck,
+  VibeStamp,
 } from '../types'
+import type { ReflectionPromptKey } from './reflection'
 import {
   getAssessmentSubskill,
   getDiagnosticCheck,
@@ -123,6 +125,92 @@ export const RECAP_LABELS: Record<ShareLang, RecapCopy> = {
     topic: 'Topic',
   },
   my: MY_COPY.recap,
+}
+
+/** Copy for the post-class reflection deck (vibe stamps + 3-card prompts). */
+export interface ReflectionCopy {
+  eyebrow: string
+  title: string
+  subtitle: string
+  vibeLabel: string
+  vibeHint: string
+  clearVibe: string
+  vibeLabels: Record<VibeStamp, string>
+  cardsLabel: string
+  cardCounter: (current: number, total: number) => string
+  prompts: Record<ReflectionPromptKey, { title: string; hint: string; placeholder: string }>
+  prevCard: string
+  nextCard: string
+  flipHint: string
+  save: string
+  saving: string
+  saved: string
+  saveError: string
+  copyRecap: string
+  copied: string
+  copyFailed: string
+  langLabel: string
+  recapTitle: string
+  recapDate: string
+  recapTopic: string
+  recapVibe: string
+  recapEmpty: string
+  optionalNote: string
+}
+
+export const REFLECTION_COPY: Record<ShareLang, ReflectionCopy> = {
+  en: {
+    eyebrow: 'Post-class reflection',
+    title: 'Reflection deck',
+    subtitle: 'Optional two-minute debrief — stamp the vibe, then flip through three prompts.',
+    vibeLabel: 'Teacher vibe stamp',
+    vibeHint: 'Tap one — saved instantly',
+    clearVibe: 'Clear stamp',
+    vibeLabels: {
+      'in-the-zone': 'In the Zone',
+      breakthrough: 'Breakthrough',
+      'gentle-reset': 'Gentle Reset',
+      'high-energy': 'High Energy',
+      'deep-drill': 'Deep Drill',
+    },
+    cardsLabel: 'Three-card reflection',
+    cardCounter: (current, total) => `Card ${current} of ${total}`,
+    prompts: {
+      biggestWin: {
+        title: 'Biggest win',
+        hint: 'What clicked for your learner today?',
+        placeholder: 'One clear win from today…',
+      },
+      surprisingMoment: {
+        title: 'Surprising moment',
+        hint: 'What caught you off guard — a strength or a gap?',
+        placeholder: 'Something unexpected happened…',
+      },
+      nextClassHook: {
+        title: 'Next-class hook',
+        hint: 'The one line or activity that will open the next class.',
+        placeholder: 'Start next time with…',
+      },
+    },
+    prevCard: 'Previous',
+    nextCard: 'Next',
+    flipHint: 'Swipe the header or flip with the arrows',
+    save: 'Save reflection',
+    saving: 'Saving…',
+    saved: 'Reflection saved',
+    saveError: 'Could not save this reflection. Try again.',
+    copyRecap: 'Copy recap',
+    copied: 'Copied recap',
+    copyFailed: 'Clipboard unavailable — try again or select the text.',
+    langLabel: 'Reflection language',
+    recapTitle: 'Reflection recap',
+    recapDate: 'Date',
+    recapTopic: 'Topic',
+    recapVibe: 'Vibe',
+    recapEmpty: 'No reflection notes yet.',
+    optionalNote: 'Optional · only you see this unless you copy or share it.',
+  },
+  my: MY_COPY.reflection,
 }
 
 /** Copy for the 3-line Telegram recap. */

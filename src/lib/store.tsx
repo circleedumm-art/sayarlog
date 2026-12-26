@@ -675,6 +675,8 @@ export interface DataContextValue {
   deleteSession: (id: string) => Promise<SessionLog | null>
   /** Put a deleted session back (same id) so undo is lossless. */
   restoreSession: (session: SessionLog) => Promise<void>
+  /** Patch a session (e.g. post-class reflection) and sync the change. */
+  updateSession: (id: string, patch: Partial<Omit<SessionLog, 'id'>>) => Promise<void>
   addSchool: (input: Omit<School, 'id' | 'createdAt'>) => Promise<School>
   updateSchool: (id: string, patch: Partial<Omit<School, 'id'>>) => Promise<void>
   deleteSchool: (id: string) => Promise<void>
@@ -1951,6 +1953,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [markGuestTouched])
 
+  const updateSession = useCallback(
+    async (id: string, patch: Partial<Omit<SessionLog, 'id'>>): Promise<void> => {
+      markGuestTouched()
+      const now = new Date().toISOString()
+      const existing = sessionsRef.current.find((session) => session.id === id) ?? null
+      if (!existing) throw new Error('Session no longer exists.')
+
+      let fb: FirebaseServices | null = null
+      if (backendRef.current === 'cloud') {
+        fb = getFirebase()
+        if (!fb) throw new Error('Firebase is not configured.')
+      }
+
+      const hasReflection = 'reflection' in patch
+      const localPatch: Record<string, unknown> = { ...patch, updatedAt: now }
+      if (hasReflection && !patch.reflection) localPatch.reflection = undefined
+      setSessions((previous) => applyLocalPatch(previous, id, localPatch))
+
+      if (fb) {
+        const cloudUpdates: Record<string, unknown> = { ...patch, updatedAt: now }
+        if (hasReflection && !patch.reflection) cloudUpdates.reflection = deleteField()
+        try {
+          await setDoc(
+            doc(fb.db, 'sessions', id),
+            withOwnerId(fb, compact(cloudUpdates) as Record<string, unknown>),
+            { merge: true },
+          )
+        } catch (error) {
+          setSessions((previous) =>
+            previous.map((session) => (session.id === id ? existing : session)),
+          )
+          throw error
+        }
+      }
+    },
+    [markGuestTouched],
+  )
+
   const addStudent = useCallback(async (input: NewStudentInput): Promise<Student> => {
     markGuestTouched()
     const now = new Date().toISOString()
@@ -2511,6 +2551,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addSession,
       deleteSession,
       restoreSession,
+      updateSession,
       addSchool,
       updateSchool,
       deleteSchool,
@@ -2557,6 +2598,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addSession,
       deleteSession,
       restoreSession,
+      updateSession,
       addSchool,
       updateSchool,
       deleteSchool,

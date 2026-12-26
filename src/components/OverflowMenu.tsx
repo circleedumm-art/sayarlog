@@ -124,7 +124,7 @@ export function OverflowMenu({
 
   return (
     <div ref={rootRef} className={classNames('relative inline-flex', className)}>
-      <button
+      <motion.button
         ref={buttonRef}
         type="button"
         aria-haspopup="menu"
@@ -132,14 +132,24 @@ export function OverflowMenu({
         aria-label={buttonLabel ? undefined : label}
         title={label}
         onClick={() => setOpen((value) => !value)}
+        whileHover={motionEnabled ? { y: -1.5 } : undefined}
+        whileTap={motionEnabled ? { scale: 0.9 } : undefined}
+        transition={{ type: 'spring', stiffness: 540, damping: 26, mass: 0.55 }}
         className={classNames(
           'btn btn-ghost',
           buttonLabel ? 'px-2.5 py-1.5 text-[12px]' : 'h-8 w-8 rounded-lg px-0 py-0',
         )}
       >
-        <Icon size={buttonLabel ? 13 : 16} aria-hidden="true" />
+        <motion.span
+          className="inline-flex items-center justify-center"
+          animate={motionEnabled ? { rotate: open ? 90 : 0 } : undefined}
+          transition={{ type: 'spring', stiffness: 460, damping: 24, mass: 0.6 }}
+          aria-hidden="true"
+        >
+          <Icon size={buttonLabel ? 13 : 16} aria-hidden="true" />
+        </motion.span>
         {buttonLabel ? buttonLabel : null}
-      </button>
+      </motion.button>
       <AnimatePresence>
         {open ? (
           <motion.div
