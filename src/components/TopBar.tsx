@@ -67,9 +67,9 @@ const NAV_ITEMS: NavItem[] = [
 
 const SYNC_DOT: Record<SyncStatus, string> = {
   'signed-out': 'bg-ink-mute',
-  syncing: 'bg-indigo',
-  synced: 'bg-sage-strong',
-  offline: 'bg-amber',
+  syncing: 'bg-[var(--accent-secondary)]',
+  synced: 'bg-[var(--accent-primary)]',
+  offline: 'bg-[var(--accent-tertiary)]',
   error: 'bg-danger',
 }
 
@@ -141,7 +141,7 @@ export function TopBar() {
                 {active ? (
                   <motion.span
                     layoutId="sayarlog-nav-pill"
-                    className="absolute inset-0 rounded-full border border-line bg-sage-soft"
+                    className="absolute inset-0 rounded-full border border-[var(--accent-primary-border)] bg-[var(--accent-primary-soft)]"
                     transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
                   />
                 ) : null}
@@ -151,7 +151,7 @@ export function TopBar() {
                   aria-hidden="true"
                   className={classNames(
                     'relative z-10 shrink-0',
-                    active ? 'text-sage-strong' : 'text-ink-mute',
+                    active ? 'text-[var(--accent-primary)]' : 'text-ink-mute',
                   )}
                 />
                 <span className="relative z-10 hidden whitespace-nowrap sm:inline">
@@ -200,7 +200,9 @@ export function TopBar() {
           title={`${accountLabel} · ${syncLabel} — ${syncDetail}`}
           className={classNames(
             'relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border bg-glass text-ink-soft shadow-soft backdrop-blur-md transition-colors duration-200 hover:border-line-strong hover:text-ink sm:h-10 sm:w-10',
-            accountActive ? 'border-sage-strong/60 text-sage-strong' : 'border-line',
+            accountActive
+              ? 'border-[var(--accent-primary-border)] text-[var(--accent-primary)]'
+              : 'border-line',
           )}
         >
           <UserRound size={18} strokeWidth={1.8} aria-hidden="true" />

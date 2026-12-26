@@ -85,8 +85,34 @@ function AppearanceCloudSync() {
     theme?: ThemeId
     colorMode?: ColorMode
   } | null>(null)
+  const lastSeenRef = useRef<{ theme: ThemeId; mode: ColorMode }>({ theme, mode })
+  const localOverridesRef = useRef<{ theme: boolean; colorMode: boolean }>({
+    theme: false,
+    colorMode: false,
+  })
+  const applyingCloudRef = useRef(false)
+  const previousUidRef = useRef<string | null>(null)
+
+  // Remember local picks made before (or instead of) cloud hydration so a late
+  // Firestore snapshot never snaps the UI back to an older cloud palette.
+  useEffect(() => {
+    if (applyingCloudRef.current) {
+      applyingCloudRef.current = false
+      lastSeenRef.current = { theme, mode }
+      return
+    }
+    if (theme !== lastSeenRef.current.theme) localOverridesRef.current.theme = true
+    if (mode !== lastSeenRef.current.mode) localOverridesRef.current.colorMode = true
+    lastSeenRef.current = { theme, mode }
+  }, [theme, mode])
 
   useEffect(() => {
+    const nextUid = authUser?.uid ?? null
+    if (previousUidRef.current && nextUid !== previousUidRef.current) {
+      // A different account signed in — let its cloud appearance hydrate.
+      localOverridesRef.current = { theme: false, colorMode: false }
+    }
+    previousUidRef.current = nextUid
     if (!authUser || backend !== 'cloud') {
       hydratedUidRef.current = null
       pendingRef.current = null
@@ -100,9 +126,19 @@ function AppearanceCloudSync() {
     const cloudTheme = cloudProfile.theme
     const cloudMode = cloudProfile.colorMode
     if (!cloudTheme && !cloudMode) return
-    pendingRef.current = { uid: authUser.uid, theme: cloudTheme, colorMode: cloudMode }
-    if (cloudTheme && cloudTheme !== theme) setTheme(cloudTheme)
-    if (cloudMode && cloudMode !== mode) setMode(cloudMode)
+    const adoptTheme = Boolean(
+      cloudTheme && cloudTheme !== theme && !localOverridesRef.current.theme,
+    )
+    const adoptMode = Boolean(cloudMode && cloudMode !== mode && !localOverridesRef.current.colorMode)
+    if (!adoptTheme && !adoptMode) return
+    pendingRef.current = {
+      uid: authUser.uid,
+      ...(adoptTheme ? { theme: cloudTheme } : {}),
+      ...(adoptMode ? { colorMode: cloudMode } : {}),
+    }
+    applyingCloudRef.current = true
+    if (adoptTheme && cloudTheme) setTheme(cloudTheme)
+    if (adoptMode && cloudMode) setMode(cloudMode)
   }, [authUser, backend, cloudProfile, theme, mode, setTheme, setMode])
 
   useEffect(() => {

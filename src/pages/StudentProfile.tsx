@@ -928,7 +928,7 @@ export function StudentProfilePage() {
 
               <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
                 <SourceBadge source={studentSource} />
-                <span className="chip">
+                <span className="accent-pill">
                   <SchoolIcon size={12} aria-hidden="true" />
                   {school?.name ?? 'No group'}
                 </span>
@@ -1417,8 +1417,8 @@ export function StudentProfilePage() {
                 <AreaChart data={trendData} margin={{ top: 10, right: 8, left: -16, bottom: 0 }}>
                   <defs>
                     <linearGradient id={trendGradientId} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={palette.sage} stopOpacity={0.34} />
-                      <stop offset="100%" stopColor={palette.sage} stopOpacity={0.02} />
+                      <stop offset="0%" stopColor={palette.secondary} stopOpacity={0.28} />
+                      <stop offset="100%" stopColor={palette.secondary} stopOpacity={0.02} />
                     </linearGradient>
                   </defs>
                   <CartesianGrid

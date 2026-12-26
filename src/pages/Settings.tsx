@@ -1294,9 +1294,13 @@ export function SettingsPage() {
           </p>
         </div>
 
-        <div className="density-grid grid gap-4 lg:grid-cols-2">
+        <div className="density-grid grid min-w-0 gap-4 lg:grid-cols-2">
           {/* #appearance */}
-          <div id="appearance" data-tint="amber" className="glass card-pad scroll-mt-24 rounded-[26px]">
+          <div
+            id="appearance"
+            data-tint="amber"
+            className="glass card-pad min-w-0 scroll-mt-24 rounded-[26px]"
+          >
             <div className="flex items-center gap-2.5">
               <span className="skill-tile h-9 w-9" data-skill="Reading">
                 <Palette size={16} aria-hidden="true" />
@@ -1418,7 +1422,11 @@ export function SettingsPage() {
           </div>
 
           {/* #festivals */}
-          <div id="festivals" data-tint="plum" className="glass card-pad scroll-mt-24 rounded-[26px]">
+          <div
+            id="festivals"
+            data-tint="plum"
+            className="glass card-pad min-w-0 scroll-mt-24 rounded-[26px]"
+          >
             <div className="flex items-center gap-2.5">
               <span className="skill-tile h-9 w-9" data-skill="Writing">
                 <Sparkles size={16} aria-hidden="true" />
@@ -1440,7 +1448,7 @@ export function SettingsPage() {
             <div
               role="group"
               aria-label="Festival mode"
-              className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+              className="mt-3 grid min-w-0 grid-cols-2 gap-1.5 sm:grid-cols-4"
             >
               {festivalOptions.map((option) => {
                 const active = option.id === festivalMode
@@ -1467,7 +1475,7 @@ export function SettingsPage() {
                 )
               })}
             </div>
-            <p className="mt-3 flex items-start gap-2 rounded-2xl border border-line bg-input px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
+            <p className="mt-3 flex min-w-0 items-start gap-2 rounded-2xl border border-line bg-input px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
               <span
                 className={classNames(
                   'mt-1.5 h-2 w-2 shrink-0 rounded-full',
@@ -1475,7 +1483,7 @@ export function SettingsPage() {
                 )}
                 aria-hidden="true"
               />
-              <span>
+              <span className="min-w-0 break-words">
                 {motionEnabled ? (
                   activeFestival ? (
                     <>

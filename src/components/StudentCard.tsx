@@ -59,7 +59,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
             </p>
           ) : null}
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
-            <span className="chip px-2 py-0.5 text-[10.5px]">
+            <span className="accent-pill">
               <SchoolIcon size={11} aria-hidden="true" />
               <span className="max-w-[130px] truncate">{school?.name ?? 'No group'}</span>
             </span>

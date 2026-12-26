@@ -823,15 +823,19 @@ export function DashboardPage() {
               <p className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px] text-ink-soft">
                 {activeSchoolName ? <>Showing {activeSchoolName}</> : <>Showing all groups</>}
                 {activeSource ? (
-                  <span className="chip px-2 py-0.5 text-[11px]">
+                  <span className="accent-pill">
                     Tag: {resolveSchoolTag(activeSource, schoolTags).label}
                   </span>
                 ) : null}
                 {reviewOnly ? (
-                  <span className="chip px-2 py-0.5 text-[11px]">Needs review</span>
+                  <span className="accent-pill" data-accent="tertiary">
+                    Needs review
+                  </span>
                 ) : null}
                 {drillingOnly ? (
-                  <span className="chip px-2 py-0.5 text-[11px]">Needs drilling</span>
+                  <span className="accent-pill" data-accent="tertiary">
+                    Needs drilling
+                  </span>
                 ) : null}
                 {searching ? (
                   <span className="chip px-2 py-0.5 text-[11px]">Search: {search.trim()}</span>

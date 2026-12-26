@@ -4,12 +4,12 @@ import { classNames } from '../lib/utils'
 
 export type CardTint = 'sage' | 'coral' | 'amber' | 'indigo' | 'plum'
 
-const ICON_TINT: Record<CardTint, string> = {
-  sage: 'bg-sage-soft text-sage-strong',
-  coral: 'bg-coral-soft text-coral',
-  amber: 'bg-amber-soft text-amber',
-  indigo: 'bg-[var(--indigo-soft)] text-[var(--indigo)]',
-  plum: 'bg-[var(--plum-soft)] text-[var(--plum)]',
+const ICON_TINT: Record<CardTint, 'primary' | 'secondary' | 'tertiary'> = {
+  sage: 'primary',
+  coral: 'secondary',
+  amber: 'tertiary',
+  indigo: 'secondary',
+  plum: 'tertiary',
 }
 
 interface StatCardProps {
@@ -46,10 +46,8 @@ export function StatCard({
           {label}
         </p>
         <span
-          className={classNames(
-            'flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200',
-            ICON_TINT[tint],
-          )}
+          className="accent-tile h-8 w-8 rounded-full transition-colors duration-200"
+          data-accent={ICON_TINT[tint]}
         >
           <Icon size={15} strokeWidth={1.8} aria-hidden="true" />
         </span>

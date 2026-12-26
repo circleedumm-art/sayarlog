@@ -184,11 +184,11 @@ const CHART_PALETTES: Record<ThemeId, ThemePaletteMap> = {
 }
 
 const META_COLOR: Record<ThemeId, Record<ColorMode, string>> = {
-  monochrome: { light: '#f7f7f5', dark: '#0f0f10' },
-  matcha: { light: '#f3f5ee', dark: '#10150f' },
-  terracotta: { light: '#faf3ec', dark: '#18110e' },
-  indigo: { light: '#f1f3fa', dark: '#0d1020' },
-  rosewood: { light: '#f9f1f2', dark: '#180f13' },
+  monochrome: { light: '#f2f2ef', dark: '#0d0d0f' },
+  matcha: { light: '#eef2e6', dark: '#0d140c' },
+  terracotta: { light: '#f6ede2', dark: '#150e0b' },
+  indigo: { light: '#ebeffa', dark: '#090c18' },
+  rosewood: { light: '#f5e8ec', dark: '#150c10' },
 }
 
 export interface ThemeContextValue {
@@ -204,8 +204,49 @@ export interface ThemeContextValue {
 
 const ThemeContext = createContext<ThemeContextValue | null>(null)
 
+/** Tokens that older builds or extensions may have set inline on <html>. */
+const INLINE_THEME_TOKENS = [
+  '--bg-app',
+  '--bg-surface',
+  '--bg-elevated',
+  '--border-subtle',
+  '--text-primary',
+  '--text-muted',
+  '--canvas',
+  '--canvas-art',
+  '--glass',
+  '--glass-strong',
+  '--line',
+  '--line-strong',
+  '--ink',
+  '--ink-soft',
+  '--ink-mute',
+  '--sage',
+  '--sage-strong',
+  '--sage-strong-hover',
+  '--sage-soft',
+  '--on-sage',
+  '--accent-primary',
+  '--accent-secondary',
+  '--accent-tertiary',
+  '--coral',
+  '--amber',
+  '--indigo',
+  '--plum',
+  '--topbar-bg',
+  '--nav-bg',
+  '--chip-bg',
+  '--input-bg',
+  '--option-bg',
+] as const
+
 function applyTheme(theme: ThemeId, mode: ColorMode): void {
   const root = document.documentElement
+  // A stale inline token would beat the [data-theme][data-mode] cascade.
+  INLINE_THEME_TOKENS.forEach((token) => root.style.removeProperty(token))
+  root.style.removeProperty('background')
+  root.style.removeProperty('background-color')
+  root.style.removeProperty('color')
   root.dataset.theme = theme
   root.dataset.mode = mode
   root.style.colorScheme = mode
