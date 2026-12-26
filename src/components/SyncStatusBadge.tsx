@@ -64,9 +64,11 @@ export function SyncStatusBadge({
       title={detail}
       lang={language === 'my' ? 'my' : undefined}
     >
-      <Icon size={13} aria-hidden="true" />
-      <span>{label}</span>
-      {showDetail ? <span className="font-normal text-ink-mute"> · {detail}</span> : null}
+      <Icon size={13} aria-hidden="true" className="shrink-0" />
+      <span className="min-w-0 truncate">{label}</span>
+      {showDetail ? (
+        <span className="min-w-0 truncate font-normal text-ink-mute"> · {detail}</span>
+      ) : null}
     </span>
   )
 }

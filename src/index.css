@@ -380,9 +380,9 @@
   color-scheme: dark;
   /* Semantic surfaces — matte split-complementary tokens */
   --bg-app: #0d140c;
-  --bg-surface: #151d14;
-  --bg-elevated: #1f2a1e;
-  --border-subtle: rgba(224, 240, 219, 0.15);
+  --bg-surface: #142413;
+  --bg-elevated: #20321c;
+  --border-subtle: rgba(170, 224, 152, 0.2);
   --text-primary: #eef4e9;
   --text-muted: #94a48e;
   --canvas: var(--bg-app);
@@ -558,9 +558,9 @@
   color-scheme: dark;
   /* Semantic surfaces — matte split-complementary tokens */
   --bg-app: #150e0b;
-  --bg-surface: #1f1510;
-  --bg-elevated: #2c1f18;
-  --border-subtle: rgba(250, 225, 205, 0.15);
+  --bg-surface: #24150d;
+  --bg-elevated: #321f13;
+  --border-subtle: rgba(250, 190, 145, 0.2);
   --text-primary: #f7ece4;
   --text-muted: #b09a8b;
   --canvas: var(--bg-app);
@@ -736,9 +736,9 @@
   color-scheme: dark;
   /* Semantic surfaces — matte split-complementary tokens */
   --bg-app: #090c18;
-  --bg-surface: #13182d;
-  --bg-elevated: #1d2440;
-  --border-subtle: rgba(213, 222, 255, 0.16);
+  --bg-surface: #111b36;
+  --bg-elevated: #1b264e;
+  --border-subtle: rgba(175, 193, 255, 0.2);
   --text-primary: #eef1ff;
   --text-muted: #939cc2;
   --canvas: var(--bg-app);
@@ -914,9 +914,9 @@
   color-scheme: dark;
   /* Semantic surfaces — matte split-complementary tokens */
   --bg-app: #150c10;
-  --bg-surface: #21141a;
-  --bg-elevated: #2e1d25;
-  --border-subtle: rgba(250, 224, 235, 0.15);
+  --bg-surface: #26131c;
+  --bg-elevated: #341a28;
+  --border-subtle: rgba(250, 185, 215, 0.2);
   --text-primary: #fbeef3;
   --text-muted: #b59ba5;
   --canvas: var(--bg-app);
@@ -1269,6 +1269,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--chip-bg);
@@ -1277,7 +1280,12 @@
     font-weight: 500;
     line-height: 1.25;
     color: var(--ink-soft);
+    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .chip > * {
+    min-width: 0;
   }
 
   .eyebrow {
@@ -1406,12 +1414,16 @@
   .band {
     display: inline-flex;
     align-items: center;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     border-radius: 999px;
     border: 1px solid transparent;
     padding: 0.14rem 0.55rem;
     font-size: 11px;
     font-weight: 500;
     line-height: 1.4;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -1471,7 +1483,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.35rem;
+    min-width: 0;
     max-width: 100%;
+    overflow: hidden;
     border-radius: 999px;
     border: 1px solid var(--line);
     background: var(--chip-bg);
@@ -1480,7 +1494,12 @@
     font-weight: 500;
     line-height: 1.3;
     color: var(--ink-soft);
+    text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .source-badge > * {
+    min-width: 0;
   }
 
   .source-badge[data-source="SLM"] {
@@ -1607,6 +1626,9 @@
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     border-radius: 999px;
     border: 1px solid color-mix(in srgb, var(--tl-color) 24%, transparent);
     background: color-mix(in srgb, var(--tl-color) 11%, transparent);
@@ -1614,6 +1636,7 @@
     font-size: 10.5px;
     line-height: 1.35;
     color: var(--ink-soft);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -1694,7 +1717,9 @@
   .unassessed-label {
     display: inline-flex;
     align-items: center;
-    flex-shrink: 0;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
     border-radius: 999px;
     border: 1px dashed var(--line-strong);
     background: transparent;
@@ -1704,6 +1729,7 @@
     font-style: italic;
     line-height: 1.35;
     color: var(--ink-mute);
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -1730,12 +1756,16 @@
 .hw-pill {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: 999px;
   border: 1px solid var(--line);
   padding: 0.12rem 0.5rem;
   font-size: 10px;
   font-weight: 600;
   line-height: 1.35;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1830,6 +1860,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--vibe-color) 42%, var(--line));
   background-color: color-mix(in srgb, var(--vibe-color) 13%, var(--chip-bg));
@@ -1838,6 +1871,7 @@
   font-weight: 600;
   line-height: 1.35;
   color: var(--ink-soft);
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -1965,7 +1999,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+  min-width: 0;
   max-width: 100%;
+  overflow: hidden;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--skill-color) 32%, transparent);
   background: color-mix(in srgb, var(--skill-color) 11%, transparent);
@@ -1974,6 +2010,7 @@
   font-weight: 500;
   line-height: 1.35;
   color: color-mix(in srgb, var(--skill-color) 72%, var(--ink));
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2079,6 +2116,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.3rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--att-color) 34%, transparent);
   background: color-mix(in srgb, var(--att-color) 12%, transparent);
@@ -2087,6 +2127,7 @@
   font-weight: 500;
   line-height: 1.35;
   color: color-mix(in srgb, var(--att-color) 72%, var(--ink));
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -2120,6 +2161,9 @@
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--input-bg);
@@ -2128,6 +2172,7 @@
   font-weight: 500;
   line-height: 1.2;
   color: var(--ink-soft);
+  text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease,
@@ -2778,6 +2823,33 @@
 /* ------------------------------------------------------------------ *
  *  Grouped Settings categories
  * ------------------------------------------------------------------ */
+.settings-appearance-grid {
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.settings-appearance-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 1024px) {
+  .settings-appearance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.festival-chip-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (min-width: 640px) {
+  .festival-chip-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .settings-category {
   scroll-margin-top: 5.5rem;
 }
