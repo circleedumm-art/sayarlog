@@ -78,6 +78,7 @@ import {
   ASSESSMENT_SUBSKILLS,
   canonicalizeSubskillCheck,
   getDiagnosticCheck,
+  type CambridgeFocus,
 } from '../lib/assessmentChecklist'
 import { DEFAULT_FOCUS_SKILLS, effectiveStudentSource, resolveSchoolTag, sourceHint } from '../data/sources'
 import { skillStyle } from '../data/skills'
@@ -202,7 +203,18 @@ const CATCH_CHIPS: readonly string[] = [
 const CATCH_PREFIX = 'Catch of the class'
 
 export function LogSessionPage() {
-  const { students, schools, sessions, status, addSession, updateStudent } = useData()
+  const {
+    students,
+    schools,
+    sessions,
+    status,
+    addSession,
+    updateStudent,
+    customDiagnostics,
+    addCustomDiagnostic,
+    updateCustomDiagnostic,
+    deleteCustomDiagnostic,
+  } = useData()
   const { chime, motionEnabled, schoolTags } = usePreferences()
   const navigate = useNavigate()
   const location = useLocation()
@@ -625,13 +637,31 @@ export function LogSessionPage() {
     const seen = new Set<string>()
     return (lastCheckedSession.flaggedDiagnosticIds ?? [])
       .flatMap((id) => {
+        if (seen.has(id)) return []
         const entry = getDiagnosticCheck(id)
-        if (!entry || seen.has(id)) return []
+        if (entry) {
+          seen.add(id)
+          return [entry as {
+            check: { id: string; labelEn: string; cambridgeFocus: CambridgeFocus }
+            subskill: { skill: Skill }
+          }]
+        }
+        const custom = customDiagnostics.find((item) => item.id === id && !item.deleted)
+        if (!custom) return []
         seen.add(id)
-        return [entry]
+        return [
+          {
+            check: {
+              id: custom.id,
+              labelEn: custom.labelEn,
+              cambridgeFocus: custom.cambridgeFocus ?? ('communicative' as const),
+            },
+            subskill: { skill: custom.skill },
+          },
+        ]
       })
       .slice(0, 6)
-  }, [lastCheckedSession])
+  }, [lastCheckedSession, customDiagnostics])
 
   const pendingHomeworkItems = useMemo(
     () => (selectedStudent ? pendingHomework(selectedStudent.homework, today) : []),
@@ -2716,6 +2746,10 @@ export function LogSessionPage() {
                             onToggleDiagnosticCheck={toggleDiagnosticCheck}
                             onToggleDiagnosticFlag={toggleDiagnosticFlag}
                             onAddReflection={addDiagnosticReflection}
+                            customDiagnostics={customDiagnostics}
+                            onAddCustomDiagnostic={addCustomDiagnostic}
+                            onUpdateCustomDiagnostic={updateCustomDiagnostic}
+                            onDeleteCustomDiagnostic={deleteCustomDiagnostic}
                           />
                           {mode === 'individual' ? (
                             <div

@@ -1,38 +1,40 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
   Cloud,
-  Database,
-  Download,
   HardDrive,
-  ImagePlus,
-  Languages,
   LoaderCircle,
   Lock,
   LogIn,
   LogOut,
   Mail,
   RefreshCw,
+  ShieldAlert,
   ShieldCheck,
+  Trash2,
   UserRound,
   UserPlus,
+  X,
 } from 'lucide-react'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
+import {
+  Bilingual,
+  ProfileAvatar,
+  ProfileForm,
+  deriveInitials,
+  type CopyPair,
+} from '../components/ProfileForm'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { SyncStatusBadge } from '../components/SyncStatusBadge'
 import { MY_COPY } from '../lib/copy/my'
 import { diagnoseFirebaseError } from '../lib/firebase'
 import { usePreferences } from '../lib/preferences'
-import {
-  useData,
-  type DefaultLanguage,
-  type ProfileInput,
-} from '../lib/store'
+import { useData } from '../lib/store'
 import { classNames } from '../lib/utils'
 
 const A = MY_COPY.account
@@ -41,308 +43,6 @@ const S = MY_COPY.sync
 
 type AuthMode = 'login' | 'signup'
 type AuthMethod = 'email' | 'google'
-
-interface CopyPair {
-  en: string
-  my: string
-}
-
-function Bilingual({ entry }: { entry: CopyPair }) {
-  return (
-    <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
-      <span>{entry.en}</span>
-      <span lang="my" className="font-myanmar my-safe text-[10.5px] font-normal text-ink-mute">
-        {entry.my}
-      </span>
-    </span>
-  )
-}
-
-function deriveInitials(name: string, email: string): string {
-  const source = name.trim() || email.trim() || 'Teacher'
-  const parts = source.split(/[\s@._-]+/).filter(Boolean)
-  const letters = parts
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('')
-  return letters || 'T'
-}
-
-function ProfileAvatar({
-  photoURL,
-  initials,
-  size = 'md',
-}: {
-  photoURL?: string
-  initials: string
-  size?: 'md' | 'lg'
-}) {
-  const [failedSrc, setFailedSrc] = useState<string | null>(null)
-
-  const sizeClass =
-    size === 'lg' ? 'h-16 w-16 text-[20px]' : 'h-12 w-12 text-[16px]'
-
-  if (photoURL && failedSrc !== photoURL) {
-    return (
-      <img
-        src={photoURL}
-        alt=""
-        onError={() => setFailedSrc(photoURL)}
-        className={classNames(
-          'shrink-0 rounded-full border border-sage-strong/30 object-cover',
-          sizeClass,
-        )}
-      />
-    )
-  }
-
-  return (
-    <span
-      aria-hidden="true"
-      className={classNames(
-        'flex shrink-0 items-center justify-center rounded-full border border-sage-strong/30 bg-sage-soft font-display font-semibold text-sage-strong',
-        sizeClass,
-      )}
-    >
-      {initials}
-    </span>
-  )
-}
-
-function ProfileForm({
-  initial,
-  submitLabel,
-  onSubmit,
-}: {
-  initial: ProfileInput
-  submitLabel: CopyPair
-  onSubmit: (input: ProfileInput) => Promise<void>
-}) {
-  const { chime } = usePreferences()
-  const [displayName, setDisplayName] = useState(initial.displayName ?? '')
-  const [initials, setInitials] = useState(initial.initials ?? '')
-  const [photoURL, setPhotoURL] = useState(initial.photoURL ?? '')
-  const [defaultLanguage, setDefaultLanguage] = useState<DefaultLanguage>(
-    initial.defaultLanguage ?? 'en',
-  )
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [error, setError] = useState<CopyPair | null>(null)
-
-  const previewInitials = initials.trim()
-    ? initials
-        .replace(/[^\p{L}\p{N}]/gu, '')
-        .slice(0, 2)
-        .toUpperCase() || deriveInitials(displayName, '')
-    : deriveInitials(displayName, '')
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (busy) return
-    setSaved(false)
-    setError(null)
-    const trimmedName = displayName.replace(/\s+/g, ' ').trim()
-    if (!trimmedName) {
-      setError(A.validation.displayName)
-      chime('error')
-      return
-    }
-    setBusy(true)
-    try {
-      await onSubmit({
-        displayName: trimmedName,
-        initials: initials.trim() || undefined,
-        photoURL: photoURL.trim() || undefined,
-        defaultLanguage,
-      })
-      setSaved(true)
-      chime('save')
-    } catch (submitError) {
-      console.error('SayarLog: could not save the cloud profile.', submitError)
-      const issue = diagnoseFirebaseError(submitError)
-      setError({
-        en: issue.message,
-        my: A.couldNotSaveProfile.my,
-      })
-      chime('error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="mt-4 space-y-4">
-      <div className="flex items-center gap-3 rounded-2xl border border-line bg-input px-3.5 py-3">
-        <ProfileAvatar photoURL={photoURL.trim() || undefined} initials={previewInitials} />
-        <div className="min-w-0">
-          <p className="truncate text-[14px] font-semibold leading-tight text-ink">
-            {displayName.trim() || A.displayNamePlaceholder.en}
-          </p>
-          <p className="mt-0.5 text-[11.5px] text-ink-mute">
-            <Bilingual entry={A.displayName} />
-          </p>
-        </div>
-      </div>
-
-      <div>
-        <label htmlFor="profile-name" className="detail-label">
-          <Bilingual entry={A.displayName} />
-        </label>
-        <input
-          id="profile-name"
-          value={displayName}
-          onChange={(event) => {
-            setDisplayName(event.target.value)
-            setSaved(false)
-            setError(null)
-          }}
-          placeholder={A.displayNamePlaceholder.en}
-          autoComplete="name"
-          className="field mt-1.5"
-          disabled={busy}
-        />
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <label htmlFor="profile-initials" className="detail-label">
-            <Bilingual entry={A.initialsOptional} />
-          </label>
-          <input
-            id="profile-initials"
-            value={initials}
-            onChange={(event) => {
-              setInitials(event.target.value)
-              setSaved(false)
-              setError(null)
-            }}
-            placeholder={A.initialsPlaceholder.en}
-            maxLength={2}
-            autoComplete="off"
-            className="field mt-1.5 uppercase"
-            disabled={busy}
-          />
-        </div>
-        <div>
-          <label htmlFor="profile-photo" className="detail-label">
-            <ImagePlus size={12} aria-hidden="true" className="mr-1 inline" />
-            <Bilingual entry={A.photoUrlOptional} />
-          </label>
-          <input
-            id="profile-photo"
-            type="url"
-            value={photoURL}
-            onChange={(event) => {
-              setPhotoURL(event.target.value)
-              setSaved(false)
-              setError(null)
-            }}
-            placeholder={A.photoUrlPlaceholder.en}
-            autoComplete="photo"
-            className="field mt-1.5"
-            disabled={busy}
-          />
-        </div>
-      </div>
-
-      <div>
-        <p className="detail-label flex items-center gap-1.5">
-          <Languages size={12} aria-hidden="true" />
-          <Bilingual entry={A.defaultLanguage} />
-        </p>
-        <SegmentedControl<DefaultLanguage>
-          layoutId="account-profile-language"
-          label={A.defaultLanguage.en}
-          className="mt-2 w-full sm:w-auto"
-          value={defaultLanguage}
-          onChange={(next) => {
-            setDefaultLanguage(next)
-            setSaved(false)
-            setError(null)
-          }}
-          options={[
-            {
-              id: 'en',
-              label: (
-                <>
-                  English
-                  <span
-                    lang="my"
-                    className="font-myanmar my-safe text-[11px] font-normal opacity-80"
-                  >
-                    · {A.languageEnglish.my}
-                  </span>
-                </>
-              ),
-              className: 'flex-1 sm:flex-none',
-            },
-            {
-              id: 'my',
-              label: (
-                <span lang="my" className="font-myanmar my-safe">
-                  {A.languageBurmese.my}
-                </span>
-              ),
-              className: 'flex-1 sm:flex-none',
-            },
-          ]}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={busy}
-          className="btn btn-primary px-3.5 py-2 text-[12.5px]"
-        >
-          {busy ? (
-            <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-          ) : (
-            <ShieldCheck size={14} aria-hidden="true" />
-          )}
-          <span className="flex flex-col items-start leading-tight">
-            <span>{busy ? A.saving.en : submitLabel.en}</span>
-            <span
-              lang="my"
-              className="font-myanmar my-safe text-[10px] font-normal opacity-85"
-            >
-              {busy ? A.saving.my : submitLabel.my}
-            </span>
-          </span>
-        </button>
-      </div>
-
-      {error ? (
-        <p
-          role="alert"
-          className="flex items-start gap-2 rounded-2xl border border-danger/35 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger"
-        >
-          <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>
-            {error.en}
-            {error.my && error.my !== error.en ? (
-              <span lang="my" className="font-myanmar my-safe mt-0.5 block text-[11px]">
-                {error.my}
-              </span>
-            ) : null}
-          </span>
-        </p>
-      ) : null}
-
-      {saved ? (
-        <p
-          role="status"
-          className="flex items-start gap-2 rounded-2xl border border-sage-strong/35 bg-sage-soft/40 px-3.5 py-2.5 text-[12px] leading-relaxed text-sage-strong"
-        >
-          <CheckCircle2 size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <span>
-            <Bilingual entry={A.profileSaved} />
-          </span>
-        </p>
-      ) : null}
-    </form>
-  )
-}
 
 function CountsRow({
   groups,
@@ -393,13 +93,12 @@ export function AccountPage() {
     lastSyncedAt,
     online,
     syncNow,
-    exportBackup,
     createCloudProfile,
-    updateCloudProfile,
     signUpEmail,
     signInEmail,
     signInGoogle,
     signOutUser,
+    deleteAccount,
     notice,
     dismissNotice,
   } = useData()
@@ -407,6 +106,7 @@ export function AccountPage() {
 
   const [mode, setMode] = useState<AuthMode>('login')
   const [method, setMethod] = useState<AuthMethod>('email')
+  const [showAuth, setShowAuth] = useState(false)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [authBusy, setAuthBusy] = useState(false)
@@ -416,15 +116,36 @@ export function AccountPage() {
     text: string
   } | null>(null)
   const [syncBusy, setSyncBusy] = useState(false)
-  const [syncActionNote, setSyncActionNote] = useState<{
-    kind: 'ok' | 'error'
-    text: string
-  } | null>(null)
   const [loggingOut, setLoggingOut] = useState(false)
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteText, setDeleteText] = useState('')
+  const [deleteError, setDeleteError] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState(false)
 
   const guestMode = !authUser && authReady
   const creatingProfile = Boolean(authUser && needsProfile && authReady)
   const signedIn = Boolean(authUser && !needsProfile && authReady)
+
+  useEffect(() => {
+    if (!deleteOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !deleting) {
+        setDeleteOpen(false)
+        setDeleteText('')
+        setDeleteError(null)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [deleteOpen, deleting])
+
+  const openAuth = (next: AuthMode) => {
+    setMode(next)
+    setShowAuth(true)
+    setAuthError(null)
+    setAccountNote(null)
+    setPassword('')
+  }
 
   const handleEmailAuth = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -482,17 +203,17 @@ export function AccountPage() {
   const handleSyncNow = async () => {
     if (syncBusy) return
     setSyncBusy(true)
-    setSyncActionNote(null)
+    setAccountNote(null)
     try {
       const result = await syncNow()
-      setSyncActionNote({
+      setAccountNote({
         kind: result.ok ? 'ok' : 'error',
         text: result.hint ? `${result.message} ${result.hint}` : result.message,
       })
       chime(result.ok ? 'check' : 'error')
     } catch (error) {
       console.error('SayarLog: manual sync failed.', error)
-      setSyncActionNote({
+      setAccountNote({
         kind: 'error',
         text: 'Could not run a sync check right now. Your changes stay saved on this device.',
       })
@@ -500,12 +221,6 @@ export function AccountPage() {
     } finally {
       setSyncBusy(false)
     }
-  }
-
-  const handleExportBackup = () => {
-    const result = exportBackup()
-    setSyncActionNote({ kind: result.ok ? 'ok' : 'error', text: result.message })
-    chime(result.ok ? 'save' : 'error')
   }
 
   const handleLogOut = async () => {
@@ -516,7 +231,7 @@ export function AccountPage() {
       await signOutUser()
       setPassword('')
       setAuthError(null)
-      setSyncActionNote(null)
+      setShowAuth(false)
       dismissNotice()
       chime('toggle')
     } catch (error) {
@@ -525,6 +240,29 @@ export function AccountPage() {
       chime('error')
     } finally {
       setLoggingOut(false)
+    }
+  }
+
+  const handleDeleteAccount = async () => {
+    if (deleteText.trim().toUpperCase() !== 'DELETE' || deleting) return
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      await deleteAccount()
+      setDeleteOpen(false)
+      setDeleteText('')
+      setAccountNote({
+        kind: 'ok',
+        text: `${A.accountDeleted.en} ${A.accountDeleted.my}`,
+      })
+      chime('toggle')
+    } catch (error) {
+      console.error('SayarLog: could not delete the account.', error)
+      const issue = diagnoseFirebaseError(error)
+      setDeleteError(`${issue.message}${issue.hint ? ` ${issue.hint}` : ''}`)
+      chime('error')
+    } finally {
+      setDeleting(false)
     }
   }
 
@@ -630,8 +368,8 @@ export function AccountPage() {
           />
         </section>
       ) : signedIn && authUser ? (
-        /* ------------------------- Cloud account view ------------------------ */
-        <div className="density-grid grid gap-4">
+        /* ------------------------- Signed-in account ------------------------ */
+        <div className="mx-auto w-full max-w-2xl space-y-4">
           <section
             aria-labelledby="cloud-account-heading"
             data-tint="indigo"
@@ -657,7 +395,7 @@ export function AccountPage() {
 
             <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-line bg-input px-3.5 py-3">
               <ProfileAvatar
-                photoURL={cloudProfile?.photoURL}
+                photoURL={cloudProfile?.photoURL ?? authUser.photoURL ?? undefined}
                 initials={cloudInitials}
                 size="lg"
               />
@@ -680,11 +418,15 @@ export function AccountPage() {
                   </span>
                 </p>
               </div>
+              <SyncStatusBadge status="synced" className="hidden px-2.5 py-1 text-[11px] sm:inline-flex" />
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => void handleLogOut()}
                 disabled={loggingOut}
-                className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
               >
                 {loggingOut ? (
                   <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
@@ -701,17 +443,41 @@ export function AccountPage() {
                   </span>
                 </span>
               </button>
-            </div>
-
-            <p className="mt-3 flex items-start gap-2 text-[12.5px] leading-relaxed text-ink-soft">
-              <Database size={14} className="mt-0.5 shrink-0 text-sage-strong" aria-hidden="true" />
-              <span>
-                {A.cloudIsSourceOfTruth.en}{' '}
-                <span lang="my" className="font-myanmar my-safe text-[11.5px] text-ink-mute">
-                  {A.cloudIsSourceOfTruth.my}
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteOpen(true)
+                  setDeleteText('')
+                  setDeleteError(null)
+                  setAccountNote(null)
+                }}
+                className="btn btn-ghost px-3.5 py-2 text-[12.5px] text-danger"
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span className="flex flex-col items-start leading-tight">
+                  <span>{A.deleteAccount.en}</span>
+                  <span
+                    lang="my"
+                    className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+                  >
+                    {A.deleteAccount.my}
+                  </span>
                 </span>
-              </span>
-            </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSyncNow()}
+                disabled={syncBusy}
+                className="btn btn-soft ml-auto px-3 py-2 text-[12px]"
+              >
+                {syncBusy ? (
+                  <LoaderCircle size={13} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <RefreshCw size={13} aria-hidden="true" />
+                )}
+                {syncBusy ? 'Checking…' : 'Sync now'}
+              </button>
+            </div>
 
             <div className="mt-4 rounded-2xl border border-line bg-input px-3.5 py-3">
               <p className="flex flex-wrap items-baseline gap-x-2 text-[13px] font-semibold text-ink">
@@ -721,80 +487,19 @@ export function AccountPage() {
                 </span>
               </p>
               <p className="mt-1 text-[12px] leading-relaxed text-ink-soft">{syncDetail}</p>
-            </div>
-
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleSyncNow()}
-                disabled={syncBusy}
-                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
-              >
-                {syncBusy ? (
-                  <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                ) : (
-                  <RefreshCw size={14} aria-hidden="true" />
-                )}
-                <span className="flex flex-col items-start leading-tight">
-                  <span>{syncBusy ? 'Checking…' : 'Sync now'}</span>
-                  <span
-                    lang="my"
-                    className="font-myanmar my-safe text-[10px] font-normal opacity-85"
-                  >
-                    {syncBusy ? S.syncingNow : S.syncNow}
-                  </span>
+              <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink-mute">
+                <span className="font-myanmar my-safe" lang="my">
+                  {S.lastSynced}
                 </span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportBackup}
-                className="btn btn-soft px-3.5 py-2 text-[12.5px]"
-              >
-                <Download size={14} aria-hidden="true" />
-                <span className="flex flex-col items-start leading-tight">
-                  <span>Export JSON backup</span>
-                  <span lang="my" className="font-myanmar my-safe text-[10px] font-normal opacity-85">
-                    {S.exportBackup}
-                  </span>
+                <span>
+                  {lastSyncedAt
+                    ? new Date(lastSyncedAt).toLocaleString()
+                    : `${S.neverSynced} · Not yet`}
                 </span>
-              </button>
-            </div>
-
-            <p className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-ink-mute">
-              <span className="font-myanmar my-safe" lang="my">
-                {S.lastSynced}
-              </span>
-              <span>
-                {lastSyncedAt
-                  ? new Date(lastSyncedAt).toLocaleString()
-                  : `${S.neverSynced} · Not yet`}
-              </span>
-              <span>· {online ? 'Online' : 'Offline'}</span>
-              <span>· {backend === 'cloud' ? 'Firestore live' : 'Device cache'}</span>
-            </p>
-
-            {syncActionNote ? (
-              <p
-                role={syncActionNote.kind === 'error' ? 'alert' : 'status'}
-                className={classNames(
-                  'mt-3 flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
-                  syncActionNote.kind === 'error'
-                    ? 'border-danger/35 text-danger'
-                    : 'border-line bg-input text-ink-soft',
-                )}
-              >
-                {syncActionNote.kind === 'error' ? (
-                  <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2
-                    size={14}
-                    className="mt-0.5 shrink-0 text-sage-strong"
-                    aria-hidden="true"
-                  />
-                )}
-                {syncActionNote.text}
+                <span>· {online ? 'Online' : 'Offline'}</span>
+                <span>· {backend === 'cloud' ? 'Firestore live' : 'Device cache'}</span>
               </p>
-            ) : null}
+            </div>
 
             {syncIssue ? (
               <div
@@ -839,46 +544,25 @@ export function AccountPage() {
                 sessions={sessions.length}
               />
             </div>
-          </section>
 
-          <section
-            aria-labelledby="cloud-profile-heading"
-            data-tint="sage"
-            className="glass card-pad rounded-[28px]"
-          >
-            <p className="eyebrow">{A.cloudAccount.en}</p>
-            <h2
-              id="cloud-profile-heading"
-              className="section-heading mt-1 font-display text-[23px] font-medium leading-tight text-ink"
-            >
-              {A.profileEditTitle.en}
-            </h2>
-            <p lang="my" className="font-myanmar my-safe mt-0.5 text-[12px] text-ink-soft">
-              {A.profileEditTitle.my}
+            <p className="mt-4 flex items-start gap-2 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-mute">
+              <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>
+                Profile editing, backups and sync tools live in{' '}
+                <Link
+                  to="/settings#category-data"
+                  className="font-medium text-sage-strong underline"
+                >
+                  Settings → Data &amp; Account
+                </Link>
+                . Deleting your account removes your Firestore records and signs you out.
+              </span>
             </p>
-            <p className="mt-2 text-[12.5px] leading-relaxed text-ink-soft">
-              Changes save to your cloud profile in Firestore and update your Firebase account name.
-            </p>
-            <ProfileForm
-              key={authUser.uid}
-              initial={{
-                displayName:
-                  cloudProfile?.displayName ||
-                  authUser.displayName ||
-                  authUser.email.split('@')[0] ||
-                  '',
-                initials: cloudProfile?.initials ?? '',
-                photoURL: cloudProfile?.photoURL ?? authUser.photoURL ?? '',
-                defaultLanguage: cloudProfile?.defaultLanguage ?? 'en',
-              }}
-              submitLabel={A.saveChanges}
-              onSubmit={updateCloudProfile}
-            />
           </section>
         </div>
       ) : guestMode ? (
-        /* ----------------------- Guest + Sign in/up view --------------------- */
-        <div className="density-grid grid gap-4 lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+        /* ----------------------- Guest + concise auth ----------------------- */
+        <div className="mx-auto w-full max-w-2xl space-y-4">
           <section
             aria-labelledby="guest-heading"
             data-tint="sage"
@@ -909,10 +593,8 @@ export function AccountPage() {
             <div className="mt-4 flex items-start gap-2 rounded-2xl border border-line bg-input px-3.5 py-3 text-[12px] leading-relaxed text-ink-soft">
               <HardDrive size={14} className="mt-0.5 shrink-0 text-ink-mute" aria-hidden="true" />
               <span>
-                {S.statusDetailsEn['signed-out']} ·{' '}
-                <span lang="my" className="font-myanmar my-safe text-[11px] text-ink-mute">
-                  {S.statusLabels['signed-out']}
-                </span>
+                Local saving is the default in guest mode. Your notebook stays on this device
+                until you choose to log in or sign up.
               </span>
             </div>
 
@@ -923,280 +605,328 @@ export function AccountPage() {
                 sessions={sessions.length}
               />
             </div>
-          </section>
 
-          <section
-            aria-labelledby="signin-heading"
-            data-tint="coral"
-            className="glass card-pad rounded-[28px]"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <p className="eyebrow">{A.cloudAccount.en}</p>
-                <h2
-                  id="signin-heading"
-                  className="section-heading mt-1 font-display text-[23px] font-medium leading-tight text-ink"
-                >
-                  {A.signInTitle.en}
-                </h2>
-                <p lang="my" className="font-myanmar my-safe mt-0.5 text-[12px] text-ink-soft">
-                  {A.signInTitle.my}
-                </p>
-              </div>
-              <Cloud size={18} className="mt-1 shrink-0 text-sage-strong" aria-hidden="true" />
-            </div>
-
-            {!cloudConfigured ? (
-              <p
-                role="status"
-                className="mt-3 flex items-start gap-2 rounded-2xl border border-amber/35 bg-amber-soft/30 px-3.5 py-2.5 text-[12px] leading-relaxed text-ink-soft"
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openAuth('login')}
+                aria-expanded={showAuth && mode === 'login'}
+                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
               >
-                <AlertCircle size={14} className="mt-0.5 shrink-0 text-amber" aria-hidden="true" />
-                <span>
-                  {A.cloudNotConfigured.en}
-                  <span lang="my" className="font-myanmar my-safe mt-0.5 block text-[11px]">
-                    {A.cloudNotConfigured.my}
+                <LogIn size={14} aria-hidden="true" />
+                <span className="flex flex-col items-start leading-tight">
+                  <span>{A.logIn.en}</span>
+                  <span
+                    lang="my"
+                    className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+                  >
+                    {A.logIn.my}
                   </span>
                 </span>
-              </p>
-            ) : null}
-
-            <SegmentedControl<AuthMode>
-              layoutId="account-auth-mode"
-              label={`${A.logIn.en} / ${A.signUp.en}`}
-              className="mt-4 w-full sm:w-auto"
-              value={mode}
-              onChange={(next) => {
-                setMode(next)
-                setPassword('')
-                setAuthError(null)
-                setAccountNote(null)
-              }}
-              options={[
-                {
-                  id: 'login',
-                  label: (
-                    <>
-                      <LogIn size={13} aria-hidden="true" />
-                      <Bilingual entry={A.logIn} />
-                    </>
-                  ),
-                  className: 'flex-1 sm:flex-none',
-                },
-                {
-                  id: 'signup',
-                  label: (
-                    <>
-                      <UserPlus size={13} aria-hidden="true" />
-                      <Bilingual entry={A.signUp} />
-                    </>
-                  ),
-                  className: 'flex-1 sm:flex-none',
-                },
-              ]}
-            />
-
-            <SegmentedControl<AuthMethod>
-              layoutId="account-signin-method"
-              label="Sign-in method"
-              className="mt-2.5 w-full sm:w-auto"
-              value={method}
-              onChange={(next) => {
-                setMethod(next)
-                setAuthError(null)
-              }}
-              options={[
-                {
-                  id: 'email',
-                  label: (
-                    <>
-                      <Mail size={13} aria-hidden="true" />
-                      <Bilingual entry={A.emailPassword} />
-                    </>
-                  ),
-                  className: 'flex-1 sm:flex-none',
-                },
-                {
-                  id: 'google',
-                  label: (
-                    <>
-                      <span aria-hidden="true" className="font-display text-[12px] font-bold">
-                        G
-                      </span>
-                      {A.google.en}
-                    </>
-                  ),
-                  className: 'flex-1 sm:flex-none',
-                },
-              ]}
-            />
-
-            {method === 'email' ? (
-              <form onSubmit={(event) => void handleEmailAuth(event)} className="mt-4 space-y-3">
-                <div>
-                  <label htmlFor="signin-email" className="detail-label">
-                    <Bilingual entry={A.email} />
-                  </label>
-                  <input
-                    id="signin-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) => {
-                      setEmail(event.target.value)
-                      setAuthError(null)
-                    }}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    className="field mt-1.5"
-                    disabled={authBusy || !cloudConfigured}
-                  />
-                </div>
-                <div>
-                  <label htmlFor="signin-password" className="detail-label">
-                    <Bilingual entry={A.password} />
-                  </label>
-                  <input
-                    id="signin-password"
-                    type="password"
-                    value={password}
-                    onChange={(event) => {
-                      setPassword(event.target.value)
-                      setAuthError(null)
-                    }}
-                    placeholder={A.passwordPlaceholder.en}
-                    autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-                    className="field mt-1.5"
-                    disabled={authBusy || !cloudConfigured}
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={authBusy || !cloudConfigured}
-                  className="btn btn-primary w-full px-3.5 py-2 text-[12.5px] sm:w-auto"
-                >
-                  {authBusy ? (
-                    <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                  ) : mode === 'signup' ? (
-                    <UserPlus size={14} aria-hidden="true" />
-                  ) : (
-                    <Lock size={14} aria-hidden="true" />
-                  )}
-                  <span className="flex flex-col items-start leading-tight">
-                    <span>
-                      {authBusy
-                        ? mode === 'signup'
-                          ? A.creatingAccount.en
-                          : A.loggingIn.en
-                        : mode === 'signup'
-                          ? A.signUpWithEmail.en
-                          : A.logInWithEmail.en}
-                    </span>
-                    <span
-                      lang="my"
-                      className="font-myanmar my-safe text-[10px] font-normal opacity-85"
-                    >
-                      {authBusy
-                        ? mode === 'signup'
-                          ? A.creatingAccount.my
-                          : A.loggingIn.my
-                        : mode === 'signup'
-                          ? A.signUpWithEmail.my
-                          : A.logInWithEmail.my}
-                    </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => openAuth('signup')}
+                aria-expanded={showAuth && mode === 'signup'}
+                className="btn btn-soft px-3.5 py-2 text-[12.5px]"
+              >
+                <UserPlus size={14} aria-hidden="true" />
+                <span className="flex flex-col items-start leading-tight">
+                  <span>{A.signUp.en}</span>
+                  <span
+                    lang="my"
+                    className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+                  >
+                    {A.signUp.my}
                   </span>
-                </button>
-              </form>
-            ) : (
-              <div className="mt-4 space-y-3">
+                </span>
+              </button>
+            </div>
+          </section>
+
+          {showAuth ? (
+            <section
+              aria-labelledby="signin-heading"
+              data-tint="coral"
+              className="glass card-pad rounded-[28px]"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="eyebrow">{A.cloudAccount.en}</p>
+                  <h2
+                    id="signin-heading"
+                    className="section-heading mt-1 font-display text-[23px] font-medium leading-tight text-ink"
+                  >
+                    {mode === 'signup' ? A.signUp.en : A.logIn.en}
+                  </h2>
+                  <p lang="my" className="font-myanmar my-safe mt-0.5 text-[12px] text-ink-soft">
+                    {mode === 'signup' ? A.signUp.my : A.logIn.my}
+                  </p>
+                </div>
                 <button
                   type="button"
-                  onClick={() => void handleGoogleAuth()}
-                  disabled={authBusy || !cloudConfigured}
-                  className="btn btn-soft w-full px-3.5 py-2.5 text-[13px] sm:w-auto"
+                  onClick={() => {
+                    setShowAuth(false)
+                    setAuthError(null)
+                  }}
+                  aria-label="Close sign-in form"
+                  className="btn btn-ghost h-8 w-8 shrink-0 rounded-full px-0 py-0"
                 >
-                  {authBusy ? (
-                    <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
-                  ) : (
-                    <span
-                      aria-hidden="true"
-                      className="font-display text-[14px] font-bold text-[#4285F4]"
-                    >
-                      G
-                    </span>
-                  )}
-                  <span className="flex flex-col items-start leading-tight">
-                    <span>
-                      {authBusy
-                        ? mode === 'signup'
-                          ? A.creatingAccount.en
-                          : A.loggingIn.en
-                        : mode === 'signup'
-                          ? A.signUpWithGoogle.en
-                          : A.logInWithGoogle.en}
-                    </span>
-                    <span
-                      lang="my"
-                      className="font-myanmar my-safe text-[10px] font-normal opacity-85"
-                    >
-                      {mode === 'signup'
-                        ? A.signUpWithGoogle.my
-                        : A.logInWithGoogle.my}
+                  <X size={15} aria-hidden="true" />
+                </button>
+              </div>
+
+              {!cloudConfigured ? (
+                <p
+                  role="status"
+                  className="mt-3 flex items-start gap-2 rounded-2xl border border-amber/35 bg-amber-soft/30 px-3.5 py-2.5 text-[12px] leading-relaxed text-ink-soft"
+                >
+                  <AlertCircle size={14} className="mt-0.5 shrink-0 text-amber" aria-hidden="true" />
+                  <span>
+                    {A.cloudNotConfigured.en}
+                    <span lang="my" className="font-myanmar my-safe mt-0.5 block text-[11px]">
+                      {A.cloudNotConfigured.my}
                     </span>
                   </span>
-                </button>
-                <p className="text-[11.5px] leading-relaxed text-ink-mute">
-                  Google sign-in opens a secure pop-up. Choose the account you want to use for
-                  SayarLog.
                 </p>
-              </div>
-            )}
+              ) : null}
 
-            {authError ? (
-              <p
-                role="alert"
-                className="mt-3 flex items-start gap-2 rounded-2xl border border-danger/35 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger"
-              >
-                <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                <span>
-                  {authError.en}
-                  {authError.my ? (
-                    <span lang="my" className="font-myanmar my-safe mt-0.5 block text-[11px]">
-                      {authError.my}
+              <SegmentedControl<AuthMode>
+                layoutId="account-auth-mode"
+                label={`${A.logIn.en} / ${A.signUp.en}`}
+                className="mt-4 w-full sm:w-auto"
+                value={mode}
+                onChange={(next) => {
+                  setMode(next)
+                  setPassword('')
+                  setAuthError(null)
+                }}
+                options={[
+                  {
+                    id: 'login',
+                    label: (
+                      <>
+                        <LogIn size={13} aria-hidden="true" />
+                        <Bilingual entry={A.logIn} />
+                      </>
+                    ),
+                    className: 'flex-1 sm:flex-none',
+                  },
+                  {
+                    id: 'signup',
+                    label: (
+                      <>
+                        <UserPlus size={13} aria-hidden="true" />
+                        <Bilingual entry={A.signUp} />
+                      </>
+                    ),
+                    className: 'flex-1 sm:flex-none',
+                  },
+                ]}
+              />
+
+              <SegmentedControl<AuthMethod>
+                layoutId="account-signin-method"
+                label="Sign-in method"
+                className="mt-2.5 w-full sm:w-auto"
+                value={method}
+                onChange={(next) => {
+                  setMethod(next)
+                  setAuthError(null)
+                }}
+                options={[
+                  {
+                    id: 'email',
+                    label: (
+                      <>
+                        <Mail size={13} aria-hidden="true" />
+                        <Bilingual entry={A.emailPassword} />
+                      </>
+                    ),
+                    className: 'flex-1 sm:flex-none',
+                  },
+                  {
+                    id: 'google',
+                    label: (
+                      <>
+                        <span aria-hidden="true" className="font-display text-[12px] font-bold">
+                          G
+                        </span>
+                        {A.google.en}
+                      </>
+                    ),
+                    className: 'flex-1 sm:flex-none',
+                  },
+                ]}
+              />
+
+              {method === 'email' ? (
+                <form onSubmit={(event) => void handleEmailAuth(event)} className="mt-4 space-y-3">
+                  <div>
+                    <label htmlFor="signin-email" className="detail-label">
+                      <Bilingual entry={A.email} />
+                    </label>
+                    <input
+                      id="signin-email"
+                      type="email"
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value)
+                        setAuthError(null)
+                      }}
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      className="field mt-1.5"
+                      disabled={authBusy || !cloudConfigured}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="signin-password" className="detail-label">
+                      <Bilingual entry={A.password} />
+                    </label>
+                    <input
+                      id="signin-password"
+                      type="password"
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value)
+                        setAuthError(null)
+                      }}
+                      placeholder={A.passwordPlaceholder.en}
+                      autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                      className="field mt-1.5"
+                      disabled={authBusy || !cloudConfigured}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={authBusy || !cloudConfigured}
+                    className="btn btn-primary w-full px-3.5 py-2 text-[12.5px] sm:w-auto"
+                  >
+                    {authBusy ? (
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    ) : mode === 'signup' ? (
+                      <UserPlus size={14} aria-hidden="true" />
+                    ) : (
+                      <Lock size={14} aria-hidden="true" />
+                    )}
+                    <span className="flex flex-col items-start leading-tight">
+                      <span>
+                        {authBusy
+                          ? mode === 'signup'
+                            ? A.creatingAccount.en
+                            : A.loggingIn.en
+                          : mode === 'signup'
+                            ? A.signUpWithEmail.en
+                            : A.logInWithEmail.en}
+                      </span>
+                      <span
+                        lang="my"
+                        className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+                      >
+                        {authBusy
+                          ? mode === 'signup'
+                            ? A.creatingAccount.my
+                            : A.loggingIn.my
+                          : mode === 'signup'
+                            ? A.signUpWithEmail.my
+                            : A.logInWithEmail.my}
+                      </span>
                     </span>
-                  ) : null}
-                </span>
-              </p>
-            ) : null}
+                  </button>
+                </form>
+              ) : (
+                <div className="mt-4 space-y-3">
+                  <button
+                    type="button"
+                    onClick={() => void handleGoogleAuth()}
+                    disabled={authBusy || !cloudConfigured}
+                    className="btn btn-soft w-full px-3.5 py-2.5 text-[13px] sm:w-auto"
+                  >
+                    {authBusy ? (
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <span
+                        aria-hidden="true"
+                        className="font-display text-[14px] font-bold text-[#4285F4]"
+                      >
+                        G
+                      </span>
+                    )}
+                    <span className="flex flex-col items-start leading-tight">
+                      <span>
+                        {authBusy
+                          ? mode === 'signup'
+                            ? A.creatingAccount.en
+                            : A.loggingIn.en
+                          : mode === 'signup'
+                            ? A.signUpWithGoogle.en
+                            : A.logInWithGoogle.en}
+                      </span>
+                      <span
+                        lang="my"
+                        className="font-myanmar my-safe text-[10px] font-normal opacity-85"
+                      >
+                        {mode === 'signup'
+                          ? A.signUpWithGoogle.my
+                          : A.logInWithGoogle.my}
+                      </span>
+                    </span>
+                  </button>
+                  <p className="text-[11.5px] leading-relaxed text-ink-mute">
+                    Google sign-in opens a secure pop-up. Choose the account you want to use for
+                    SayarLog.
+                  </p>
+                </div>
+              )}
 
-            {accountNote ? (
-              <p
-                role={accountNote.kind === 'error' ? 'alert' : 'status'}
-                className={classNames(
-                  'mt-3 flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
-                  accountNote.kind === 'error'
-                    ? 'border-danger/35 text-danger'
-                    : 'border-line bg-input text-ink-soft',
-                )}
-              >
-                {accountNote.kind === 'error' ? (
+              {authError ? (
+                <p
+                  role="alert"
+                  className="mt-3 flex items-start gap-2 rounded-2xl border border-danger/35 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger"
+                >
                   <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
-                ) : (
-                  <CheckCircle2
-                    size={14}
-                    className="mt-0.5 shrink-0 text-sage-strong"
-                    aria-hidden="true"
-                  />
-                )}
-                {accountNote.text}
-              </p>
-            ) : null}
+                  <span>
+                    {authError.en}
+                    {authError.my ? (
+                      <span lang="my" className="font-myanmar my-safe mt-0.5 block text-[11px]">
+                        {authError.my}
+                      </span>
+                    ) : null}
+                  </span>
+                </p>
+              ) : null}
 
-            <p className="mt-4 flex items-start gap-2 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-mute">
-              <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-              Passwords are handled by Firebase Authentication and never stored by SayarLog. You can
-              keep teaching as a guest on this device at any time.
+              <p className="mt-4 flex items-start gap-2 rounded-2xl border border-dashed border-line px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-mute">
+                <ShieldCheck size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                Passwords are handled by Firebase Authentication and never stored by SayarLog. You
+                can keep teaching as a guest on this device at any time.
+              </p>
+            </section>
+          ) : null}
+
+          {accountNote ? (
+            <p
+              role={accountNote.kind === 'error' ? 'alert' : 'status'}
+              className={classNames(
+                'flex items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
+                accountNote.kind === 'error'
+                  ? 'border-danger/35 text-danger'
+                  : 'border-line bg-input text-ink-soft',
+              )}
+            >
+              {accountNote.kind === 'error' ? (
+                <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+              ) : (
+                <CheckCircle2
+                  size={14}
+                  className="mt-0.5 shrink-0 text-sage-strong"
+                  aria-hidden="true"
+                />
+              )}
+              {accountNote.text}
             </p>
-          </section>
+          ) : null}
         </div>
       ) : profileLoading || authUser ? (
         <section className="glass card-pad rounded-[28px]">
@@ -1204,13 +934,153 @@ export function AccountPage() {
         </section>
       ) : null}
 
+      {signedIn && accountNote ? (
+        <p
+          role={accountNote.kind === 'error' ? 'alert' : 'status'}
+          className={classNames(
+            'mx-auto flex w-full max-w-2xl items-start gap-2 rounded-2xl border px-3.5 py-2.5 text-[12px] leading-relaxed',
+            accountNote.kind === 'error'
+              ? 'border-danger/35 text-danger'
+              : 'border-line bg-input text-ink-soft',
+          )}
+        >
+          {accountNote.kind === 'error' ? (
+            <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          ) : (
+            <CheckCircle2
+              size={14}
+              className="mt-0.5 shrink-0 text-sage-strong"
+              aria-hidden="true"
+            />
+          )}
+          {accountNote.text}
+        </p>
+      ) : null}
+
+      {deleteOpen ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            aria-label="Close delete account dialog"
+            onClick={() => {
+              if (!deleting) {
+                setDeleteOpen(false)
+                setDeleteText('')
+                setDeleteError(null)
+              }
+            }}
+            className="absolute inset-0 cursor-default bg-[var(--overlay)] backdrop-blur-[3px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-account-heading"
+            className="glass-strong relative z-10 w-full max-w-md rounded-[26px] p-5 sm:p-6"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-danger/30 bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] text-danger">
+                  <ShieldAlert size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <p className="eyebrow text-danger">Danger zone</p>
+                  <h2
+                    id="delete-account-heading"
+                    className="section-heading mt-0.5 font-display text-[22px] font-medium leading-tight text-ink"
+                  >
+                    {A.deleteAccount.en}
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteOpen(false)
+                  setDeleteText('')
+                  setDeleteError(null)
+                }}
+                disabled={deleting}
+                aria-label="Close delete account dialog"
+                className="btn btn-ghost h-8 w-8 shrink-0 rounded-full px-0 py-0"
+              >
+                <X size={16} aria-hidden="true" />
+              </button>
+            </div>
+
+            <p className="mt-3 text-[13px] leading-relaxed text-ink-soft">{A.deleteAccountBody.en}</p>
+            <p lang="my" className="font-myanmar my-safe mt-1.5 text-[11.5px] leading-relaxed text-ink-mute">
+              {A.deleteAccountBody.my}
+            </p>
+
+            <div className="mt-4 rounded-2xl border border-danger/25 bg-[color-mix(in_srgb,var(--danger)_7%,transparent)] px-3.5 py-3">
+              <label
+                htmlFor="delete-account-confirm"
+                className="text-[12.5px] leading-relaxed text-ink-soft"
+              >
+                {A.deleteAccountPrompt.en}
+              </label>
+              <input
+                id="delete-account-confirm"
+                value={deleteText}
+                onChange={(event) => {
+                  setDeleteText(event.target.value)
+                  setDeleteError(null)
+                }}
+                placeholder="DELETE"
+                autoComplete="off"
+                spellCheck={false}
+                disabled={deleting}
+                className="field mt-2 text-[13px] font-semibold tracking-[0.08em]"
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') void handleDeleteAccount()
+                }}
+              />
+            </div>
+
+            {deleteError ? (
+              <p role="alert" className="mt-3 flex items-start gap-2 text-[12.5px] leading-relaxed text-danger">
+                <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+                {deleteError}
+              </p>
+            ) : null}
+
+            <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteOpen(false)
+                  setDeleteText('')
+                  setDeleteError(null)
+                }}
+                disabled={deleting}
+                className="btn btn-ghost px-3.5 py-2 text-[12.5px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteAccount()}
+                disabled={deleteText.trim().toUpperCase() !== 'DELETE' || deleting}
+                className="btn btn-danger px-3.5 py-2 text-[12.5px] disabled:opacity-45"
+              >
+                {deleting ? (
+                  <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <Trash2 size={14} aria-hidden="true" />
+                )}
+                {deleting ? A.deletingAccount.en : A.deleteAccountConfirm.en}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <p className="text-center text-[12px] text-ink-mute">
         Looking for exports, backups or a reset?{' '}
         <Link to="/settings#data" className="font-medium text-sage-strong underline">
-          Open Settings → Data &amp; sync
+          Open Settings → Data &amp; Account
         </Link>
       </p>
     </PageTransition>
   )
 }
-

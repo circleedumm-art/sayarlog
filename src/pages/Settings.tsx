@@ -22,6 +22,7 @@ import {
   RotateCcw,
   School as SchoolIcon,
   ShieldAlert,
+  Sparkles,
   Sun,
   Trash2,
   Type,
@@ -33,6 +34,12 @@ import { SKILLS } from '../data/cefr'
 import { makeSchoolTagId, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import { DEFAULT_TEACHER_NAME, playChime, usePreferences } from '../lib/preferences'
+import {
+  FESTIVAL_DEFINITIONS,
+  FESTIVAL_LIST,
+  nextFestivalDate,
+  resolveActiveFestival,
+} from '../lib/festivals'
 import { useData } from '../lib/store'
 import { useTheme } from '../lib/theme'
 import { classNames, formatRelativeDate, todayInputValue } from '../lib/utils'
@@ -42,6 +49,7 @@ import {
   type ClassSource,
   type ColorMode,
   type Density,
+  type FestivalPreference,
   type MotionPreference,
   type School,
   type SchoolTag,
@@ -56,6 +64,7 @@ import { PageHeader } from '../components/PageHeader'
 import { OverflowMenu } from '../components/OverflowMenu'
 import { PageLoader } from '../components/PageLoader'
 import { PageTransition } from '../components/PageTransition'
+import { ProfileForm } from '../components/ProfileForm'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
 import { SegmentedControl } from '../components/SegmentedControl'
@@ -114,15 +123,10 @@ const THEME_CHOICES: Array<{
 ]
 
 const NAV_LINKS: Array<{ href: string; label: string }> = [
-  { href: '#appearance', label: 'Appearance' },
-  { href: '#branding', label: 'Branding' },
-  { href: '#sound', label: 'Sound' },
-  { href: '#motion', label: 'Motion' },
-  { href: '#tags', label: 'Tags & reports' },
-  { href: '#groups', label: 'Groups' },
-  { href: '#sync', label: 'Account & sync' },
-  { href: '#data', label: 'Data & backup' },
-  { href: '#about', label: 'About' },
+  { href: '#category-appearance', label: 'Appearance & Festivals' },
+  { href: '#category-teaching', label: 'Teaching & Checklist' },
+  { href: '#category-language', label: 'Language & Accessibility' },
+  { href: '#category-data', label: 'Data & Account' },
 ]
 
 /* ------------------------------- group form ------------------------------ */
@@ -879,6 +883,11 @@ export function SettingsPage() {
     resetSampleData,
     resetAllData,
     deleteSchool,
+    authReady,
+    needsProfile,
+    authUser,
+    cloudProfile,
+    updateCloudProfile,
   } = useData()
   const { theme, mode, setTheme, setMode } = useTheme()
   const {
@@ -890,6 +899,8 @@ export function SettingsPage() {
     setMotion,
     motionEnabled,
     systemReducedMotion,
+    festivalMode,
+    setFestivalMode,
     logoUrl,
     setLogoUrl,
     myanmarFont,
@@ -1056,6 +1067,28 @@ export function SettingsPage() {
     chime('toggle')
   }
 
+  const handleFestivalChange = (next: FestivalPreference) => {
+    if (next === festivalMode) return
+    setFestivalMode(next)
+    chime('toggle')
+  }
+
+  const activeFestival = resolveActiveFestival(festivalMode, new Date())
+  const canEditProfile = Boolean(authReady && authUser && !needsProfile)
+  const festivalOptions: Array<{
+    id: FestivalPreference
+    label: string
+    hint: string
+  }> = [
+    { id: 'auto', label: 'Auto', hint: 'Match today’s date' },
+    { id: 'off', label: 'Off', hint: 'No festival effects' },
+    ...FESTIVAL_LIST.map((festival) => ({
+      id: festival.id as FestivalPreference,
+      label: festival.label,
+      hint: festival.dateRule,
+    })),
+  ]
+
   const handleDeleteSchool = async (school: School) => {
     setSchoolError(null)
     try {
@@ -1213,10 +1246,10 @@ export function SettingsPage() {
           </>
         }
         title="Settings"
-        subtitle="Tune how SayarLog looks and feels, manage your groups, school tags and report attribution, and keep an eye on your data."
+        subtitle="Tune appearances and festival effects, shape your teaching checklists and groups, choose language and accessibility options, and manage your data and account."
       />
 
-      <nav aria-label="Settings sections" className="settings-nav flex flex-wrap gap-2">
+      <nav aria-label="Settings categories" className="settings-nav flex flex-wrap gap-2">
         {NAV_LINKS.map((link) => (
           <a key={link.href} href={link.href}>
             {link.label}
@@ -1224,22 +1257,28 @@ export function SettingsPage() {
         ))}
       </nav>
 
-      {/* Appearance, sound, motion */}
-      <section aria-labelledby="experience-heading" className="space-y-4">
+      {/* Category 1 · Appearance & Festivals */}
+      <section
+        id="category-appearance"
+        aria-labelledby="category-appearance-heading"
+        className="settings-category space-y-4"
+      >
         <div>
-          <p className="eyebrow">Look &amp; feel</p>
+          <p className="eyebrow">Category 01</p>
           <h2
-            id="experience-heading"
+            id="category-appearance-heading"
             className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
           >
-            Appearance, sound &amp; motion
+            Appearance &amp; Festivals
           </h2>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-            Theme and light/dark mode sync with your account; density, sound and motion stay on this device.
+            Choose a mood theme, light or dark mode, layout density, brand mark and seasonal
+            festival overlays. Theme and mode sync with your account; the rest stays on this
+            device.
           </p>
         </div>
 
-        <div className="density-grid grid gap-4 lg:grid-cols-3">
+        <div className="density-grid grid gap-4 lg:grid-cols-2">
           {/* #appearance */}
           <div id="appearance" data-tint="amber" className="glass card-pad scroll-mt-24 rounded-[26px]">
             <div className="flex items-center gap-2.5">
@@ -1362,105 +1401,90 @@ export function SettingsPage() {
             </div>
           </div>
 
-          {/* #sound */}
-          <div id="sound" data-tint="sage" className="glass card-pad scroll-mt-24 rounded-[26px]">
+          {/* #festivals */}
+          <div id="festivals" data-tint="plum" className="glass card-pad scroll-mt-24 rounded-[26px]">
             <div className="flex items-center gap-2.5">
-              <span className="skill-tile h-9 w-9" data-skill="Listening">
-                <Volume2 size={16} aria-hidden="true" />
+              <span className="skill-tile h-9 w-9" data-skill="Writing">
+                <Sparkles size={16} aria-hidden="true" />
               </span>
               <div>
                 <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
-                  Sound effects
+                  Festival overlays
                 </h3>
-                <p className="text-[11.5px] text-ink-mute">Subtle Web Audio chimes</p>
+                <p className="text-[11.5px] text-ink-mute">Auto by date · manual preview</p>
               </div>
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-3">
-              <div>
-                <p className="text-[13px] font-medium text-ink">Confirmation chimes</p>
-                <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-mute">
-                  Soft tones when saving a session, checking a rating or applying a suggestion.
-                  No audio files are downloaded.
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={sound}
-                aria-label="Sound effects"
-                onClick={handleSoundToggle}
-                className="toggle"
-              >
-                <span className="toggle-knob" aria-hidden="true" />
-              </button>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => chime('success')}
-              disabled={!sound}
-              className="btn btn-soft mt-3 px-3.5 py-2 text-[12.5px]"
-              title={sound ? 'Play the sample chime' : 'Turn sound effects on to preview'}
-            >
-              <Play size={13} aria-hidden="true" />
-              Play sample chime
-            </button>
-          </div>
-
-          {/* #motion */}
-          <div id="motion" data-tint="coral" className="glass card-pad scroll-mt-24 rounded-[26px]">
-            <div className="flex items-center gap-2.5">
-              <span className="skill-tile h-9 w-9" data-skill="Speaking">
-                <Activity size={16} aria-hidden="true" />
-              </span>
-              <div>
-                <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
-                  Motion
-                </h3>
-                <p className="text-[11.5px] text-ink-mute">Transitions &amp; hover lifts</p>
-              </div>
-            </div>
-
-            <SegmentedControl<MotionPreference>
-              layoutId="settings-motion"
-              label="Motion preference"
-              className="mt-4 w-full sm:w-auto"
-              value={motion}
-              onChange={handleMotionChange}
-              options={[
-                { id: 'system', label: 'System', className: 'flex-1 sm:flex-none' },
-                { id: 'on', label: 'Full', className: 'flex-1 sm:flex-none' },
-                { id: 'off', label: 'Reduced', className: 'flex-1 sm:flex-none' },
-              ]}
-            />
-
-            <p className="mt-2.5 text-[11.5px] leading-relaxed text-ink-mute">
-              <span className="font-medium text-ink-soft">System</span> follows your device&apos;s{' '}
-              <code className="rounded bg-input px-1 py-0.5 text-[10.5px]">
-                prefers-reduced-motion
-              </code>{' '}
-              setting, which is currently{' '}
-              <span className="font-medium text-ink-soft">
-                {systemReducedMotion ? 'reduce motion' : 'full motion'}
-              </span>
-              . <span className="font-medium text-ink-soft">Full</span> keeps animations on;{' '}
-              <span className="font-medium text-ink-soft">Reduced</span> switches them off.
+            <p className="mt-4 text-[12px] leading-relaxed text-ink-soft">
+              Seasonal ambience switches on automatically for Christmas, New Year, Valentine&apos;s
+              Day, Thadingyut, Thingyan and Teachers&apos; Day. Pick a festival below to preview it
+              now, or turn overlays off.
             </p>
-
-            <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-ink-soft">
+            <div
+              role="group"
+              aria-label="Festival mode"
+              className="mt-3 grid grid-cols-2 gap-1.5 sm:grid-cols-4"
+            >
+              {festivalOptions.map((option) => {
+                const active = option.id === festivalMode
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => handleFestivalChange(option.id)}
+                    className="theme-choice"
+                  >
+                    <span className="min-w-0 flex-1 text-left">
+                      <span className="block truncate text-[12px] font-medium leading-tight text-ink">
+                        {option.label}
+                      </span>
+                      <span className="block truncate text-[10px] leading-tight text-ink-mute">
+                        {option.hint}
+                      </span>
+                    </span>
+                    {active ? (
+                      <Check size={13} className="shrink-0 text-sage-strong" aria-hidden="true" />
+                    ) : null}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-3 flex items-start gap-2 rounded-2xl border border-line bg-input px-3.5 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
               <span
                 className={classNames(
-                  'h-2 w-2 rounded-full',
-                  motionEnabled ? 'bg-sage-strong' : 'bg-ink-mute',
+                  'mt-1.5 h-2 w-2 shrink-0 rounded-full',
+                  motionEnabled && activeFestival ? 'bg-sage-strong' : 'bg-ink-mute',
                 )}
                 aria-hidden="true"
               />
-              Motion is currently {motionEnabled ? 'on' : 'reduced'}.
+              <span>
+                {motionEnabled ? (
+                  activeFestival ? (
+                    <>
+                      Showing{' '}
+                      <span className="font-medium text-ink">
+                        {FESTIVAL_DEFINITIONS[activeFestival].label}
+                      </span>{' '}
+                      now · {FESTIVAL_DEFINITIONS[activeFestival].tagline}.
+                    </>
+                  ) : (
+                    <>
+                      No festival is active today. Fixed dates: Dec 25, Jan 1, Feb 14, Apr 13–17
+                      and Oct 5; Thadingyut follows the Myanmar lunar calendar (next:{' '}
+                      {nextFestivalDate('thadingyut')}).
+                    </>
+                  )
+                ) : (
+                  <>
+                    Festival effects stay completely off while motion is reduced. Turn motion on in
+                    Language &amp; Accessibility to preview them.
+                  </>
+                )}
+              </span>
             </p>
           </div>
         </div>
-      </section>
 
       {/* Branding */}
       <section
@@ -1476,7 +1500,7 @@ export function SettingsPage() {
               id="branding-heading"
               className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
             >
-              Logo &amp; Myanmar typography
+              Brand mark &amp; logo
             </h2>
             <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
               Add your own mark for the top bar and footer. Without one, SayarLog shows its
@@ -1493,7 +1517,7 @@ export function SettingsPage() {
           </span>
         </div>
 
-        <div className="density-grid mt-4 grid gap-4 lg:grid-cols-2">
+        <div className="mt-4">
           <div className="rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">Custom logo slot</p>
             <div className="mt-3 flex items-center gap-3">
@@ -1594,58 +1618,28 @@ export function SettingsPage() {
               </button>
             ) : null}
           </div>
-
-          <div className="rounded-2xl border border-line bg-input p-4">
-            <p className="detail-label flex items-center gap-1.5">
-              <Type size={13} aria-hidden="true" />
-              {MY_COPY.ui.myanmarFontFamilyLabel}
-            </p>
-            <p className="mt-1.5 text-[12px] leading-relaxed text-ink-soft">
-              Self-hosted <span className="font-medium text-ink">MyanmarSanpya</span> is built in.
-              Optionally name any Myanmar font installed on this device (for example{' '}
-              <span className="font-medium text-ink">Noto Sans Myanmar</span>,{' '}
-              <span className="font-medium text-ink">Padauk</span> or{' '}
-              <span className="font-medium text-ink">Pyidaungsu</span>) to apply it to Burmese
-              share recaps and cards.
-            </p>
-            <label htmlFor="brand-myanmar-font" className="detail-label mt-4 block">
-              Font family name
-            </label>
-            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
-              <input
-                id="brand-myanmar-font"
-                value={fontDraft}
-                onChange={(event) => {
-                  setFontDraft(event.target.value)
-                  setFontNote(null)
-                }}
-                placeholder="e.g. Noto Sans Myanmar"
-                className="field flex-1"
-                autoComplete="off"
-                spellCheck={false}
-                maxLength={48}
-              />
-              <button
-                type="button"
-                onClick={saveMyanmarFont}
-                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
-              >
-                <Check size={14} aria-hidden="true" />
-                Save font
-              </button>
-            </div>
-            <p className="mt-3 font-myanmar text-[13.5px] leading-relaxed text-ink-soft">
-              {MY_COPY.ui.myanmarFontSample}
-            </p>
-            {fontNote ? (
-              <p role="status" className="mt-2 flex items-start gap-1.5 text-[12px] text-sage-strong">
-                <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
-                {fontNote}
-              </p>
-            ) : null}
-          </div>
         </div>
       </section>
+      </section>
+
+      {/* Category 2 · Teaching & Checklist */}
+      <section
+        id="category-teaching"
+        aria-labelledby="category-teaching-heading"
+        className="settings-category space-y-4"
+      >
+        <div>
+          <p className="eyebrow">Category 02</p>
+          <h2
+            id="category-teaching-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Teaching &amp; Checklist
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Set report attribution, customize school tags and manage your groups and classes.
+          </p>
+        </div>
 
       {/* School tags & report attribution */}
       <section
@@ -1979,6 +1973,202 @@ export function SettingsPage() {
         )}
       </section>
 
+      </section>
+
+      {/* Category 3 · Language & Accessibility */}
+      <section
+        id="category-language"
+        aria-labelledby="category-language-heading"
+        className="settings-category space-y-4"
+      >
+        <div>
+          <p className="eyebrow">Category 03</p>
+          <h2
+            id="category-language-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Language &amp; Accessibility
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Choose Burmese typography, tune motion for comfort and control confirmation sounds.
+          </p>
+        </div>
+
+        <div className="density-grid grid gap-4 lg:grid-cols-3">
+          {/* #typography */}
+          <div id="typography" data-tint="amber" className="glass card-pad scroll-mt-24 rounded-[26px]">
+            <div className="flex items-center gap-2.5">
+              <span className="skill-tile h-9 w-9" data-skill="Vocabulary">
+                <Type size={16} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
+                  Myanmar typography
+                </h3>
+                <p className="text-[11.5px] text-ink-mute">Burmese font preference</p>
+              </div>
+            </div>
+            <p className="mt-4 text-[12px] leading-relaxed text-ink-soft">
+              Self-hosted <span className="font-medium text-ink">MyanmarSanpya</span> is built in.
+              Optionally name any Myanmar font installed on this device (for example{' '}
+              <span className="font-medium text-ink">Noto Sans Myanmar</span>,{' '}
+              <span className="font-medium text-ink">Padauk</span> or{' '}
+              <span className="font-medium text-ink">Pyidaungsu</span>) to apply it to Burmese
+              share recaps and cards.
+            </p>
+            <label htmlFor="brand-myanmar-font" className="detail-label mt-4 block">
+              Font family name
+            </label>
+            <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+              <input
+                id="brand-myanmar-font"
+                value={fontDraft}
+                onChange={(event) => {
+                  setFontDraft(event.target.value)
+                  setFontNote(null)
+                }}
+                placeholder="e.g. Noto Sans Myanmar"
+                className="field flex-1"
+                autoComplete="off"
+                spellCheck={false}
+                maxLength={48}
+              />
+              <button
+                type="button"
+                onClick={saveMyanmarFont}
+                className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+              >
+                <Check size={14} aria-hidden="true" />
+                Save font
+              </button>
+            </div>
+            {fontNote ? (
+              <p role="status" className="mt-2 flex items-start gap-1.5 text-[12px] text-sage-strong">
+                <CheckCircle2 size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
+                {fontNote}
+              </p>
+            ) : null}
+          </div>
+
+          {/* #motion */}
+          <div id="motion" data-tint="coral" className="glass card-pad scroll-mt-24 rounded-[26px]">
+            <div className="flex items-center gap-2.5">
+              <span className="skill-tile h-9 w-9" data-skill="Speaking">
+                <Activity size={16} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
+                  Motion
+                </h3>
+                <p className="text-[11.5px] text-ink-mute">Transitions &amp; hover lifts</p>
+              </div>
+            </div>
+
+            <SegmentedControl<MotionPreference>
+              layoutId="settings-motion"
+              label="Motion preference"
+              className="mt-4 w-full sm:w-auto"
+              value={motion}
+              onChange={handleMotionChange}
+              options={[
+                { id: 'system', label: 'System', className: 'flex-1 sm:flex-none' },
+                { id: 'on', label: 'Full', className: 'flex-1 sm:flex-none' },
+                { id: 'off', label: 'Reduced', className: 'flex-1 sm:flex-none' },
+              ]}
+            />
+
+            <p className="mt-2.5 text-[11.5px] leading-relaxed text-ink-mute">
+              <span className="font-medium text-ink-soft">System</span> follows your device&apos;s{' '}
+              <code className="rounded bg-input px-1 py-0.5 text-[10.5px]">
+                prefers-reduced-motion
+              </code>{' '}
+              setting, which is currently{' '}
+              <span className="font-medium text-ink-soft">
+                {systemReducedMotion ? 'reduce motion' : 'full motion'}
+              </span>
+              . <span className="font-medium text-ink-soft">Full</span> keeps animations on;{' '}
+              <span className="font-medium text-ink-soft">Reduced</span> switches them off.
+            </p>
+
+            <p className="mt-2.5 flex items-center gap-1.5 text-[11.5px] text-ink-soft">
+              <span
+                className={classNames(
+                  'h-2 w-2 rounded-full',
+                  motionEnabled ? 'bg-sage-strong' : 'bg-ink-mute',
+                )}
+                aria-hidden="true"
+              />
+              Motion is currently {motionEnabled ? 'on' : 'reduced'}.
+            </p>
+          </div>
+
+          {/* #sound */}
+          <div id="sound" data-tint="sage" className="glass card-pad scroll-mt-24 rounded-[26px]">
+            <div className="flex items-center gap-2.5">
+              <span className="skill-tile h-9 w-9" data-skill="Listening">
+                <Volume2 size={16} aria-hidden="true" />
+              </span>
+              <div>
+                <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
+                  Sound effects
+                </h3>
+                <p className="text-[11.5px] text-ink-mute">Subtle Web Audio chimes</p>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-3">
+              <div>
+                <p className="text-[13px] font-medium text-ink">Confirmation chimes</p>
+                <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-mute">
+                  Soft tones when saving a session, checking a rating or applying a suggestion.
+                  No audio files are downloaded.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={sound}
+                aria-label="Sound effects"
+                onClick={handleSoundToggle}
+                className="toggle"
+              >
+                <span className="toggle-knob" aria-hidden="true" />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => chime('success')}
+              disabled={!sound}
+              className="btn btn-soft mt-3 px-3.5 py-2 text-[12.5px]"
+              title={sound ? 'Play the sample chime' : 'Turn sound effects on to preview'}
+            >
+              <Play size={13} aria-hidden="true" />
+              Play sample chime
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* Category 4 · Data & Account */}
+      <section
+        id="category-data"
+        aria-labelledby="category-data-heading"
+        className="settings-category space-y-4"
+      >
+        <div>
+          <p className="eyebrow">Category 04</p>
+          <h2
+            id="category-data-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Data &amp; Account
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Manage your cloud profile, sync state, backups, local data and app information.
+          </p>
+        </div>
+
       {/* Account & cloud sync */}
       <section
         id="sync"
@@ -2096,6 +2286,45 @@ export function SettingsPage() {
           </div>
         ) : null}
       </section>
+
+      {/* Cloud profile editor (moved out of the Account screen) */}
+      {canEditProfile && authUser ? (
+        <section
+          id="profile"
+          aria-labelledby="settings-profile-heading"
+          data-tint="sage"
+          className="glass card-pad scroll-mt-24 rounded-[28px]"
+        >
+          <p className="eyebrow">{MY_COPY.account.cloudAccount.en}</p>
+          <h2
+            id="settings-profile-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            {MY_COPY.account.profileEditTitle.en}
+          </h2>
+          <p lang="my" className="font-myanmar my-safe mt-0.5 text-[12px] text-ink-soft">
+            {MY_COPY.account.profileEditTitle.my}
+          </p>
+          <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-ink-soft">
+            Changes save to your cloud profile in Firestore and update your Firebase account name.
+          </p>
+          <ProfileForm
+            key={authUser.uid}
+            initial={{
+              displayName:
+                cloudProfile?.displayName ||
+                authUser.displayName ||
+                authUser.email.split('@')[0] ||
+                '',
+              initials: cloudProfile?.initials ?? '',
+              photoURL: cloudProfile?.photoURL ?? authUser.photoURL ?? '',
+              defaultLanguage: cloudProfile?.defaultLanguage ?? 'en',
+            }}
+            submitLabel={MY_COPY.account.saveChanges}
+            onSubmit={updateCloudProfile}
+          />
+        </section>
+      ) : null}
 
       {/* Data & backup */}
       <section
@@ -2371,6 +2600,8 @@ export function SettingsPage() {
             </p>
           </div>
         </div>
+      </section>
+
       </section>
 
       {resetAllOpen ? (

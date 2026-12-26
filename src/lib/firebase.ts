@@ -1,5 +1,6 @@
 import { getApps, initializeApp, type FirebaseApp } from 'firebase/app'
 import {
+  deleteUser,
   GoogleAuthProvider,
   createUserWithEmailAndPassword,
   getAuth,
@@ -169,6 +170,14 @@ export function diagnoseFirebaseError(error: unknown): FirebaseDiagnostic {
     }
   }
 
+  if (code === 'auth/requires-recent-login') {
+    return {
+      code,
+      message: 'Please sign in again before deleting your account.',
+      hint: 'Log out, log back in, and then retry Delete account. Recent sign-in is required by Firebase Auth for this action.',
+    }
+  }
+
   if (code === 'auth/user-disabled') {
     return {
       code,
@@ -324,6 +333,13 @@ export async function signOutCloud(): Promise<void> {
   const fb = getFirebase()
   if (!fb) return
   await signOut(fb.auth)
+}
+
+export async function deleteCloudAccount(): Promise<void> {
+  const fb = getFirebase()
+  const user = fb?.auth.currentUser
+  if (!user) throw new Error('Not signed in.')
+  await deleteUser(user)
 }
 
 export async function updateCloudAuthProfile(

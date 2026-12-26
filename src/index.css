@@ -46,6 +46,9 @@
   --color-sage-strong: var(--sage-strong);
   --color-sage-strong-hover: var(--sage-strong-hover);
   --color-sage-soft: var(--sage-soft);
+  --color-accent-primary: var(--accent-primary);
+  --color-accent-secondary: var(--accent-secondary);
+  --color-accent-tertiary: var(--accent-tertiary);
   --color-on-sage: var(--on-sage);
   --color-danger: var(--danger);
   --color-warm: var(--warm);
@@ -104,6 +107,9 @@
   --sage-strong-hover: #000000;
   --sage-soft: rgba(20, 20, 20, 0.09);
   --on-sage: #ffffff;
+  --accent-primary: #1d1d1d;
+  --accent-secondary: #6e6e6e;
+  --accent-tertiary: #a3a3a3;
 
   --coral: #878787;
   --coral-soft: rgba(20, 20, 20, 0.07);
@@ -183,6 +189,9 @@
   --sage-strong-hover: #ffffff;
   --sage-soft: rgba(255, 255, 255, 0.1);
   --on-sage: #0c0c0c;
+  --accent-primary: #f5f5f4;
+  --accent-secondary: #a8a8a8;
+  --accent-tertiary: #6a6a6a;
 
   --coral: #c6c6c4;
   --coral-soft: rgba(255, 255, 255, 0.08);
@@ -262,6 +271,9 @@
   --sage-strong-hover: #3e5c39;
   --sage-soft: rgba(143, 170, 126, 0.2);
   --on-sage: #f8fbf3;
+  --accent-primary: #4f7048;
+  --accent-secondary: #c4826f;
+  --accent-tertiary: #c99e56;
 
   --coral: #c4826f;
   --coral-soft: rgba(196, 130, 111, 0.2);
@@ -341,6 +353,9 @@
   --sage-strong-hover: #cce6c5;
   --sage-soft: rgba(159, 194, 152, 0.16);
   --on-sage: #10200f;
+  --accent-primary: #b8dab1;
+  --accent-secondary: #efaa9c;
+  --accent-tertiary: #edc27b;
 
   --coral: #efaa9c;
   --coral-soft: rgba(239, 170, 156, 0.16);
@@ -420,6 +435,9 @@
   --sage-strong-hover: #844029;
   --sage-soft: rgba(196, 112, 79, 0.2);
   --on-sage: #fff8f2;
+  --accent-primary: #9c4f32;
+  --accent-secondary: #d29a45;
+  --accent-tertiary: #c4704f;
 
   --coral: #d07a63;
   --coral-soft: rgba(208, 122, 99, 0.2);
@@ -499,6 +517,9 @@
   --sage-strong-hover: #f8c3a8;
   --sage-soft: rgba(225, 154, 120, 0.17);
   --on-sage: #2a130b;
+  --accent-primary: #f0b091;
+  --accent-secondary: #efc578;
+  --accent-tertiary: #f2a48e;
 
   --coral: #f2a48e;
   --coral-soft: rgba(242, 164, 142, 0.17);
@@ -578,6 +599,9 @@
   --sage-strong-hover: #36418b;
   --sage-soft: rgba(111, 123, 196, 0.2);
   --on-sage: #f8f9ff;
+  --accent-primary: #4450a0;
+  --accent-secondary: #5c6bd0;
+  --accent-tertiary: #6f7bc4;
 
   --coral: #c67f8f;
   --coral-soft: rgba(198, 127, 143, 0.2);
@@ -657,6 +681,9 @@
   --sage-strong-hover: #d1d8ff;
   --sage-soft: rgba(167, 178, 242, 0.17);
   --on-sage: #111530;
+  --accent-primary: #bdc6ff;
+  --accent-secondary: #aeb8ff;
+  --accent-tertiary: #a7b2f2;
 
   --coral: #f0a6b5;
   --coral-soft: rgba(240, 166, 181, 0.17);
@@ -736,6 +763,9 @@
   --sage-strong-hover: #783952;
   --sage-soft: rgba(176, 112, 139, 0.2);
   --on-sage: #fff7fa;
+  --accent-primary: #8d4662;
+  --accent-secondary: #b0708b;
+  --accent-tertiary: #cf7f86;
 
   --coral: #cf7f86;
   --coral-soft: rgba(207, 127, 134, 0.2);
@@ -815,6 +845,9 @@
   --sage-strong-hover: #f8cadd;
   --sage-soft: rgba(224, 161, 184, 0.17);
   --on-sage: #2a101b;
+  --accent-primary: #efb7cb;
+  --accent-secondary: #e0a1b8;
+  --accent-tertiary: #f0a6a9;
 
   --coral: #f0a6a9;
   --coral-soft: rgba(240, 166, 169, 0.17);
@@ -2111,4 +2144,276 @@
   border-color: var(--line-strong);
   background: var(--sage-soft);
   color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ *
+ *  Mobile Dynamic Island navigation
+ *  Desktop pill nav hides below md; the floating island takes over with
+ *  safe-area clearance and a spring-morphed route chooser.
+ * ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  .desktop-primary-nav {
+    display: none !important;
+  }
+
+  .app-main {
+    padding-bottom: 2.25rem;
+  }
+
+  .app-footer {
+    padding-bottom: calc(7rem + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+.bottom-island {
+  bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
+}
+
+.island-shell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: calc(100vw - 1.5rem);
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--line-strong) 70%, transparent);
+  background: color-mix(in srgb, var(--glass-strong) 88%, transparent);
+  color: var(--ink);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16), 0 1px 0 color-mix(in srgb, var(--glass-highlight) 45%, transparent) inset;
+  backdrop-filter: blur(18px) saturate(1.25);
+  -webkit-backdrop-filter: blur(18px) saturate(1.25);
+  transition: border-radius 0.26s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.island-shell-expanded {
+  width: min(calc(100vw - 1.5rem), 30rem);
+  border-radius: 1.65rem;
+  padding: 0.5rem;
+}
+
+.island-quick {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.28rem;
+}
+
+.island-active-quick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  padding: 0.48rem 0.78rem 0.48rem 0.68rem;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--on-sage);
+  text-decoration: none;
+}
+
+.island-active-glow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--accent-primary);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--accent-primary) 36%, transparent);
+}
+
+.island-active-label {
+  line-height: 1.05;
+}
+
+.island-expand-trigger,
+.island-collapse {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease;
+}
+
+.island-expand-trigger {
+  height: 2.05rem;
+  width: 2.05rem;
+}
+
+.island-expand-trigger:hover,
+.island-collapse:hover {
+  border-color: var(--line-strong);
+  background: var(--sage-soft);
+  color: var(--ink);
+}
+
+.island-chooser {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.island-route {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--input-bg);
+  padding: 0.48rem 0.6rem;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  text-decoration: none;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+
+.island-route:hover {
+  border-color: var(--line-strong);
+  background: var(--glass-strong);
+  color: var(--ink);
+}
+
+.island-route-icon {
+  display: inline-flex;
+  height: 1.65rem;
+  width: 1.65rem;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--sage-soft);
+  color: var(--ink-soft);
+}
+
+.island-route-active {
+  border-color: color-mix(in srgb, var(--accent-primary) 55%, var(--line));
+  background: color-mix(in srgb, var(--accent-primary) 11%, var(--input-bg));
+  color: var(--ink);
+}
+
+.island-route-active .island-route-icon {
+  background: var(--accent-primary);
+  color: var(--on-sage);
+}
+
+.island-collapse {
+  grid-column: 1 / -1;
+  height: 1.85rem;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Seasonal festival overlays — rendered only when motion is enabled
+ *  and a festival resolves for the chosen date/preview.
+ * ------------------------------------------------------------------ */
+.festival-overlay {
+  --festival-accent: var(--accent-primary);
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.festival-particle {
+  position: absolute;
+  top: 0;
+  display: block;
+  line-height: 1;
+  user-select: none;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.08));
+}
+
+.festival-overlay-christmas {
+  --festival-accent: #7aa7c7;
+  --festival-particle-christmas: #7aa7c7;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(196, 69, 60, 0.07), transparent 60%),
+    radial-gradient(90% 60% at 88% 28%, rgba(54, 110, 78, 0.07), transparent 65%);
+}
+
+.festival-overlay-newyear {
+  --festival-accent: #c9a13b;
+  --festival-particle-newyear: #c9a13b;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(201, 161, 59, 0.09), transparent 60%);
+}
+
+.festival-overlay-valentine {
+  --festival-accent: #d26d86;
+  --festival-particle-valentine: #d26d86;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(210, 109, 134, 0.08), transparent 62%);
+}
+
+.festival-overlay-thadingyut {
+  --festival-accent: #d9953d;
+  --festival-particle-thadingyut: #d9953d;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(217, 149, 61, 0.09), transparent 62%);
+}
+
+.festival-overlay-thingyan {
+  --festival-accent: #4f9fb5;
+  --festival-particle-thingyan: #4f9fb5;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(79, 159, 181, 0.09), transparent 62%);
+}
+
+.festival-overlay-teachersday {
+  --festival-accent: #9a82c4;
+  --festival-particle-teachersday: #9a82c4;
+  background: radial-gradient(110% 65% at 50% 0%, rgba(154, 130, 196, 0.08), transparent 62%);
+}
+
+.festival-badge {
+  position: absolute;
+  top: calc(4.75rem + env(safe-area-inset-top, 0px));
+  right: 1rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border: 1px solid color-mix(in srgb, var(--festival-accent) 35%, var(--line));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--glass-strong) 82%, transparent);
+  padding: 0.28rem 0.62rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--ink-soft);
+  box-shadow: var(--shadow-soft);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.festival-badge-symbol {
+  color: var(--festival-accent);
+}
+
+[data-motion="off"] .festival-overlay {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ *
+ *  Grouped Settings categories
+ * ------------------------------------------------------------------ */
+.settings-category {
+  scroll-margin-top: 5.5rem;
+}
+
+@media (min-width: 640px) {
+  .settings-category + .settings-category {
+    border-top: 1px solid var(--line);
+    padding-top: 1.75rem;
+  }
+}
+
+@media (max-width: 639px) {
+  .festival-badge {
+    top: calc(4.35rem + env(safe-area-inset-top, 0px));
+    right: 0.75rem;
+    font-size: 10px;
+  }
 }

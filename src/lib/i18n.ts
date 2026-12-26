@@ -1,4 +1,10 @@
-import type { AttendanceStatus, HomeworkStatus, Skill, SubskillCheck } from '../types'
+import type {
+  AttendanceStatus,
+  CustomDiagnosticCheck,
+  HomeworkStatus,
+  Skill,
+  SubskillCheck,
+} from '../types'
 import {
   getAssessmentSubskill,
   getDiagnosticCheck,
@@ -64,9 +70,23 @@ export function myanmarCheckLabel(check: Pick<SubskillCheck, 'id' | 'label'>): s
   return check.label
 }
 
-/** English label for a Tier 3 diagnostic check (Burmese falls back to English). */
-export function diagnosticLabel(id: string, _lang: ShareLang = 'en'): string {
-  return getDiagnosticCheck(id)?.check.labelEn ?? id
+/** Positive Can-Do label for a Tier 3 check, including teacher-authored checks. */
+export function diagnosticLabel(
+  id: string,
+  lang: ShareLang = 'en',
+  customDiagnostics?: ReadonlyArray<CustomDiagnosticCheck>,
+): string {
+  const custom = customDiagnostics?.find((entry) => entry.id === id && !entry.deleted)
+  if (custom) {
+    return lang === 'my' ? custom.labelMy?.trim() || custom.labelEn : custom.labelEn
+  }
+  const entry = getDiagnosticCheck(id)?.check
+  if (!entry) return id
+  if (lang === 'my') {
+    const labels: Record<string, string> = MY_COPY.diagnosticLabels
+    return labels[id] ?? entry.labelEn
+  }
+  return entry.labelEn
 }
 
 /** Canonical Tier 2 sub-skill label for an id (supports legacy ids). */

@@ -30,6 +30,7 @@ import {
   DEFAULT_SCHOOL_TAG,
   SKILLS,
   type ColorMode,
+  type CustomDiagnosticCheck,
   type ExamRecord,
   type HomeworkRecord,
   type NewSessionInput,
@@ -47,6 +48,7 @@ import {
   calculateOverallPercentage,
 } from '../data/subskillChecklists'
 import {
+  deleteCloudAccount,
   diagnoseFirebaseError,
   getFirebase,
   hasFirebaseConfig,
@@ -146,13 +148,68 @@ interface LocalData {
   schools: School[]
   students: Student[]
   sessions: SessionLog[]
+  customDiagnostics: CustomDiagnosticCheck[]
 }
 
-function parseRawLocal(): Partial<Record<keyof MigratableData, unknown>> | null {
+function normalizeCustomDiagnostics(value: unknown): CustomDiagnosticCheck[] {
+  if (!Array.isArray(value)) return []
+  const seen = new Set<string>()
+  const records: CustomDiagnosticCheck[] = []
+  value.forEach((raw) => {
+    if (!raw || typeof raw !== 'object') return
+    const entry = raw as Partial<CustomDiagnosticCheck>
+    const id = typeof entry.id === 'string' ? entry.id.trim() : ''
+    const subskillId = typeof entry.subskillId === 'string' ? entry.subskillId.trim() : ''
+    const labelEn = typeof entry.labelEn === 'string' ? entry.labelEn.trim().slice(0, 240) : ''
+    const skill = entry.skill
+    if (
+      !id ||
+      !subskillId ||
+      !labelEn ||
+      !skill ||
+      !SKILLS.includes(skill) ||
+      seen.has(id)
+    ) {
+      return
+    }
+    seen.add(id)
+    const focus = entry.cambridgeFocus
+    const createdAt =
+      typeof entry.createdAt === 'string' && entry.createdAt
+        ? entry.createdAt
+        : new Date().toISOString()
+    records.push({
+      id,
+      subskillId,
+      skill,
+      labelEn,
+      ...(typeof entry.labelMy === 'string' && entry.labelMy.trim()
+        ? { labelMy: entry.labelMy.trim().slice(0, 240) }
+        : {}),
+      ...(focus === 'communicative' ||
+      focus === 'discourse' ||
+      focus === 'pronunciation' ||
+      focus === 'language-control'
+        ? { cambridgeFocus: focus }
+        : {}),
+      enabled: entry.enabled !== false,
+      ...(entry.deleted === true ? { deleted: true } : {}),
+      createdAt,
+      ...(typeof entry.updatedAt === 'string' && entry.updatedAt
+        ? { updatedAt: entry.updatedAt }
+        : {}),
+    })
+  })
+  return records
+}
+
+function parseRawLocal(): Partial<Record<keyof MigratableData | 'customDiagnostics', unknown>> | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
-    const parsed = JSON.parse(raw) as Partial<Record<keyof MigratableData, unknown>> | null
+    const parsed = JSON.parse(raw) as Partial<
+      Record<keyof MigratableData | 'customDiagnostics', unknown>
+    > | null
     return parsed && typeof parsed === 'object' ? parsed : null
   } catch (error) {
     console.warn('SayarLog: could not read raw saved device data.', error)
@@ -170,17 +227,21 @@ function loadStoredGuestData(): LocalData | null {
       : null
   if (rawSchools && Array.isArray(parsed.students) && Array.isArray(parsed.sessions)) {
     // Migrate old records in memory without discarding any fields.
-    return migrateData({
+    const migrated = migrateData({
       schools: rawSchools,
       students: parsed.students,
       sessions: parsed.sessions,
     })
+    return {
+      ...migrated,
+      customDiagnostics: normalizeCustomDiagnostics(parsed.customDiagnostics),
+    }
   }
   return null
 }
 
 function loadLocalData(): LocalData {
-  return loadStoredGuestData() ?? createSeedData()
+  return loadStoredGuestData() ?? { ...createSeedData(), customDiagnostics: [] }
 }
 
 function hasStoredGuestData(): boolean {
@@ -200,6 +261,7 @@ function saveGuestData(data: LocalData): void {
         schools: data.schools,
         students: data.students,
         sessions: data.sessions,
+        customDiagnostics: data.customDiagnostics,
       }),
     )
   } catch (error) {
@@ -314,6 +376,7 @@ function dataFromMigratable(raw: MigratableData): LocalData {
     schools: normalized.schools,
     students: normalized.students.map(reconcileStudentTombstones),
     sessions: normalized.sessions,
+    customDiagnostics: [],
   }
 }
 
@@ -366,6 +429,10 @@ function mergeLocalAndCloud(local: LocalData, cloud: LocalData): LocalData {
     schools: mergeVersionedRecords<School>(local.schools, cloud.schools),
     students: mergeStudents(local.students, cloud.students),
     sessions: mergeVersionedRecords<SessionLog>(local.sessions, cloud.sessions),
+    customDiagnostics: mergeVersionedRecords<CustomDiagnosticCheck>(
+      local.customDiagnostics,
+      cloud.customDiagnostics,
+    ),
   }
 }
 
@@ -404,6 +471,24 @@ async function uploadDataToCloud(
     }
   }
 
+  const keepCustom = new Set(data.customDiagnostics.map((record) => record.id))
+  for (const id of deleteCandidates.customDiagnostics ?? []) {
+    if (!keepCustom.has(id)) {
+      ops.push({
+        kind: 'delete',
+        ref: doc(fb.db, 'users', uid, 'customDiagnostics', id),
+      })
+    }
+  }
+  for (const record of data.customDiagnostics) {
+    const { id, ...rest } = record
+    ops.push({
+      kind: 'set',
+      ref: doc(fb.db, 'users', uid, 'customDiagnostics', id),
+      data: { ...compact(rest), ownerId: uid },
+    })
+  }
+
   for (let index = 0; index < ops.length; index += 400) {
     const batch = writeBatch(fb.db)
     for (const op of ops.slice(index, index + 400)) {
@@ -419,6 +504,7 @@ function idsForCollections(data: LocalData): Record<string, string[]> {
     [SCHOOLS_COLLECTION]: data.schools.map((school) => school.id),
     students: data.students.map((student) => student.id),
     sessions: data.sessions.map((session) => session.id),
+    customDiagnostics: data.customDiagnostics.map((record) => record.id),
   }
 }
 
@@ -488,7 +574,12 @@ function prepareForCloudUpload(data: LocalData, existing: ExistingCloudIds): Loc
     return next
   })
 
-  return { schools, students, sessions }
+  return {
+    schools,
+    students,
+    sessions,
+    customDiagnostics: data.customDiagnostics,
+  }
 }
 
 export interface MigrationResult {
@@ -509,10 +600,29 @@ export interface ResetAllDataResult {
   failedCollections: string[]
 }
 
+export interface CustomDiagnosticInput {
+  subskillId: string
+  skill: Skill
+  labelEn: string
+  labelMy?: string
+  cambridgeFocus?: CustomDiagnosticCheck['cambridgeFocus']
+}
+
+export type CustomDiagnosticPatch = Partial<
+  Pick<CustomDiagnosticCheck, 'labelEn' | 'labelMy' | 'enabled' | 'cambridgeFocus'>
+>
+
 export interface DataContextValue {
   schools: School[]
   students: Student[]
   sessions: SessionLog[]
+  /** Active (non-deleted) teacher-authored Tier 3 checks */
+  customDiagnostics: CustomDiagnosticCheck[]
+  addCustomDiagnostic: (input: CustomDiagnosticInput) => Promise<CustomDiagnosticCheck>
+  updateCustomDiagnostic: (id: string, patch: CustomDiagnosticPatch) => Promise<void>
+  deleteCustomDiagnostic: (id: string) => Promise<void>
+  /** Permanently remove the signed-in cloud notebook + Firebase Auth account */
+  deleteAccount: () => Promise<void>
   status: DataStatus
   /** Where data is being read from and saved to right now */
   backend: Backend
@@ -776,6 +886,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [schools, setSchools] = useState<School[]>(bootLocal.schools)
   const [students, setStudents] = useState<Student[]>(bootLocal.students)
   const [sessions, setSessions] = useState<SessionLog[]>(bootLocal.sessions)
+  const [customDiagnostics, setCustomDiagnostics] = useState<CustomDiagnosticCheck[]>(
+    bootLocal.customDiagnostics,
+  )
   const [notice, setNotice] = useState<string | null>(null)
   const [syncState, setSyncState] = useState<SyncStatus>('signed-out')
   const [syncIssue, setSyncIssue] = useState<FirebaseDiagnostic | null>(null)
@@ -791,6 +904,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const schoolsRef = useRef<School[]>(schools)
   const studentsRef = useRef<Student[]>(students)
   const sessionsRef = useRef<SessionLog[]>(sessions)
+  const customDiagnosticsRef = useRef<CustomDiagnosticCheck[]>(customDiagnostics)
   const guestEngagedRef = useRef<boolean>(hasStoredGuestData())
   const cloudUidRef = useRef<string | null>(null)
   const conflictContextRef = useRef<{
@@ -810,6 +924,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     sessionsRef.current = sessions
   }, [sessions])
+  useEffect(() => {
+    customDiagnosticsRef.current = customDiagnostics
+  }, [customDiagnostics])
 
   const markGuestTouched = useCallback(() => {
     if (backendRef.current === 'local') guestEngagedRef.current = true
@@ -941,6 +1058,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setSchools(local.schools)
         setStudents(local.students)
         setSessions(local.sessions)
+        setCustomDiagnostics(local.customDiagnostics)
         backendRef.current = 'local'
         setBackend('local')
       }
@@ -961,6 +1079,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSchools(local.schools)
     setStudents(local.students)
     setSessions(local.sessions)
+    setCustomDiagnostics(local.customDiagnostics)
     setCloudProfile(null)
     setNeedsProfile(false)
     setSyncState('signed-out')
@@ -974,8 +1093,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (backend !== 'local' || status !== 'ready') return
     if (!guestEngagedRef.current) return
-    saveGuestData({ schools, students, sessions })
-  }, [backend, status, schools, students, sessions])
+    saveGuestData({ schools, students, sessions, customDiagnostics })
+  }, [backend, status, schools, students, sessions, customDiagnostics])
 
   /* ---------------------------- online / offline --------------------------- */
   useEffect(() => {
@@ -1046,6 +1165,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const unsubscribers: Array<() => void> = []
 
     const latest: MigratableData = { groups: [], students: [], sessions: [] }
+    let latestCustom: CustomDiagnosticCheck[] = []
+    let customLoaded = false
     const loaded = { schools: false, students: false, sessions: false, user: false }
     const net: Record<CloudCollectionKey | 'user', { fromCache: boolean; pending: boolean }> = {
       schools: { fromCache: false, pending: false },
@@ -1053,6 +1174,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       sessions: { fromCache: false, pending: false },
       user: { fromCache: false, pending: false },
     }
+    let customNet = { fromCache: false, pending: false }
 
     const guestData: LocalData =
       backendRef.current === 'local'
@@ -1060,16 +1182,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
             schools: schoolsRef.current,
             students: studentsRef.current,
             sessions: sessionsRef.current,
+            customDiagnostics: customDiagnosticsRef.current,
           }
         : loadLocalData()
     const guestEngagedAtStart = guestEngagedRef.current
 
-    const getCloudData = () => dataFromMigratable(latest)
+    const getCloudData = (): LocalData => ({
+      ...dataFromMigratable(latest),
+      customDiagnostics: latestCustom,
+    })
 
     const applyData = (data: LocalData) => {
       setSchools(data.schools)
       setStudents(data.students)
       setSessions(data.sessions)
+      setCustomDiagnostics(data.customDiagnostics)
     }
     const applyCloud = () => applyData(getCloudData())
 
@@ -1090,17 +1217,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return
       }
       const allLoaded =
-        loaded.schools && loaded.students && loaded.sessions && loaded.user
+        loaded.schools && loaded.students && loaded.sessions && loaded.user && customLoaded
       const anyFromCache =
         net.schools.fromCache ||
         net.students.fromCache ||
         net.sessions.fromCache ||
-        net.user.fromCache
+        net.user.fromCache ||
+        customNet.fromCache
       const anyPending =
         net.schools.pending ||
         net.students.pending ||
         net.sessions.pending ||
-        net.user.pending
+        net.user.pending ||
+        customNet.pending
       if (!allLoaded) {
         setSyncState('syncing')
         return
@@ -1194,10 +1323,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     const maybeInitialDecision = () => {
       if (cancelled || resolved || applying || conflictOpen) return
-      if (!loaded.schools || !loaded.students || !loaded.sessions) return
+      if (!loaded.schools || !loaded.students || !loaded.sessions || !customLoaded) return
 
       const serverConfirmed =
-        !net.schools.fromCache && !net.students.fromCache && !net.sessions.fromCache
+        !net.schools.fromCache &&
+        !net.students.fromCache &&
+        !net.sessions.fromCache &&
+        !customNet.fromCache
 
       if (!serverConfirmed) {
         // Offline cache is still safe to display for an already-synced account.
@@ -1217,12 +1349,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const localCounts = guestEngagedAtStart
         ? dataCounts(guestData)
         : { groups: 0, students: 0, sessions: 0 }
-      const cloudEmpty = totalCount(cloudCounts) === 0
-      const localEmpty = totalCount(localCounts) === 0
+      const cloudEmpty =
+        totalCount(cloudCounts) === 0 &&
+        cloudData.customDiagnostics.filter((entry) => !entry.deleted).length === 0
+      const localEmpty =
+        totalCount(localCounts) === 0 &&
+        (guestEngagedAtStart
+          ? guestData.customDiagnostics.filter((entry) => !entry.deleted).length === 0
+          : true)
 
       if (localEmpty) {
         if (cloudEmpty) {
-          const source = guestEngagedAtStart ? guestData : createSeedData()
+          const source: LocalData = guestEngagedAtStart
+            ? guestData
+            : { ...createSeedData(), customDiagnostics: [] }
           void performUpload(source, {}).catch((error) => failSync(error))
           return
         }
@@ -1291,7 +1431,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
             pending: snapshot.metadata.hasPendingWrites,
           }
           if (dataChanged) read(snapshot)
-          if (loaded.schools && loaded.students && loaded.sessions) setStatus('ready')
+          if (loaded.schools && loaded.students && loaded.sessions && customLoaded) {
+            setStatus('ready')
+          }
           if (conflictOpen) {
             setConflict((previous) =>
               previous ? { ...previous, cloud: dataCounts(getCloudData()) } : previous,
@@ -1304,7 +1446,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
             !conflictOpen &&
             loaded.schools &&
             loaded.students &&
-            loaded.sessions
+            loaded.sessions &&
+            customLoaded
           ) {
             applyCloud()
           }
@@ -1333,6 +1476,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id: entry.id,
       }))
     })
+
+    const customUnsubscribe = onSnapshot(
+      collection(activeFb.db, 'users', uid, 'customDiagnostics'),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (cancelled) return
+        const dataChanged = !customLoaded || snapshot.docChanges().length > 0
+        customLoaded = true
+        customNet = {
+          fromCache: snapshot.metadata.fromCache,
+          pending: snapshot.metadata.hasPendingWrites,
+        }
+        if (dataChanged) {
+          latestCustom = snapshot.docs.map((entry) => ({
+            ...(entry.data() as Record<string, unknown>),
+            id: entry.id,
+          })) as unknown as CustomDiagnosticCheck[]
+        }
+        if (loaded.schools && loaded.students && loaded.sessions && customLoaded) {
+          setStatus('ready')
+        }
+        maybeInitialDecision()
+        if (
+          resolved &&
+          !applying &&
+          !conflictOpen &&
+          loaded.schools &&
+          loaded.students &&
+          loaded.sessions &&
+          customLoaded
+        ) {
+          applyCloud()
+        }
+        refreshSyncState()
+      },
+      (error) => handleSnapshotError(error),
+    )
+    unsubscribers.push(customUnsubscribe)
 
     const userUnsubscribe = onSnapshot(
       doc(activeFb.db, 'users', uid),
@@ -1398,6 +1579,130 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const signOutUser = useCallback(async (): Promise<void> => {
     await signOutCloud()
   }, [])
+
+  /* ---------------------- Custom Tier 3 Can-Do checks --------------------- */
+  const addCustomDiagnostic = useCallback(
+    async (input: CustomDiagnosticInput): Promise<CustomDiagnosticCheck> => {
+      markGuestTouched()
+      const labelEn = input.labelEn.replace(/\s+/g, ' ').trim().slice(0, 240)
+      if (!labelEn) throw new Error('Write a short Can-Do statement first.')
+      const labelMy = input.labelMy?.trim().slice(0, 240)
+      const now = new Date().toISOString()
+      const record: CustomDiagnosticCheck = {
+        id: newId(),
+        subskillId: input.subskillId,
+        skill: input.skill,
+        labelEn,
+        ...(labelMy ? { labelMy } : {}),
+        cambridgeFocus: input.cambridgeFocus ?? 'communicative',
+        enabled: true,
+        createdAt: now,
+        updatedAt: now,
+      }
+      setCustomDiagnostics((previous) => [...previous, record])
+      if (backendRef.current === 'cloud') {
+        try {
+          const fb = getFirebase()
+          if (!fb) throw new Error('Firebase is not configured.')
+          const uid = fb.auth.currentUser?.uid
+          if (!uid) throw new Error('Not signed in.')
+          const { id, ...data } = record
+          await setDoc(
+            doc(fb.db, 'users', uid, 'customDiagnostics', id),
+            withOwnerId(fb, compact(data) as Record<string, unknown>),
+          )
+        } catch (error) {
+          setCustomDiagnostics((previous) => previous.filter((entry) => entry.id !== record.id))
+          throw error
+        }
+      }
+      return record
+    },
+    [markGuestTouched],
+  )
+
+  const updateCustomDiagnostic = useCallback(
+    async (id: string, patch: CustomDiagnosticPatch): Promise<void> => {
+      markGuestTouched()
+      const existing = customDiagnosticsRef.current.find((entry) => entry.id === id)
+      if (!existing) throw new Error('That custom check no longer exists.')
+      const next: CustomDiagnosticCheck = { ...existing, updatedAt: new Date().toISOString() }
+      if ('labelEn' in patch) {
+        const labelEn = (patch.labelEn ?? '').replace(/\s+/g, ' ').trim().slice(0, 240)
+        if (!labelEn) throw new Error('Write a short Can-Do statement first.')
+        next.labelEn = labelEn
+      }
+      if ('labelMy' in patch) {
+        const labelMy = patch.labelMy?.trim().slice(0, 240)
+        if (labelMy) next.labelMy = labelMy
+        else delete next.labelMy
+      }
+      if ('enabled' in patch && typeof patch.enabled === 'boolean') {
+        next.enabled = patch.enabled
+      }
+      if ('cambridgeFocus' in patch && patch.cambridgeFocus) {
+        next.cambridgeFocus = patch.cambridgeFocus
+      }
+      setCustomDiagnostics((previous) =>
+        previous.map((entry) => (entry.id === id ? next : entry)),
+      )
+      if (backendRef.current === 'cloud') {
+        try {
+          const fb = getFirebase()
+          if (!fb) throw new Error('Firebase is not configured.')
+          const uid = fb.auth.currentUser?.uid
+          if (!uid) throw new Error('Not signed in.')
+          const { id: recordId, ...data } = next
+          await setDoc(
+            doc(fb.db, 'users', uid, 'customDiagnostics', recordId),
+            withOwnerId(fb, compact(data) as Record<string, unknown>),
+          )
+        } catch (error) {
+          setCustomDiagnostics((previous) =>
+            previous.map((entry) => (entry.id === id ? existing : entry)),
+          )
+          throw error
+        }
+      }
+    },
+    [markGuestTouched],
+  )
+
+  const deleteCustomDiagnostic = useCallback(
+    async (id: string): Promise<void> => {
+      markGuestTouched()
+      const existing = customDiagnosticsRef.current.find((entry) => entry.id === id)
+      if (!existing) return
+      const next: CustomDiagnosticCheck = {
+        ...existing,
+        enabled: false,
+        deleted: true,
+        updatedAt: new Date().toISOString(),
+      }
+      setCustomDiagnostics((previous) =>
+        previous.map((entry) => (entry.id === id ? next : entry)),
+      )
+      if (backendRef.current === 'cloud') {
+        try {
+          const fb = getFirebase()
+          if (!fb) throw new Error('Firebase is not configured.')
+          const uid = fb.auth.currentUser?.uid
+          if (!uid) throw new Error('Not signed in.')
+          const { id: recordId, ...data } = next
+          await setDoc(
+            doc(fb.db, 'users', uid, 'customDiagnostics', recordId),
+            withOwnerId(fb, compact(data) as Record<string, unknown>),
+          )
+        } catch (error) {
+          setCustomDiagnostics((previous) =>
+            previous.map((entry) => (entry.id === id ? existing : entry)),
+          )
+          throw error
+        }
+      }
+    },
+    [markGuestTouched],
+  )
 
   const createCloudProfile = useCallback(
     async (input: ProfileInput): Promise<void> => {
@@ -1920,7 +2225,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const resetSampleData = useCallback(async (): Promise<void> => {
     markGuestTouched()
-    const seed = createSeedData()
+    const seed: LocalData = { ...createSeedData(), customDiagnostics: [] }
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
       if (!fb) throw new Error('Firebase is not configured.')
@@ -1992,6 +2297,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
               failedCollections.push(name)
             }
           }
+          try {
+            const nested = await getDocs(
+              collection(fb.db, 'users', uid, 'customDiagnostics'),
+            )
+            if (!nested.empty) {
+              const batch = writeBatch(fb.db)
+              nested.docs.slice(0, 400).forEach((entry) => batch.delete(entry.ref))
+              await batch.commit()
+            }
+          } catch (error) {
+            console.warn('SayarLog: could not clear custom diagnostics.', error)
+            failedCollections.push('customDiagnostics')
+          }
         }
       }
     }
@@ -2008,9 +2326,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setSchools([])
     setStudents([])
     setSessions([])
+    setCustomDiagnostics([])
 
     return { cloudSynced: failedCollections.length === 0, failedCollections }
   }, [clearCloudCollection])
+
+  const deleteAccount = useCallback(async (): Promise<void> => {
+    const uid = authUser?.uid
+    if (!uid) throw new Error('Sign in to delete your account.')
+    const fb = getFirebase()
+    if (!fb) throw new Error('Firebase is not configured.')
+    for (const name of [SCHOOLS_COLLECTION, 'students', 'sessions']) {
+      await clearCloudCollection(fb, name, uid)
+    }
+    const nested = await getDocs(collection(fb.db, 'users', uid, 'customDiagnostics'))
+    for (let index = 0; index < nested.docs.length; index += 400) {
+      const batch = writeBatch(fb.db)
+      nested.docs.slice(index, index + 400).forEach((entry) => batch.delete(entry.ref))
+      await batch.commit()
+    }
+    await deleteDoc(doc(fb.db, 'users', uid))
+    await deleteCloudAccount()
+    try {
+      window.localStorage.removeItem(STORAGE_KEY)
+      window.localStorage.removeItem(LEGACY_CALENDAR_KEY)
+      window.localStorage.removeItem('sayarlog:prefs:v1')
+      window.localStorage.removeItem('sayarlog:theme')
+      window.localStorage.removeItem('sayarlog:cue-bank:v1')
+      window.localStorage.removeItem('sayarlog:session-draft:v1')
+    } catch (error) {
+      console.warn('SayarLog: could not clear local cache after deleting the account.', error)
+    }
+    guestEngagedRef.current = false
+    setSchools([])
+    setStudents([])
+    setSessions([])
+    setCustomDiagnostics([])
+  }, [authUser, clearCloudCollection])
 
   const dismissNotice = useCallback(() => setNotice(null), [])
 
@@ -2100,6 +2452,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       schools: schoolsRef.current,
       students: studentsRef.current,
       sessions: sessionsRef.current,
+      customDiagnostics: customDiagnosticsRef.current.filter((entry) => !entry.deleted),
     }
     try {
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
@@ -2123,6 +2476,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       schools,
       students,
       sessions,
+      customDiagnostics: customDiagnostics.filter((entry) => !entry.deleted),
+      addCustomDiagnostic,
+      updateCustomDiagnostic,
+      deleteCustomDiagnostic,
+      deleteAccount,
       status,
       backend,
       cloudConfigured,
@@ -2164,6 +2522,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       schools,
       students,
       sessions,
+      customDiagnostics,
+      addCustomDiagnostic,
+      updateCustomDiagnostic,
+      deleteCustomDiagnostic,
+      deleteAccount,
       status,
       backend,
       cloudConfigured,

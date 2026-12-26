@@ -45,6 +45,39 @@ export type Theme = ColorMode
 export type Density = 'comfortable' | 'compact'
 export type MotionPreference = 'system' | 'on' | 'off'
 
+/* ----------------------- festivals & custom diagnostics ------------------ */
+
+export const FESTIVAL_IDS = [
+  'christmas',
+  'newyear',
+  'valentine',
+  'thadingyut',
+  'thingyan',
+  'teachersday',
+] as const
+export type FestivalId = (typeof FESTIVAL_IDS)[number]
+/** Auto-detect by calendar date, off everywhere, or manually preview/override one festival. */
+export type FestivalPreference = 'auto' | 'off' | FestivalId
+
+/** A teacher-authored Tier 3 check that lives beside a Cambridge sub-skill. */
+export interface CustomDiagnosticCheck {
+  id: string
+  /** Canonical Cambridge sub-skill id this check belongs to */
+  subskillId: string
+  skill: Skill
+  labelEn: string
+  /** Optional Burmese label shown in Burmese share/report views */
+  labelMy?: string
+  /** Defaults to communicative when omitted */
+  cambridgeFocus?: 'communicative' | 'discourse' | 'pronunciation' | 'language-control'
+  /** Disabled checks stay saved but are hidden from the active checklist */
+  enabled: boolean
+  /** Tombstone — kept in sync merges so a delete on one device cannot be resurrected */
+  deleted?: boolean
+  createdAt: string
+  updatedAt?: string
+}
+
 /* ------------------------------- attendance ------------------------------ */
 
 export const ATTENDANCE_STATUSES = ['present', 'late', 'excused', 'absent'] as const

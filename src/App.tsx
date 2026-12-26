@@ -2,7 +2,9 @@ import { useEffect, useRef, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
+import { BottomNav } from './components/BottomNav'
 import { ConflictDialog } from './components/ConflictDialog'
+import { FestivalOverlay } from './components/FestivalOverlay'
 import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
 import { PreferencesProvider, usePreferences } from './lib/preferences'
@@ -30,6 +32,7 @@ function AppShell() {
   return (
     <div className="flex min-h-screen flex-col">
       <TopBar />
+      <FestivalOverlay />
 
       <div className="mx-auto w-full max-w-6xl px-4 pt-5 empty:hidden sm:px-6 lg:px-8">
         <AnimatePresence>
@@ -37,7 +40,7 @@ function AppShell() {
         </AnimatePresence>
       </div>
 
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
+      <main className="app-main mx-auto w-full max-w-6xl flex-1 px-4 py-7 sm:px-6 sm:py-9 lg:px-8">
         <AnimatePresence mode="wait" initial={false}>
           <Routes location={location} key={location.pathname}>
             <Route path="/" element={<DashboardPage />} />
@@ -53,8 +56,9 @@ function AppShell() {
       </main>
 
       <ConflictDialog />
+      <BottomNav />
 
-      <footer className="mx-auto w-full max-w-6xl px-4 pb-7 sm:px-6 lg:px-8">
+      <footer className="app-footer mx-auto w-full max-w-6xl px-4 pb-7 sm:px-6 lg:px-8">
         <div className="flex flex-col items-center justify-between gap-2 border-t border-line pt-5 text-[11.5px] text-ink-mute sm:flex-row">
           <p className="flex items-center gap-2 text-center sm:text-left">
             <LogoMark className="h-4 w-4" />

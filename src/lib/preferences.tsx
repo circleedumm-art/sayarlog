@@ -10,9 +10,11 @@ import {
 import {
   COLOR_MODES,
   DEFAULT_SCHOOL_TAGS,
+  FESTIVAL_IDS,
   THEME_IDS,
   type ColorMode,
   type Density,
+  type FestivalPreference,
   type MotionPreference,
   type SchoolTag,
   type ThemeId,
@@ -36,6 +38,8 @@ export interface Preferences {
   teacherName: string
   /** Customizable school tags (label + emoji) stored on this device */
   schoolTags: SchoolTag[]
+  /** Seasonal festival overlay: auto by date, off, or preview/override a festival */
+  festivalMode: FestivalPreference
 }
 
 export const DEFAULT_TEACHER_NAME = 'Sayar Peter'
@@ -50,6 +54,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   myanmarFont: '',
   teacherName: DEFAULT_TEACHER_NAME,
   schoolTags: [...DEFAULT_SCHOOL_TAGS],
+  festivalMode: 'auto',
 }
 
 const DEFAULT_MYANMAR_STACK =
@@ -64,6 +69,13 @@ function cleanThemeId(value: unknown): ThemeId | null {
   return typeof value === 'string' && (THEME_IDS as readonly string[]).includes(value)
     ? (value as ThemeId)
     : null
+}
+
+function cleanFestivalMode(value: unknown): FestivalPreference {
+  if (value === 'auto' || value === 'off') return value
+  return typeof value === 'string' && (FESTIVAL_IDS as readonly string[]).includes(value)
+    ? (value as FestivalPreference)
+    : 'auto'
 }
 
 function cleanColorMode(value: unknown): ColorMode | null {
@@ -136,6 +148,7 @@ function readPreferences(): Preferences {
       myanmarFont: cleanFontFamily(parsed.myanmarFont),
       teacherName: cleanTeacherName(parsed.teacherName),
       schoolTags: cleanSchoolTags(parsed.schoolTags),
+      festivalMode: cleanFestivalMode(parsed.festivalMode),
     }
   } catch {
     return fallback
@@ -217,6 +230,7 @@ export interface PreferencesContextValue extends Preferences {
   setMyanmarFont: (family: string) => void
   setTeacherName: (name: string) => void
   setSchoolTags: (tags: SchoolTag[]) => void
+  setFestivalMode: (mode: FestivalPreference) => void
   /** Play a confirmation chime when sound effects are enabled */
   chime: (name: SoundName) => void
 }
@@ -302,6 +316,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setMyanmarFont: (family) => update({ myanmarFont: cleanFontFamily(family) }),
       setTeacherName: (name) => update({ teacherName: cleanTeacherName(name) }),
       setSchoolTags: (tags) => update({ schoolTags: cleanSchoolTags(tags) }),
+      setFestivalMode: (festivalMode) => update({ festivalMode: cleanFestivalMode(festivalMode) }),
       chime,
     }),
     [preferences, motionEnabled, systemReducedMotion, update, chime],

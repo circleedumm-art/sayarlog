@@ -8,7 +8,14 @@ import {
   skillLabel,
   type ShareLang,
 } from '../lib/i18n'
-import type { AttendanceStatus, HomeworkStatus, Skill, Student, SchoolTag } from '../types'
+import type {
+  AttendanceStatus,
+  CustomDiagnosticCheck,
+  HomeworkStatus,
+  Skill,
+  Student,
+  SchoolTag,
+} from '../types'
 
 export const REPORT_SKILL_COLORS: Record<Skill, string> = {
   Speaking: '#b4604e',
@@ -53,6 +60,8 @@ export interface OverallReportCardProps {
   selectedSubskills?: string[]
   /** Tier 3 diagnostic check ids flagged across the report's sessions */
   flaggedDiagnosticIds?: string[]
+  /** Teacher-authored Tier 3 checks used to resolve labels/focus */
+  customDiagnostics?: CustomDiagnosticCheck[]
 }
 
 export interface DailyReportCardProps {
@@ -81,6 +90,8 @@ export interface DailyReportCardProps {
   selectedSubskills?: string[]
   /** Tier 3 diagnostic check ids flagged for this session */
   flaggedDiagnosticIds?: string[]
+  /** Teacher-authored Tier 3 checks used to resolve labels/focus */
+  customDiagnostics?: CustomDiagnosticCheck[]
 }
 
 export type ReportCardProps = OverallReportCardProps | DailyReportCardProps
@@ -462,6 +473,7 @@ function NotesAndFlags({
   includeFlags,
   flaggedErrors,
   flaggedDiagnosticIds = [],
+  customDiagnostics = [],
   accent = false,
 }: {
   copy: (typeof REPORT_COPY)[ShareLang]
@@ -471,6 +483,7 @@ function NotesAndFlags({
   includeFlags: boolean
   flaggedErrors: string[]
   flaggedDiagnosticIds?: string[]
+  customDiagnostics?: CustomDiagnosticCheck[]
   accent?: boolean
 }) {
   const showNotes = includeNotes && Boolean(notes)
@@ -557,7 +570,11 @@ function NotesAndFlags({
               <div style={{ marginTop: 7, display: 'grid', gap: 5 }}>
                 {flaggedDiagnosticIds.map((id) => {
                   const entry = getDiagnosticCheck(id)
-                  const focus = entry ? copy.focusLabels[entry.check.cambridgeFocus] : null
+                  const custom = customDiagnostics.find(
+                    (item) => item.id === id && !item.deleted,
+                  )
+                  const focusKey = entry?.check.cambridgeFocus ?? custom?.cambridgeFocus
+                  const focus = focusKey ? copy.focusLabels[focusKey] : null
                   return (
                     <div
                       key={id}
@@ -580,7 +597,7 @@ function NotesAndFlags({
                           flexShrink: 0,
                         }}
                       />
-                      <span>{diagnosticLabel(id, lang)}</span>
+                      <span>{diagnosticLabel(id, lang, customDiagnostics)}</span>
                       {focus ? (
                         <span
                           style={{
@@ -1018,6 +1035,7 @@ function OverallBody(props: OverallReportCardProps) {
         includeFlags={props.includeFlags}
         flaggedErrors={props.flaggedErrors}
         flaggedDiagnosticIds={props.flaggedDiagnosticIds}
+        customDiagnostics={props.customDiagnostics}
       />
     </>
   )
@@ -1250,6 +1268,7 @@ function DailyBody(props: DailyReportCardProps) {
         includeFlags={props.includeFlags}
         flaggedErrors={props.flaggedErrors}
         flaggedDiagnosticIds={props.flaggedDiagnosticIds}
+        customDiagnostics={props.customDiagnostics}
         accent
       />
     </>

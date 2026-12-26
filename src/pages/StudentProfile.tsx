@@ -153,7 +153,7 @@ export function StudentProfilePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { students, schools, sessions, status, updateStudent } = useData()
+  const { students, schools, sessions, status, updateStudent, customDiagnostics } = useData()
   const { palette, theme } = useTheme()
   const { chime, myanmarFont, teacherName, schoolTags, motionEnabled } = usePreferences()
   const shareCardRef = useRef<HTMLDivElement>(null)
@@ -1974,6 +1974,7 @@ export function StudentProfilePage() {
                     flaggedErrors={overallFlaggedErrors}
                     selectedSubskills={overallSelectedSubskills}
                     flaggedDiagnosticIds={overallFlaggedDiagnostics}
+                    customDiagnostics={customDiagnostics}
                   />
                 ) : (
                   <ReportCard
@@ -2006,6 +2007,7 @@ export function StudentProfilePage() {
                     flaggedErrors={dailySession?.flaggedErrors ?? []}
                     selectedSubskills={dailySelectedSubskills}
                     flaggedDiagnosticIds={dailySession?.flaggedDiagnosticIds ?? []}
+                    customDiagnostics={customDiagnostics}
                   />
                 )}
                 </motion.div>

@@ -123,7 +123,7 @@ export function TopBar() {
 
         <nav
           aria-label="Primary"
-          className="no-scrollbar mx-auto flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-line bg-nav p-1 backdrop-blur-md"
+          className="desktop-primary-nav no-scrollbar mx-auto flex min-w-0 shrink items-center gap-0.5 overflow-x-auto rounded-full border border-line bg-nav p-1 backdrop-blur-md"
         >
           {NAV_ITEMS.map((item) => {
             const active = item.isActive(pathname)
