@@ -83,7 +83,6 @@ export interface DailyReportCardProps {
   homework?: string
   homeworkItems?: ReportHomeworkItem[]
   nextClassCue?: string
-  nextLessonTopic?: string
   notes?: string
   flaggedErrors: string[]
   /** Tier 2 sub-skill ids selected for this session */
@@ -1237,19 +1236,6 @@ function DailyBody(props: DailyReportCardProps) {
             }}
           >
             {props.nextClassCue || copy.daily.noCue}
-          </p>
-          <p
-            style={{
-              margin: '10px 0 0',
-              paddingTop: 9,
-              borderTop: '1px solid rgba(94,109,184,0.16)',
-              fontSize: 11.5,
-              color: '#5c5578',
-              ...safeType(props.lang, 1.5, '0.06em'),
-            }}
-          >
-            <span style={{ fontWeight: 700 }}>{copy.daily.nextLesson}: </span>
-            {props.nextLessonTopic || copy.daily.noNextLesson}
           </p>
         </div>
       </div>

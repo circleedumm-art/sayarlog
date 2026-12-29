@@ -1,12 +1,18 @@
 import {
   ATTENDANCE_STATUSES,
+  HOMEWORK_OUTCOMES,
+  SESSION_EMOTIONS,
   SKILLS,
   TRAFFIC_LIGHTS,
   type AttendanceStatus,
   type ClassSource,
   type ConfidencePulse,
   type HesitationLevel,
+  type HomeworkOutcome,
   type PinnedCheck,
+  type PreviousHomeworkFeedback,
+  type SessionEmotion,
+  type SessionTopicBlock,
   type Skill,
   type TrafficLight,
 } from '../types'
@@ -48,15 +54,23 @@ export interface StudentSessionDraft {
   reflectionMode: LogReflectionMode
   confidencePulse?: ConfidencePulse
   pinnedChecks?: PinnedCheck[]
+  topicBlocks?: SessionTopicBlock[]
+  emotion?: SessionEmotion
+  previousHomeworkFeedback?: PreviousHomeworkFeedback[]
 }
 
 export type StudentSessionDraftInput = Omit<StudentSessionDraft, 'version' | 'savedAt'>
 
 const KEY_PREFIX = 'sayarlog:log-draft:v1:'
+const EDIT_KEY_PREFIX = 'sayarlog:log-edit-draft:v1:'
 const REFLECTION_MODES: readonly LogReflectionMode[] = ['quick', 'private', 'telegram']
 
 export function studentDraftKey(studentId: string): string {
   return `${KEY_PREFIX}${studentId}`
+}
+
+export function editSessionDraftKey(sessionId: string): string {
+  return `${EDIT_KEY_PREFIX}${sessionId}`
 }
 
 function text(value: unknown, fallback = ''): string {
@@ -108,10 +122,51 @@ function sanitizeDrafts(raw: unknown): Partial<LogDraftBySkill> {
   return result
 }
 
-export function readStudentSessionDraft(studentId: string): StudentSessionDraft | null {
-  if (!studentId) return null
+function sanitizeTopicBlocks(raw: unknown): SessionTopicBlock[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const blocks: SessionTopicBlock[] = []
+  ;(raw as unknown[]).forEach((entry, index) => {
+    if (!entry || typeof entry !== 'object') return
+    const item = entry as Record<string, unknown>
+    const title = text(item.title)
+    const focus = text(item.focus)
+    const notes = text(item.notes)
+    if (!title.trim() && !focus.trim() && !notes.trim()) return
+    const id = text(item.id) || `block-${index + 1}`
+    const block: SessionTopicBlock = { id, title, focus, notes }
+    if (typeof item.skill === 'string' && SKILLS.includes(item.skill as Skill)) {
+      block.skill = item.skill as Skill
+    }
+    if (typeof item.cefr === 'string' && item.cefr) block.cefr = item.cefr as SessionTopicBlock['cefr']
+    blocks.push(block)
+  })
+  return blocks.length > 0 ? blocks : undefined
+}
+
+function sanitizePreviousHomeworkFeedback(raw: unknown): PreviousHomeworkFeedback[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const items: PreviousHomeworkFeedback[] = []
+  ;(raw as unknown[]).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return
+    const item = entry as Record<string, unknown>
+    const title = text(item.title)
+    if (!title.trim()) return
+    const outcome = HOMEWORK_OUTCOMES.includes(item.outcome as HomeworkOutcome)
+      ? (item.outcome as HomeworkOutcome)
+      : 'missing'
+    const feedback: PreviousHomeworkFeedback = { title, outcome }
+    if (typeof item.homeworkId === 'string' && item.homeworkId) feedback.homeworkId = item.homeworkId
+    if (typeof item.grade === 'string' && item.grade) feedback.grade = item.grade
+    if (typeof item.comment === 'string' && item.comment) feedback.comment = item.comment
+    items.push(feedback)
+  })
+  return items.length > 0 ? items : undefined
+}
+
+function readDraftByKey(key: string): StudentSessionDraft | null {
+  if (!key) return null
   try {
-    const raw = window.localStorage.getItem(studentDraftKey(studentId))
+    const raw = window.localStorage.getItem(key)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Record<string, unknown> | null
     if (!parsed || typeof parsed !== 'object' || parsed.version !== 1) return null
@@ -176,6 +231,14 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       })
     }
 
+    const topicBlocks = sanitizeTopicBlocks(parsed.topicBlocks)
+    const emotion = SESSION_EMOTIONS.includes(parsed.emotion as SessionEmotion)
+      ? (parsed.emotion as SessionEmotion)
+      : undefined
+    const previousHomeworkFeedback = sanitizePreviousHomeworkFeedback(
+      parsed.previousHomeworkFeedback,
+    )
+
     return {
       version: 1,
       savedAt,
@@ -199,9 +262,43 @@ export function readStudentSessionDraft(studentId: string): StudentSessionDraft 
       reflectionMode,
       ...(confidencePulse ? { confidencePulse } : {}),
       ...(pinnedChecks.length > 0 ? { pinnedChecks } : {}),
+      ...(topicBlocks ? { topicBlocks } : {}),
+      ...(emotion ? { emotion } : {}),
+      ...(previousHomeworkFeedback ? { previousHomeworkFeedback } : {}),
     }
   } catch {
     return null
+  }
+}
+
+export function readStudentSessionDraft(studentId: string): StudentSessionDraft | null {
+  return readDraftByKey(studentDraftKey(studentId))
+}
+
+export function readEditSessionDraft(sessionId: string): StudentSessionDraft | null {
+  return readDraftByKey(editSessionDraftKey(sessionId))
+}
+
+function writeDraftByKey(key: string, draft: StudentSessionDraftInput): void {
+  if (!key) return
+  try {
+    const payload: StudentSessionDraft = {
+      version: 1,
+      ...draft,
+      savedAt: new Date().toISOString(),
+    }
+    window.localStorage.setItem(key, JSON.stringify(payload))
+  } catch {
+    // Storage may be full or unavailable — drafting is best-effort.
+  }
+}
+
+function clearDraftByKey(key: string): void {
+  if (!key) return
+  try {
+    window.localStorage.removeItem(key)
+  } catch {
+    // ignore
   }
 }
 
@@ -209,26 +306,22 @@ export function writeStudentSessionDraft(
   studentId: string,
   draft: StudentSessionDraftInput,
 ): void {
-  if (!studentId) return
-  try {
-    const payload: StudentSessionDraft = {
-      version: 1,
-      ...draft,
-      savedAt: new Date().toISOString(),
-    }
-    window.localStorage.setItem(studentDraftKey(studentId), JSON.stringify(payload))
-  } catch {
-    // Storage may be full or unavailable — drafting is best-effort.
-  }
+  writeDraftByKey(studentDraftKey(studentId), draft)
 }
 
 export function clearStudentSessionDraft(studentId: string): void {
-  if (!studentId) return
-  try {
-    window.localStorage.removeItem(studentDraftKey(studentId))
-  } catch {
-    // ignore
-  }
+  clearDraftByKey(studentDraftKey(studentId))
+}
+
+export function writeEditSessionDraft(
+  sessionId: string,
+  draft: StudentSessionDraftInput,
+): void {
+  writeDraftByKey(editSessionDraftKey(sessionId), draft)
+}
+
+export function clearEditSessionDraft(sessionId: string): void {
+  clearDraftByKey(editSessionDraftKey(sessionId))
 }
 
 /** Only treat a draft as worth recovering once the teacher has entered something. */
@@ -248,6 +341,8 @@ export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean
   if (draft.attendance !== 'present') return true
   if (draft.confidencePulse) return true
   if ((draft.pinnedChecks?.length ?? 0) > 0) return true
+  if (draft.emotion) return true
+  if ((draft.topicBlocks?.length ?? 0) > 0) return true
   if (Object.values(draft.skillNotes).some((value) => typeof value === 'string' && value.trim())) {
     return true
   }

@@ -44,13 +44,18 @@ import {
 } from '../data/cefr'
 import {
   ATTENDANCE_STATUSES,
+  SESSION_EMOTIONS,
   type AttendanceStatus,
   type CEFRLevel,
   type ClassSource,
+  type HomeworkOutcome,
   type HomeworkRecord,
   type PinnedCheck,
-  type Skill,
+  type PreviousHomeworkFeedback,
+  type SessionEmotion,
   type SessionLog,
+  type SessionTopicBlock,
+  type Skill,
   type Student,
   type SubskillCheck,
   type SubSkillPreset,
@@ -84,9 +89,12 @@ import { DEFAULT_FOCUS_SKILLS, effectiveStudentSource, resolveSchoolTag, sourceH
 import { skillStyle } from '../data/skills'
 import { mergeCueBank, readCueBank, rememberCue } from '../lib/cueBank'
 import {
+  clearEditSessionDraft,
   clearStudentSessionDraft,
   hasSessionDraftContent,
+  readEditSessionDraft,
   readStudentSessionDraft,
+  writeEditSessionDraft,
   writeStudentSessionDraft,
   type LogReflectionMode,
   type StudentSessionDraftInput,
@@ -99,6 +107,7 @@ import {
 } from '../lib/homework'
 import { suggestNextTopic } from '../lib/nextTopicSuggestion'
 import {
+  FEATURE_COPY,
   RECAP_LABELS,
   REPORT_COPY,
   SHARE_LANG_LABELS,
@@ -129,12 +138,14 @@ import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
 import { PostClassReflectionDeck } from '../components/PostClassReflectionDeck'
+import { PreviousHomeworkFeedbackSection } from '../components/PreviousHomeworkFeedbackSection'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { SkillChecklistSection } from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
 import { SourceBadge } from '../components/SourceBadge'
 import { SwipeRow } from '../components/SwipeRow'
+import { TopicBlocksEditor } from '../components/TopicBlocksEditor'
 import {
   TrafficLightControl,
   TrafficLightCounts,
@@ -203,6 +214,217 @@ const CATCH_CHIPS: readonly string[] = [
 
 const CATCH_PREFIX = 'Catch of the class'
 
+function legacyTopicBlock(session: SessionLog): SessionTopicBlock[] {
+  const title = session.lessonTopic?.trim()
+  if (!title) return []
+  return [
+    {
+      id: `legacy-topic-${session.id}`,
+      title,
+      focus: '',
+      notes: '',
+    },
+  ]
+}
+
+/** Rebuild checklist drafts from a saved session so every rating is editable. */
+function draftsFromSession(session: SessionLog, band: ReturnType<typeof bandForLevel>): DraftBySkill {
+  const base = createAllSkillDrafts(band)
+  const checksBySkill = new Map<Skill, SubskillCheck[]>()
+  ;(session.subskillChecks ?? []).forEach((check) => {
+    const list = checksBySkill.get(check.skill) ?? []
+    list.push(check)
+    checksBySkill.set(check.skill, list)
+  })
+  return SKILLS.reduce((acc, skill) => {
+    const baseItems = base[skill]
+    const checks = checksBySkill.get(skill) ?? []
+    if (checks.length === 0) {
+      acc[skill] = baseItems
+      return acc
+    }
+    const items: SubskillDraftItem[] = baseItems.map((item) => {
+      const match = checks.find(
+        (check) =>
+          check.id === item.id ||
+          check.label.trim().toLowerCase() === item.label.trim().toLowerCase(),
+      )
+      return match
+        ? {
+            ...item,
+            checked: true,
+            rating: match.rating,
+            label: match.label || item.label,
+            prompt: match.prompt || item.prompt,
+          }
+        : item
+    })
+    checks.forEach((check) => {
+      const exists = items.some(
+        (item) =>
+          item.id === check.id ||
+          item.label.trim().toLowerCase() === check.label.trim().toLowerCase(),
+      )
+      if (exists) return
+      items.push({
+        id: check.id,
+        label: check.label,
+        prompt: check.prompt,
+        guidance: 'Restored from this saved session.',
+        checked: true,
+        rating: check.rating,
+        origin: 'custom',
+      })
+    })
+    acc[skill] = items
+    return acc
+  }, {} as DraftBySkill)
+}
+
+function defaultHomeworkOutcome(record: HomeworkRecord): HomeworkOutcome {
+  if (record.status === 'reviewed') return 'completed'
+  if (record.status === 'submitted') return 'partial'
+  return 'missing'
+}
+
+/** Build initial previous-homework grading rows for a learner. */
+function deriveHomeworkFeedbackRows(student: Student | undefined): PreviousHomeworkFeedback[] {
+  if (!student) return []
+  const records = [...(student.homework ?? [])].sort((a, b) => {
+    const due = b.dueDate.localeCompare(a.dueDate)
+    return due !== 0 ? due : b.createdAt.localeCompare(a.createdAt)
+  })
+  const unreviewed = records.filter((record) => record.status !== 'reviewed')
+  const chosen = (unreviewed.length > 0 ? unreviewed : records).slice(0, 5)
+  return chosen.map((record) => ({
+    homeworkId: record.id,
+    title: record.title,
+    outcome: defaultHomeworkOutcome(record),
+    ...(record.scoreOrGrade ? { grade: record.scoreOrGrade } : {}),
+    ...(record.teacherFeedback?.en ? { comment: record.teacherFeedback.en } : {}),
+  }))
+}
+
+function buildEditSource(session: SessionLog, student: Student | undefined): StudentSessionDraftInput {
+  const band = bandForLevel(session.level)
+  const selectedSkills = SKILLS.filter((skill) => skillsForSession(session).includes(skill))
+  const flagged = session.flaggedDiagnosticIds ?? []
+  return {
+    date: session.date,
+    duration: String(session.durationMin),
+    attendance: session.attendance,
+    source: session.source,
+    selectedSkills,
+    selectedSubskills: session.selectedSubskills ?? [],
+    drafts: draftsFromSession(session, band),
+    flaggedDiagnosticIds: flagged,
+    checkedDiagnosticIds: flagged,
+    lessonTopic: session.lessonTopic ?? '',
+    nextLessonTopic: session.nextLessonTopic ?? '',
+    task: session.task ?? '',
+    notes: session.notes ?? '',
+    skillNotes: session.skillNotes ?? {},
+    homeworkNote: session.homeworkNote ?? '',
+    nextClassCue: session.nextClassCue ?? '',
+    flaggedErrors: session.flaggedErrors ?? [],
+    reflectionMode: 'quick',
+    ...(session.confidencePulse ? { confidencePulse: session.confidencePulse } : {}),
+    ...(session.pinnedChecks && session.pinnedChecks.length > 0
+      ? { pinnedChecks: session.pinnedChecks }
+      : {}),
+    ...(session.topicBlocks && session.topicBlocks.length > 0
+      ? { topicBlocks: session.topicBlocks }
+      : { topicBlocks: legacyTopicBlock(session) }),
+    ...(session.emotion ? { emotion: session.emotion } : {}),
+    previousHomeworkFeedback:
+      session.previousHomeworkFeedback ?? deriveHomeworkFeedbackRows(student),
+  }
+}
+
+function cleanTopicBlocks(blocks: SessionTopicBlock[]): SessionTopicBlock[] {
+  return blocks
+    .map((block) => ({
+      id: block.id,
+      title: block.title.trim(),
+      focus: block.focus.trim(),
+      notes: block.notes.trim(),
+      ...(block.skill ? { skill: block.skill } : {}),
+      ...(block.cefr ? { cefr: block.cefr } : {}),
+    }))
+    .filter((block) => block.title || block.focus || block.notes)
+}
+
+function cleanHomeworkFeedback(rows: PreviousHomeworkFeedback[]): PreviousHomeworkFeedback[] {
+  return rows
+    .map((row) => ({
+      ...(row.homeworkId ? { homeworkId: row.homeworkId } : {}),
+      title: row.title.trim(),
+      outcome: row.outcome,
+      ...(row.grade?.trim() ? { grade: row.grade.trim() } : {}),
+      ...(row.comment?.trim() ? { comment: row.comment.trim() } : {}),
+    }))
+    .filter((row) => row.title.length > 0)
+}
+
+/**
+ * Map prior-homework grading rows onto the learner's homework tracker.
+ * Returns null when nothing changed so callers can skip the write.
+ */
+function syncHomeworkFeedbackRows(
+  student: Student,
+  rows: PreviousHomeworkFeedback[],
+): HomeworkRecord[] | null {
+  const linkedRows = rows.filter((row) => row.homeworkId)
+  if (linkedRows.length === 0 || (student.homework?.length ?? 0) === 0) return null
+  const now = new Date().toISOString()
+  let changed = false
+  const nextHomework: HomeworkRecord[] = (student.homework ?? []).map((record) => {
+    const row: PreviousHomeworkFeedback | undefined = linkedRows.find(
+      (entry) => entry.homeworkId === record.id,
+    )
+    if (!row) return record
+    const status: HomeworkRecord['status'] =
+      row.outcome === 'completed'
+        ? 'reviewed'
+        : row.outcome === 'partial'
+          ? 'submitted'
+          : 'assigned'
+    const nextFeedback = row.comment
+      ? { en: row.comment, my: record.teacherFeedback?.my ?? '' }
+      : record.teacherFeedback
+    const nextGrade = row.grade ?? record.scoreOrGrade
+    if (
+      record.status === status &&
+      record.scoreOrGrade === nextGrade &&
+      (record.teacherFeedback?.en ?? '') === (nextFeedback?.en ?? '')
+    ) {
+      return record
+    }
+    changed = true
+    return {
+      ...record,
+      status,
+      ...(nextGrade ? { scoreOrGrade: nextGrade } : {}),
+      ...(nextFeedback && (nextFeedback.en || nextFeedback.my)
+        ? { teacherFeedback: nextFeedback }
+        : {}),
+      updatedAt: nextIsoTimestamp(record.updatedAt ?? record.createdAt ?? now),
+    }
+  })
+  return changed ? nextHomework : null
+}
+
+function mergeSessionPatch(
+  session: SessionLog,
+  patch: Partial<Omit<SessionLog, 'id'>>,
+): SessionLog {
+  const next: Record<string, unknown> = { ...session, ...patch }
+  Object.keys(patch).forEach((key) => {
+    if (next[key] === undefined) delete next[key]
+  })
+  return next as unknown as SessionLog
+}
+
 export function LogSessionPage() {
   const {
     students,
@@ -210,6 +432,7 @@ export function LogSessionPage() {
     sessions,
     status,
     addSession,
+    updateSession,
     updateStudent,
     customDiagnostics,
     addCustomDiagnostic,
@@ -223,6 +446,12 @@ export function LogSessionPage() {
   const studentParam = searchParams.get('student') ?? ''
   const schoolParam = searchParams.get('school') ?? ''
   const durationParam = searchParams.get('duration') ?? ''
+  const editSessionId = searchParams.get('edit') ?? ''
+  const isEditing = Boolean(editSessionId)
+  const editingSession = useMemo(
+    () => (editSessionId ? (sessions.find((session) => session.id === editSessionId) ?? null) : null),
+    [sessions, editSessionId],
+  )
   const initialDuration = (() => {
     const parsed = Number(durationParam)
     return Number.isFinite(parsed) && parsed >= 1 && parsed <= 180 ? String(Math.round(parsed)) : '90'
@@ -238,7 +467,16 @@ export function LogSessionPage() {
   const [selectedSkills, setSelectedSkills] = useState<Skill[]>([])
   const [drafts, setDrafts] = useState<DraftBySkill>(() => createAllSkillDrafts('A2/B1'))
   const [lessonTopic, setLessonTopic] = useState('')
+  const [topicBlocks, setTopicBlocks] = useState<SessionTopicBlock[]>([])
   const [nextLessonTopic, setNextLessonTopic] = useState('')
+  const [emotion, setEmotion] = useState<SessionEmotion | undefined>(undefined)
+  const [previousHomeworkFeedback, setPreviousHomeworkFeedback] = useState<
+    PreviousHomeworkFeedback[]
+  >([])
+  const [homeworkSaving, setHomeworkSaving] = useState(false)
+  const [homeworkSaved, setHomeworkSaved] = useState(false)
+  const [homeworkError, setHomeworkError] = useState<string | null>(null)
+  const [editHydratedId, setEditHydratedId] = useState('')
   const [task, setTask] = useState('')
   const [notes, setNotes] = useState('')
   const [skillNotes, setSkillNotes] = useState<Partial<Record<Skill, string>>>({})
@@ -278,6 +516,7 @@ export function LogSessionPage() {
   const injectedCarryoverRef = useRef('')
   const carryoverRef = useRef<HTMLElement>(null)
   const undoHomeworkTimer = useRef<number | null>(null)
+  const hydratedEditId = useRef('')
 
   useEffect(
     () => () => {
@@ -326,6 +565,12 @@ export function LogSessionPage() {
       setSource(effectiveStudentSource(student, school))
       setAttendance('present')
       setNextLessonTopic(student.nextLessonTopic ?? '')
+      setTopicBlocks([])
+      setLessonTopic('')
+      setEmotion(undefined)
+      setPreviousHomeworkFeedback(deriveHomeworkFeedbackRows(student))
+      setHomeworkSaved(false)
+      setHomeworkError(null)
       setTask('')
       setNotes('')
       setSkillNotes({})
@@ -363,6 +608,24 @@ export function LogSessionPage() {
         setAttendance(draft.attendance)
         setSource(draft.source)
         setLessonTopic(draft.lessonTopic)
+        setTopicBlocks(
+          draft.topicBlocks && draft.topicBlocks.length > 0
+            ? draft.topicBlocks
+            : draft.lessonTopic.trim()
+              ? [
+                  {
+                    id: `legacy-draft-${student.id}`,
+                    title: draft.lessonTopic.trim(),
+                    focus: '',
+                    notes: '',
+                  },
+                ]
+              : [],
+        )
+        setEmotion(draft.emotion)
+        setPreviousHomeworkFeedback(
+          draft.previousHomeworkFeedback ?? deriveHomeworkFeedbackRows(student),
+        )
         setNextLessonTopic(draft.nextLessonTopic)
         setTask(draft.task)
         setNotes(draft.notes)
@@ -382,6 +645,9 @@ export function LogSessionPage() {
       setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
       setDrafts(baseDrafts)
       setLessonTopic('')
+      setTopicBlocks([])
+      setEmotion(undefined)
+      setPreviousHomeworkFeedback(deriveHomeworkFeedbackRows(student))
     },
     [schoolById],
   )
@@ -401,7 +667,10 @@ export function LogSessionPage() {
       setSelectedSkills(SKILLS.filter((skill) => focusSkills.includes(skill)))
       setDrafts(createAllSkillDrafts(band))
       setLessonTopic('')
+      setTopicBlocks([])
       setNextLessonTopic('')
+      setEmotion(undefined)
+      setPreviousHomeworkFeedback([])
       setTask('')
       setNotes('')
       setSkillNotes({})
@@ -430,23 +699,98 @@ export function LogSessionPage() {
 
   // Apply a `?student=` deep link once (e.g. from the profile "Log session" button).
   useEffect(() => {
+    if (isEditing) return
     if (!studentParam || appliedParam.current === studentParam || status === 'loading') return
     const student = students.find((item) => item.id === studentParam)
     if (!student) return
     appliedParam.current = studentParam
     setMode('individual')
     applyStudent(student)
-  }, [studentParam, students, status, applyStudent])
+  }, [studentParam, students, status, applyStudent, isEditing])
 
   // Apply a `?school=` deep link once (e.g. from Today's Classes or the Calendar).
   useEffect(() => {
+    if (isEditing) return
     if (!schoolParam || appliedSchoolParam.current === schoolParam || status === 'loading') return
     const school = schools.find((item) => item.id === schoolParam)
     if (!school) return
     appliedSchoolParam.current = schoolParam
     setMode('class')
     applyClassSchool(school.id)
-  }, [schoolParam, schools, status, applyClassSchool])
+  }, [schoolParam, schools, status, applyClassSchool, isEditing])
+
+  // Hydrate the complete logger state when editing an existing session. Edit
+  // drafts live under a session-scoped key and never touch per-student new
+  // session drafts.
+  useEffect(() => {
+    if (!editSessionId) {
+      hydratedEditId.current = ''
+      return
+    }
+    if (!editingSession || status === 'loading') return
+    if (hydratedEditId.current === editSessionId) return
+    hydratedEditId.current = editSessionId
+    const student = students.find((item) => item.id === editingSession.studentId)
+    const editDraft = readEditSessionDraft(editSessionId)
+    const source = editDraft ?? buildEditSource(editingSession, student)
+    setMode('individual')
+    setStudentId(editingSession.studentId)
+    setSource(source.source)
+    setAttendance(source.attendance)
+    setDate(source.date)
+    setDuration(source.duration || '90')
+    setSelectedSkills(SKILLS.filter((skill) => source.selectedSkills.includes(skill)))
+    setDrafts(source.drafts as DraftBySkill)
+    setLessonTopic(source.lessonTopic)
+    setTopicBlocks(
+      source.topicBlocks && source.topicBlocks.length > 0
+        ? source.topicBlocks
+        : source.lessonTopic.trim()
+          ? [
+              {
+                id: `legacy-topic-${editingSession.id}`,
+                title: source.lessonTopic.trim(),
+                focus: '',
+                notes: '',
+              },
+            ]
+          : [],
+    )
+    setNextLessonTopic(source.nextLessonTopic)
+    setEmotion(source.emotion)
+    setPreviousHomeworkFeedback(
+      source.previousHomeworkFeedback ?? deriveHomeworkFeedbackRows(student),
+    )
+    setTask(source.task)
+    setNotes(source.notes)
+    setSkillNotes(source.skillNotes ?? {})
+    setHomeworkNote(source.homeworkNote)
+    setNextClassCue(source.nextClassCue)
+    setFlaggedErrors(source.flaggedErrors)
+    setCheckedDiagnosticIds(source.checkedDiagnosticIds)
+    setFlaggedDiagnosticIds(source.flaggedDiagnosticIds)
+    setReflectionMode(source.reflectionMode)
+    setPulseDraft(
+      source.confidencePulse
+        ? {
+            accuracy: source.confidencePulse.accuracy,
+            hesitation: source.confidencePulse.hesitation,
+          }
+        : { accuracy: null, hesitation: null },
+    )
+    setPinnedChecks(source.pinnedChecks ?? [])
+    setHomeworkSaved(false)
+    setHomeworkError(null)
+    setErrors({})
+    setSaveError(null)
+    setDuplicateNote(null)
+    setPresetNote(null)
+    setHelperNote(null)
+    setSuggestionWhy(false)
+    setRecoveredDraftAt(editDraft ? editDraft.savedAt : null)
+    injectedCarryoverRef.current = ''
+    setEditHydratedId(editSessionId)
+  }, [editSessionId, editingSession, students, status])
 
   // Keep the CEFR guidance text in sync when the band changes without
   // discarding any ratings or custom items already entered.
@@ -496,7 +840,7 @@ export function LogSessionPage() {
   const presentOrLate = attendance === 'present' || attendance === 'late'
 
   const switchMode = (next: LogMode) => {
-    if (next === mode) return
+    if (isEditing || next === mode) return
     setErrors({})
     setSaveError(null)
     setSaveProgress(null)
@@ -512,6 +856,7 @@ export function LogSessionPage() {
   }
 
   const handleStudentChange = (nextId: string) => {
+    if (isEditing) return
     setStudentId(nextId)
     if (errors.student) setErrors((current) => ({ ...current, student: undefined }))
     const student = students.find((item) => item.id === nextId)
@@ -521,7 +866,10 @@ export function LogSessionPage() {
       setSelectedSkills([])
       setSource('school')
       setLessonTopic('')
+      setTopicBlocks([])
       setNextLessonTopic('')
+      setEmotion(undefined)
+      setPreviousHomeworkFeedback([])
       setAttendance('present')
     }
   }
@@ -591,6 +939,13 @@ export function LogSessionPage() {
     setDuration(String(lastSession.durationMin))
     setSelectedSkills(SKILLS.filter((skill) => skillsForSession(lastSession).includes(skill)))
     setTask(lastSession.task ?? '')
+    setLessonTopic(lastSession.lessonTopic ?? '')
+    setTopicBlocks(
+      lastSession.topicBlocks && lastSession.topicBlocks.length > 0
+        ? lastSession.topicBlocks.map((block) => ({ ...block }))
+        : legacyTopicBlock(lastSession),
+    )
+    setEmotion(lastSession.emotion)
     setHomeworkNote(lastSession.homeworkNote ?? '')
     setNextClassCue(lastSession.nextClassCue ?? '')
     setFlaggedErrors(lastSession.flaggedErrors ?? [])
@@ -709,7 +1064,7 @@ export function LogSessionPage() {
   })
 
   const carryoverKey =
-    mode === 'individual' && selectedStudent && lastCheckedSession
+    !isEditing && mode === 'individual' && selectedStudent && lastCheckedSession
       ? `${selectedStudent.id}:${lastCheckedSession.id}`
       : ''
 
@@ -961,6 +1316,34 @@ export function LogSessionPage() {
     }
   }
 
+  const handleSaveHomeworkFeedback = async () => {
+    if (homeworkSaving) return
+    const student = selectedStudent
+    if (!student) return
+    setHomeworkSaving(true)
+    setHomeworkSaved(false)
+    setHomeworkError(null)
+    try {
+      const rows = cleanHomeworkFeedback(previousHomeworkFeedback)
+      if (isEditing && editingSession) {
+        await updateSession(editingSession.id, {
+          previousHomeworkFeedback: rows.length > 0 ? rows : undefined,
+        })
+      }
+      const nextHomework = syncHomeworkFeedbackRows(student, rows)
+      if (nextHomework) await updateStudent(student.id, { homework: nextHomework })
+      setHomeworkSaved(true)
+      chime('check')
+      window.setTimeout(() => setHomeworkSaved(false), 2400)
+    } catch (error) {
+      console.error('SayarLog: failed to save previous homework feedback.', error)
+      setHomeworkError(FEATURE_COPY.en.homework.saveError)
+      chime('error')
+    } finally {
+      setHomeworkSaving(false)
+    }
+  }
+
   const activePresets =
     mode === 'individual'
       ? (selectedSchool?.subskillPresets ?? [])
@@ -1051,6 +1434,16 @@ export function LogSessionPage() {
       event.preventDefault()
       addCustomFlag()
     }
+  }
+
+  const handleTopicBlocksChange = (next: SessionTopicBlock[]) => {
+    setTopicBlocks(next)
+    setLessonTopic(next.find((block) => block.title.trim())?.title.trim() ?? '')
+  }
+
+  const toggleEmotion = (value: SessionEmotion) => {
+    setEmotion((current) => (current === value ? undefined : value))
+    chime('check')
   }
 
   const setSkillNote = (skill: Skill, value: string) => {
@@ -1145,6 +1538,11 @@ export function LogSessionPage() {
       nextClassCue,
       flaggedErrors,
       reflectionMode,
+      ...(topicBlocks.length > 0 ? { topicBlocks } : {}),
+      ...(emotion ? { emotion } : {}),
+      ...(previousHomeworkFeedback.length > 0
+        ? { previousHomeworkFeedback }
+        : {}),
       ...(pulseDraft.accuracy && pulseDraft.hesitation
         ? {
             confidencePulse: {
@@ -1174,14 +1572,30 @@ export function LogSessionPage() {
       nextClassCue,
       flaggedErrors,
       reflectionMode,
+      topicBlocks,
+      emotion,
+      previousHomeworkFeedback,
       pulseDraft,
       pinnedChecks,
     ],
   )
 
   // Auto-save a per-student draft once the teacher has entered something.
+  // Editing a past session writes to an isolated edit-draft key instead.
   useEffect(() => {
-    if (mode !== 'individual' || !selectedStudent || savedRecap || saving) return
+    if (savedRecap || saving) return
+    if (isEditing) {
+      const sessionId = editSessionId
+      const timer = window.setTimeout(() => {
+        if (hasSessionDraftContent(draftSnapshot)) {
+          writeEditSessionDraft(sessionId, draftSnapshot)
+        } else {
+          clearEditSessionDraft(sessionId)
+        }
+      }, 350)
+      return () => window.clearTimeout(timer)
+    }
+    if (mode !== 'individual' || !selectedStudent) return
     const studentId = selectedStudent.id
     const timer = window.setTimeout(() => {
       if (hasSessionDraftContent(draftSnapshot)) {
@@ -1191,7 +1605,7 @@ export function LogSessionPage() {
       }
     }, 350)
     return () => window.clearTimeout(timer)
-  }, [mode, selectedStudent, savedRecap, saving, draftSnapshot])
+  }, [mode, selectedStudent, savedRecap, saving, draftSnapshot, isEditing, editSessionId])
 
   // Desktop shortcuts: ⌘/Ctrl+Enter saves, Alt+1/2/3 switches note mode.
   useEffect(() => {
@@ -1269,40 +1683,93 @@ export function LogSessionPage() {
         pulseDraft.accuracy && pulseDraft.hesitation
           ? { accuracy: pulseDraft.accuracy, hesitation: pulseDraft.hesitation }
           : undefined
+      const cleanedBlocks = cleanTopicBlocks(topicBlocks)
+      const primaryTopic = cleanedBlocks[0]?.title || lessonTopic.trim()
+      const cleanedFeedback = cleanHomeworkFeedback(previousHomeworkFeedback)
+      const sessionPayload = {
+        studentId: student.id,
+        schoolId: student.schoolId || undefined,
+        date,
+        skill: attendanceOnly ? fallbackSkill : (skills[0] ?? fallbackSkill),
+        skills: attendanceOnly ? [fallbackSkill] : skills,
+        task: task.trim() || undefined,
+        lessonTopic: primaryTopic || undefined,
+        topicBlocks: cleanedBlocks.length > 0 ? cleanedBlocks : undefined,
+        nextLessonTopic: nextTopic || undefined,
+        attendance,
+        attendanceOnly: attendanceOnly ? true : undefined,
+        score: overall,
+        durationMin: Math.round(durationNumber),
+        level: effectiveLevel,
+        source,
+        subskillChecks: attendanceOnly ? [] : selectedChecks,
+        selectedSubskills: attendanceOnly ? undefined : selectedSubskills,
+        flaggedDiagnosticIds:
+          attendanceOnly || flaggedDiagnosticIds.length === 0 ? undefined : flaggedDiagnosticIds,
+        skillPercentages: attendanceOnly ? {} : skillPercentages,
+        overallPercentage: overall,
+        ratings: attendanceOnly ? {} : { ...skillPercentages },
+        notes: notes.trim() || undefined,
+        skillNotes: attendanceOnly ? undefined : activeSkillNotes,
+        homeworkNote: homeworkNote.trim() || undefined,
+        nextClassCue: nextClassCue.trim() || undefined,
+        flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
+        emotion,
+        previousHomeworkFeedback: cleanedFeedback.length > 0 ? cleanedFeedback : undefined,
+        confidencePulse,
+        pinnedChecks: pinnedChecks.length > 0 ? pinnedChecks : undefined,
+      }
+
+      if (isEditing) {
+        if (!editingSession) {
+          setSaving(false)
+          setSaveError(FEATURE_COPY.en.edit.notFound)
+          return
+        }
+        try {
+          const patch: Partial<Omit<SessionLog, 'id'>> = sessionPayload
+          await updateSession(editingSession.id, patch)
+          if (nextTopic !== (student.nextLessonTopic ?? '')) {
+            await updateStudent(student.id, { nextLessonTopic: nextTopic })
+          }
+          const feedbackHomework = syncHomeworkFeedbackRows(student, cleanedFeedback)
+          if (feedbackHomework) {
+            try {
+              await updateStudent(student.id, { homework: feedbackHomework })
+            } catch (syncError) {
+              console.warn('SayarLog: could not sync homework feedback to learner.', syncError)
+            }
+          }
+          clearEditSessionDraft(editingSession.id)
+          setRecoveredDraftAt(null)
+          const savedCue = nextClassCue.trim()
+          if (savedCue) setCueBank(rememberCue(savedCue))
+          chime('save')
+          setSaving(false)
+          setRecapCopied(false)
+          setSavedRecap({ session: mergeSessionPatch(editingSession, patch), student })
+          window.scrollTo({ top: 0, behavior: 'auto' })
+        } catch (error) {
+          console.error('SayarLog: failed to update session.', error)
+          setSaveError(FEATURE_COPY.en.edit.saveError)
+          chime('error')
+          setSaving(false)
+        }
+        return
+      }
 
       try {
-        const saved = await addSession({
-          studentId: student.id,
-          schoolId: student.schoolId || undefined,
-          date,
-          skill: attendanceOnly ? fallbackSkill : (skills[0] ?? fallbackSkill),
-          skills: attendanceOnly ? [fallbackSkill] : skills,
-          task: task.trim() || undefined,
-          lessonTopic: lessonTopic.trim() || undefined,
-          nextLessonTopic: nextTopic || undefined,
-          attendance,
-          attendanceOnly: attendanceOnly ? true : undefined,
-          score: overall,
-          durationMin: Math.round(durationNumber),
-          level: effectiveLevel,
-          source,
-          subskillChecks: attendanceOnly ? [] : selectedChecks,
-          selectedSubskills: attendanceOnly ? undefined : selectedSubskills,
-          flaggedDiagnosticIds:
-            attendanceOnly || flaggedDiagnosticIds.length === 0 ? undefined : flaggedDiagnosticIds,
-          skillPercentages: attendanceOnly ? {} : skillPercentages,
-          overallPercentage: overall,
-          ratings: attendanceOnly ? {} : { ...skillPercentages },
-          notes: notes.trim() || undefined,
-          skillNotes: attendanceOnly ? undefined : activeSkillNotes,
-          homeworkNote: homeworkNote.trim() || undefined,
-          nextClassCue: nextClassCue.trim() || undefined,
-          flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
-          confidencePulse,
-          pinnedChecks: pinnedChecks.length > 0 ? pinnedChecks : undefined,
-        })
+        const saved = await addSession(sessionPayload)
         if (nextTopic !== (student.nextLessonTopic ?? '')) {
           await updateStudent(student.id, { nextLessonTopic: nextTopic })
+        }
+        const feedbackHomework = syncHomeworkFeedbackRows(student, cleanedFeedback)
+        if (feedbackHomework) {
+          try {
+            await updateStudent(student.id, { homework: feedbackHomework })
+          } catch (syncError) {
+            console.warn('SayarLog: could not sync homework feedback to learner.', syncError)
+          }
         }
         clearStudentSessionDraft(student.id)
         setRecoveredDraftAt(null)
@@ -1336,6 +1803,8 @@ export function LogSessionPage() {
 
     const sharedSkills = SKILLS.filter((skill) => selectedSkills.includes(skill))
     const nextTopic = nextLessonTopic.trim()
+    const classBlocks = cleanTopicBlocks(topicBlocks)
+    const classPrimaryTopic = classBlocks[0]?.title || lessonTopic.trim()
     const classConfidencePulse =
       pulseDraft.accuracy && pulseDraft.hesitation
         ? { accuracy: pulseDraft.accuracy, hesitation: pulseDraft.hesitation }
@@ -1362,7 +1831,8 @@ export function LogSessionPage() {
           skill: memberSkills[0] ?? fallbackSkill,
           skills: memberSkills,
           task: task.trim() || undefined,
-          lessonTopic: lessonTopic.trim() || undefined,
+          lessonTopic: classPrimaryTopic || undefined,
+          topicBlocks: classBlocks.length > 0 ? classBlocks : undefined,
           nextLessonTopic: nextTopic || undefined,
           attendance: memberAttendance,
           attendanceOnly: scored ? undefined : true,
@@ -1382,6 +1852,7 @@ export function LogSessionPage() {
           homeworkNote: homeworkNote.trim() || undefined,
           nextClassCue: nextClassCue.trim() || undefined,
           flaggedErrors: scored && flaggedErrors.length > 0 ? flaggedErrors : undefined,
+          emotion,
           confidencePulse: scored ? classConfidencePulse : undefined,
           pinnedChecks: scored && pinnedChecks.length > 0 ? pinnedChecks : undefined,
         })
@@ -1430,6 +1901,53 @@ export function LogSessionPage() {
 
   /** Clear a recovered draft and reset this student's composer to a fresh entry. */
   const discardRecoveredDraft = () => {
+    if (isEditing && editingSession) {
+      clearEditSessionDraft(editingSession.id)
+      const student = students.find((item) => item.id === editingSession.studentId)
+      const sourceState = buildEditSource(editingSession, student)
+      setSource(sourceState.source)
+      setAttendance(sourceState.attendance)
+      setDate(sourceState.date)
+      setDuration(sourceState.duration || '90')
+      setSelectedSkills(SKILLS.filter((skill) => sourceState.selectedSkills.includes(skill)))
+      setDrafts(sourceState.drafts as DraftBySkill)
+      setLessonTopic(sourceState.lessonTopic)
+      setTopicBlocks(sourceState.topicBlocks ?? [])
+      setNextLessonTopic(sourceState.nextLessonTopic)
+      setEmotion(sourceState.emotion)
+      setPreviousHomeworkFeedback(
+        sourceState.previousHomeworkFeedback ?? deriveHomeworkFeedbackRows(student),
+      )
+      setTask(sourceState.task)
+      setNotes(sourceState.notes)
+      setSkillNotes(sourceState.skillNotes ?? {})
+      setHomeworkNote(sourceState.homeworkNote)
+      setNextClassCue(sourceState.nextClassCue)
+      setFlaggedErrors(sourceState.flaggedErrors)
+      setCheckedDiagnosticIds(sourceState.checkedDiagnosticIds)
+      setFlaggedDiagnosticIds(sourceState.flaggedDiagnosticIds)
+      setReflectionMode(sourceState.reflectionMode)
+      setPulseDraft(
+        sourceState.confidencePulse
+          ? {
+              accuracy: sourceState.confidencePulse.accuracy,
+              hesitation: sourceState.confidencePulse.hesitation,
+            }
+          : { accuracy: null, hesitation: null },
+      )
+      setPinnedChecks(sourceState.pinnedChecks ?? [])
+      setHomeworkSaved(false)
+      setHomeworkError(null)
+      setHelperNote(null)
+      setSuggestionWhy(false)
+      setRecoveredDraftAt(null)
+      setDuplicateNote(null)
+      setPresetNote(null)
+      setErrors({})
+      setSaveError(null)
+      injectedCarryoverRef.current = ''
+      return
+    }
     if (!selectedStudent) return
     const student = selectedStudent
     const school = schoolById.get(student.schoolId)
@@ -1441,6 +1959,9 @@ export function LogSessionPage() {
     setDate(todayInputValue())
     setDuration('90')
     setLessonTopic('')
+    setTopicBlocks([])
+    setEmotion(undefined)
+    setPreviousHomeworkFeedback(deriveHomeworkFeedbackRows(student))
     setNextLessonTopic(student.nextLessonTopic ?? '')
     setTask('')
     setNotes('')
@@ -1455,6 +1976,8 @@ export function LogSessionPage() {
     setPulseDraft({ accuracy: null, hesitation: null })
     setPinnedChecks([])
     setHelperNote(null)
+    setHomeworkSaved(false)
+    setHomeworkError(null)
     setSuggestionWhy(false)
     setRecoveredDraftAt(null)
     setDuplicateNote(null)
@@ -1465,6 +1988,23 @@ export function LogSessionPage() {
   }
 
   if (status === 'loading') return <PageLoader />
+
+  if (isEditing && !editingSession) {
+    return (
+      <EmptyState
+        icon={NotebookPen}
+        title="Session not found"
+        description={FEATURE_COPY.en.edit.notFound}
+        action={
+          <Link to="/log" className="btn btn-primary">
+            Back to logger
+          </Link>
+        }
+      />
+    )
+  }
+
+  if (isEditing && editHydratedId !== editSessionId) return <PageLoader />
 
   const previewAttendanceSummary =
     mode === 'class' ? (
@@ -1515,9 +2055,13 @@ export function LogSessionPage() {
         className="density-stack"
       >
         <PageHeader
-          eyebrow="Session saved"
-          title="Session logged"
-          subtitle={`${savedRecap.student.name}${recapSession.lessonTopic ? ` · ${recapSession.lessonTopic}` : ''}`}
+          eyebrow={isEditing ? FEATURE_COPY.en.edit.saved : 'Session saved'}
+          title={isEditing ? 'Session updated' : 'Session logged'}
+          subtitle={`${savedRecap.student.name}${
+            recapSession.lessonTopic || recapSession.topicBlocks?.[0]?.title
+              ? ` · ${recapSession.lessonTopic || recapSession.topicBlocks?.[0]?.title}`
+              : ''
+          }`}
         />
 
         <section
@@ -1648,9 +2192,19 @@ export function LogSessionPage() {
             <button
               type="button"
               onClick={() => {
+                if (isEditing) {
+                  setSavedRecap(null)
+                  navigate('/log')
+                  return
+                }
                 setSavedRecap(null)
                 setSaveError(null)
                 setLessonTopic('')
+                setTopicBlocks([])
+                setEmotion(undefined)
+                setPreviousHomeworkFeedback(deriveHomeworkFeedbackRows(selectedStudent))
+                setHomeworkSaved(false)
+                setHomeworkError(null)
                 setTask('')
                 setNotes('')
                 setSkillNotes({})
@@ -1667,7 +2221,7 @@ export function LogSessionPage() {
               }}
               className="btn btn-ghost"
             >
-              Log another
+              {isEditing ? 'Back to new session' : 'Log another'}
             </button>
           </div>
         </section>
@@ -1697,15 +2251,21 @@ export function LogSessionPage() {
     carryoverChecks.length > 0 ||
     carryoverDiagnostics.length > 0 ||
     pendingHomeworkItems.length > 0
-  const topNote = recoveredDraftAt
-    ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
-    : pendingHomeworkItems.length > 0
-      ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
-      : carryoverChecks.length > 0 || carryoverDiagnostics.length > 0
-        ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'}${carryoverDiagnostics.length > 0 ? ` + ${carryoverDiagnostics.length} flagged diagnostic${carryoverDiagnostics.length === 1 ? '' : 's'}` : ''} carried over from last class.`
-        : suggestion
-          ? `Suggested next topic: “${suggestion.topic}”.`
-          : 'Rate sub-skills as you go — readiness updates live in the preview.'
+  const cancelEdit = () => {
+    if (editSessionId) clearEditSessionDraft(editSessionId)
+    navigate('/log')
+  }
+  const topNote = isEditing
+    ? FEATURE_COPY.en.edit.hint
+    : recoveredDraftAt
+      ? `Draft recovered for ${selectedStudent?.name.split(' ')[0] ?? 'this learner'} — pick up where you left off.`
+      : pendingHomeworkItems.length > 0
+        ? `${pendingHomeworkItems.length} homework item${pendingHomeworkItems.length === 1 ? '' : 's'} carried forward — tap a status to cycle it.`
+        : carryoverChecks.length > 0 || carryoverDiagnostics.length > 0
+          ? `${carryoverChecks.length} red/yellow sub-skill${carryoverChecks.length === 1 ? '' : 's'}${carryoverDiagnostics.length > 0 ? ` + ${carryoverDiagnostics.length} flagged diagnostic${carryoverDiagnostics.length === 1 ? '' : 's'}` : ''} carried over from last class.`
+          : suggestion
+            ? `Suggested next topic: “${suggestion.topic}”.`
+            : 'Rate sub-skills as you go — readiness updates live in the preview.'
 
   return (
     <motion.div
@@ -1716,10 +2276,41 @@ export function LogSessionPage() {
       className="density-stack"
     >
       <PageHeader
-        eyebrow="Log Session"
-        title="One session, focused skills"
-        subtitle="Log an individual micro-assessment or a whole group/class register with attendance, lesson topics and traffic-light checks."
+        eyebrow={isEditing ? FEATURE_COPY.en.edit.banner : 'Log Session'}
+        title={isEditing ? FEATURE_COPY.en.edit.banner : 'One session, focused skills'}
+        subtitle={
+          isEditing
+            ? FEATURE_COPY.en.edit.hint
+            : 'Log an individual micro-assessment or a whole group/class register with attendance, lesson topics and traffic-light checks.'
+        }
       />
+
+      {isEditing ? (
+        <section
+          aria-label={FEATURE_COPY.en.edit.banner}
+          data-tint="amber"
+          className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[color-mix(in_srgb,var(--amber)_45%,var(--line))] bg-amber-soft/35 px-3.5 py-2.5"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-ink">
+              <NotebookPen size={14} aria-hidden="true" />
+              {FEATURE_COPY.en.edit.banner}
+              <span lang="my" className="font-myanmar my-safe text-[11px] font-normal text-ink-soft">
+                {MY_COPY.features.edit.banner}
+              </span>
+            </p>
+            <p className="mt-0.5 text-[11.5px] leading-snug text-ink-soft">
+              {FEATURE_COPY.en.edit.hint}
+            </p>
+          </div>
+          <button type="button" onClick={cancelEdit} className="btn btn-soft px-3 py-1.5 text-[12px]">
+            {FEATURE_COPY.en.edit.cancel}
+            <span lang="my" className="font-myanmar my-safe text-[10.5px] font-normal">
+              {MY_COPY.features.edit.cancel}
+            </span>
+          </button>
+        </section>
+      ) : null}
 
       {!noStudents ? (
         <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-line bg-input px-3.5 py-2.5">
@@ -1727,34 +2318,38 @@ export function LogSessionPage() {
             {topNote}
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              disabled={!suggestion}
-              title={
-                suggestion
-                  ? `Apply “${suggestion.topic}” as the next lesson topic`
-                  : 'Select a student to get a suggestion'
-              }
-              onClick={applySuggestedTopic}
-              className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
-            >
-              <Lightbulb size={13} aria-hidden="true" />
-              Suggest next topic
-            </button>
-            <button
-              type="button"
-              disabled={!canJumpToCarryover}
-              title={
-                canJumpToCarryover
-                  ? 'Scroll to carried-over sub-skills and homework'
-                  : 'Nothing carried over for this learner'
-              }
-              onClick={jumpToCarryover}
-              className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
-            >
-              <RotateCcw size={13} aria-hidden="true" />
-              Jump to carryover
-            </button>
+            {!isEditing ? (
+              <>
+                <button
+                  type="button"
+                  disabled={!suggestion}
+                  title={
+                    suggestion
+                      ? `Apply “${suggestion.topic}” as the next lesson topic`
+                      : 'Select a student to get a suggestion'
+                  }
+                  onClick={applySuggestedTopic}
+                  className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
+                >
+                  <Lightbulb size={13} aria-hidden="true" />
+                  Suggest next topic
+                </button>
+                <button
+                  type="button"
+                  disabled={!canJumpToCarryover}
+                  title={
+                    canJumpToCarryover
+                      ? 'Scroll to carried-over sub-skills and homework'
+                      : 'Nothing carried over for this learner'
+                  }
+                  onClick={jumpToCarryover}
+                  className="btn btn-ghost px-2.5 py-1.5 text-[12px]"
+                >
+                  <RotateCcw size={13} aria-hidden="true" />
+                  Jump to carryover
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               disabled={!selectedStudent}
@@ -1818,7 +2413,8 @@ export function LogSessionPage() {
               ) : null}
             </AnimatePresence>
 
-            {mode === 'individual' &&
+            {!isEditing &&
+            mode === 'individual' &&
             selectedStudent &&
             presentOrLate &&
             (carryoverChecks.length > 0 ||
@@ -2132,6 +2728,7 @@ export function LogSessionPage() {
                         Individual
                       </>
                     ),
+                    disabled: isEditing,
                   },
                   {
                     id: 'class',
@@ -2141,6 +2738,7 @@ export function LogSessionPage() {
                         Group / class
                       </>
                     ),
+                    disabled: isEditing,
                   },
                 ]}
               />
@@ -2154,6 +2752,7 @@ export function LogSessionPage() {
                     value={selectedStudent ? studentId : ''}
                     onChange={(event) => handleStudentChange(event.target.value)}
                     className="field"
+                    disabled={isEditing}
                     aria-invalid={errors.student ? 'true' : undefined}
                   >
                     <option value="" disabled>
@@ -2173,7 +2772,7 @@ export function LogSessionPage() {
                   </select>
                 </Field>
 
-                {lastSession ? (
+                {!isEditing && lastSession ? (
                   <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-input px-3.5 py-2.5">
                     <button
                       type="button"
@@ -2190,7 +2789,7 @@ export function LogSessionPage() {
                   </div>
                 ) : null}
 
-                {lastSession && selectedStudent && presentOrLate ? (
+                {!isEditing && lastSession && selectedStudent && presentOrLate ? (
                   <motion.section
                     layout={motionEnabled}
                     aria-label="Since last session"
@@ -2511,22 +3110,14 @@ export function LogSessionPage() {
               </>
             )}
 
-            {/* Lesson topic + task */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                label="Lesson topic"
-                htmlFor="session-lesson-topic"
-                hint="What was taught today"
-              >
-                <input
-                  id="session-lesson-topic"
-                  value={lessonTopic}
-                  onChange={(event) => setLessonTopic(event.target.value)}
-                  className="field"
-                  placeholder="e.g. Past simple vs. present perfect"
-                  autoComplete="off"
-                />
-              </Field>
+            {/* Teaching-topic blocks + task */}
+            <div className="space-y-4">
+              <TopicBlocksEditor
+                blocks={topicBlocks}
+                onChange={handleTopicBlocksChange}
+                defaultSkill={selectedSkills[0]}
+                defaultCefr={effectiveLevel}
+              />
 
               <Field label="Task or activity" htmlFor="session-task" hint="Optional">
                 <input
@@ -2832,7 +3423,7 @@ export function LogSessionPage() {
               </p>
             ) : null}
 
-            {mode === 'individual' && selectedStudent && suggestion ? (
+            {!isEditing && mode === 'individual' && selectedStudent && suggestion ? (
               <div className="rounded-2xl border border-sage-strong/30 bg-sage-soft/35 px-3.5 py-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -2945,6 +3536,80 @@ export function LogSessionPage() {
                 />
               </Field>
             </div>
+
+            {mode === 'individual' && selectedStudent ? (
+              <PreviousHomeworkFeedbackSection
+                rows={previousHomeworkFeedback}
+                onChange={(rows) => {
+                  setPreviousHomeworkFeedback(rows)
+                  setHomeworkSaved(false)
+                  setHomeworkError(null)
+                }}
+                onSave={() => void handleSaveHomeworkFeedback()}
+                saving={homeworkSaving}
+                saved={homeworkSaved}
+                error={homeworkError}
+              />
+            ) : null}
+
+            <section
+              aria-label={FEATURE_COPY.en.emotion.title}
+              className="rounded-2xl border border-line bg-input p-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink">
+                    <Sparkles size={14} className="text-sage-strong" aria-hidden="true" />
+                    {FEATURE_COPY.en.emotion.title}
+                    <span
+                      lang="my"
+                      className="font-myanmar my-safe text-[11px] font-normal text-ink-mute"
+                    >
+                      {MY_COPY.features.emotion.title}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
+                    {FEATURE_COPY.en.emotion.optional}
+                  </p>
+                </div>
+                {emotion ? (
+                  <button
+                    type="button"
+                    onClick={() => setEmotion(undefined)}
+                    className="rounded-full border border-line bg-glass px-2 py-0.5 text-[10.5px] font-medium text-ink-mute transition-colors hover:text-ink"
+                  >
+                    {FEATURE_COPY.en.emotion.clear}
+                  </button>
+                ) : null}
+              </div>
+              <div
+                role="group"
+                aria-label={FEATURE_COPY.en.emotion.title}
+                className="mt-2.5 flex flex-wrap gap-1.5"
+              >
+                {SESSION_EMOTIONS.map((value) => {
+                  const active = emotion === value
+                  return (
+                    <button
+                      key={value}
+                      type="button"
+                      aria-pressed={active}
+                      data-emotion={value}
+                      onClick={() => toggleEmotion(value)}
+                      className={classNames('vibe-chip', active && 'is-active')}
+                    >
+                      <span className="font-medium">{FEATURE_COPY.en.emotion.labels[value]}</span>
+                      <span
+                        lang="my"
+                        className="font-myanmar my-safe text-[10.5px] opacity-80"
+                      >
+                        {MY_COPY.features.emotion.labels[value]}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </section>
 
             <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
               <div className="flex flex-wrap items-center justify-between gap-1.5">
@@ -3201,9 +3866,19 @@ export function LogSessionPage() {
             ) : null}
 
             <div className="flex flex-col-reverse gap-2.5 border-t border-line pt-5 sm:flex-row sm:items-center sm:justify-between">
-              <Link to="/" className="btn btn-ghost self-start sm:self-auto">
-                Cancel
-              </Link>
+              {isEditing ? (
+                <button
+                  type="button"
+                  onClick={cancelEdit}
+                  className="btn btn-ghost self-start sm:self-auto"
+                >
+                  {FEATURE_COPY.en.edit.cancel}
+                </button>
+              ) : (
+                <Link to="/" className="btn btn-ghost self-start sm:self-auto">
+                  Cancel
+                </Link>
+              )}
               <motion.button
                 type="submit"
                 className="btn btn-primary"
@@ -3223,14 +3898,20 @@ export function LogSessionPage() {
                     {saving ? (
                       <>
                         <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
-                        {mode === 'class' ? (saveProgress ?? 'Saving register…') : 'Saving…'}
+                        {isEditing
+                          ? FEATURE_COPY.en.edit.saving
+                          : mode === 'class'
+                            ? (saveProgress ?? 'Saving register…')
+                            : 'Saving…'}
                       </>
                     ) : (
                       <>
                         <Check size={16} aria-hidden="true" />
-                        {mode === 'class'
-                          ? `Save class register${classStudents.length > 0 ? ` (${classStudents.length})` : ''}`
-                          : 'Save session'}
+                        {isEditing
+                          ? FEATURE_COPY.en.edit.save
+                          : mode === 'class'
+                            ? `Save class register${classStudents.length > 0 ? ` (${classStudents.length})` : ''}`
+                            : 'Save session'}
                       </>
                     )}
                   </motion.span>
@@ -3361,7 +4042,32 @@ export function LogSessionPage() {
                 </>
               )}
 
-              {lessonTopic.trim() ? (
+              {topicBlocks.filter((block) => block.title.trim() || block.focus.trim()).length > 0 ? (
+                <ul className="mt-3 space-y-1.5">
+                  {topicBlocks
+                    .filter((block) => block.title.trim() || block.focus.trim())
+                    .slice(0, 4)
+                    .map((block) => (
+                      <li key={block.id} className="text-[12px] leading-relaxed text-ink-soft">
+                        <span className="font-medium text-ink-mute">
+                          {block.title.trim() || 'Topic'}:
+                        </span>{' '}
+                        {block.title.trim() && block.focus.trim()
+                          ? block.focus.trim()
+                          : block.notes.trim() || block.title.trim()}
+                      </li>
+                    ))}
+                  {topicBlocks.filter((block) => block.title.trim() || block.focus.trim()).length >
+                  4 ? (
+                    <li className="text-[11px] text-ink-mute">
+                      +
+                      {topicBlocks.filter((block) => block.title.trim() || block.focus.trim())
+                        .length - 4}{' '}
+                      more topic blocks
+                    </li>
+                  ) : null}
+                </ul>
+              ) : lessonTopic.trim() ? (
                 <p className="mt-3 text-[12px] leading-relaxed text-ink-soft">
                   <span className="font-medium text-ink-mute">Lesson:</span> {lessonTopic.trim()}
                 </p>

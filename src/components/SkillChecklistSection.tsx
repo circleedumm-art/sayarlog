@@ -23,6 +23,8 @@ import {
   type SubskillDraftItem,
 } from '../data/subskillChecklists'
 import { getAssessmentSubskill, type CambridgeFocus } from '../lib/assessmentChecklist'
+import { FEATURE_COPY } from '../lib/i18n'
+import { MY_COPY } from '../lib/copy/my'
 import { skillStyle } from '../data/skills'
 import { usePreferences } from '../lib/preferences'
 import { classNames } from '../lib/utils'
@@ -146,6 +148,12 @@ function SubskillDiagnosticsPanel({
 
   const flagged = active.filter((row) => flaggedDiagnosticIds.includes(row.id))
   const canManageCustom = Boolean(onAddCustomDiagnostic)
+  const needToImproveLabel = FEATURE_COPY.en.needToImprove
+  const needToImproveMy = MY_COPY.features.needToImprove
+  const recapLine = (row: DiagnosticRow) =>
+    flaggedDiagnosticIds.includes(row.id)
+      ? `• ${row.labelEn} (${FOCUS_LABELS[row.focus]}) — ${needToImproveLabel} · ${needToImproveMy}`
+      : `• ${row.labelEn}`
 
   const run = async (task: () => Promise<unknown> | unknown, onSuccess?: () => void) => {
     if (busy) return
@@ -307,6 +315,18 @@ function SubskillDiagnosticsPanel({
                     Custom{custom.enabled === false ? ' · paused' : ''}
                   </span>
                 ) : null}
+                {isFlagged ? (
+                  <span className="inline-flex flex-wrap items-center gap-1 rounded-full bg-amber-soft px-1.5 py-0.5 text-[9.5px] font-medium text-[var(--warm)]">
+                    {needToImproveLabel}
+                    <span lang="my" className="font-myanmar my-safe font-normal">
+                      {needToImproveMy}
+                    </span>
+                  </span>
+                ) : isChecked ? (
+                  <span className="rounded-full bg-sage-soft px-1.5 py-0.5 text-[9.5px] font-medium text-sage-strong">
+                    Can do ✓
+                  </span>
+                ) : null}
               </div>
               {deleting && custom ? (
                 <div className="mt-1.5 flex flex-wrap items-center gap-1.5 rounded-lg border border-danger/30 px-2 py-1.5">
@@ -358,10 +378,14 @@ function SubskillDiagnosticsPanel({
                   aria-pressed={isFlagged}
                   aria-label={
                     isFlagged
-                      ? `Needs focus — tap to undo: ${row.labelEn}`
-                      : `Mark needs focus: ${row.labelEn}`
+                      ? `${needToImproveLabel} — tap to undo: ${row.labelEn}`
+                      : `Mark ${needToImproveLabel.toLowerCase()}: ${row.labelEn}`
                   }
-                  title={isFlagged ? 'Needs focus — tap to undo' : 'Needs focus — flag for follow-up'}
+                  title={
+                    isFlagged
+                      ? `${needToImproveLabel} — tap to undo`
+                      : `${needToImproveLabel} — flag for follow-up`
+                  }
                   onClick={() => onToggleDiagnosticFlag(row.id)}
                   className={classNames(
                     'inline-flex h-6 w-6 items-center justify-center rounded-full border transition-colors duration-150',
@@ -376,10 +400,23 @@ function SubskillDiagnosticsPanel({
               {row.enabled && onAddReflection ? (
                 <button
                   type="button"
-                  aria-label={`Add to recap: ${row.labelEn}`}
-                  title="Add this Can-Do statement to the session recap"
-                  onClick={() => onAddReflection(`• ${row.labelEn}`)}
-                  className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-line bg-glass text-ink-mute transition-colors duration-150 hover:border-sage hover:text-sage-strong"
+                  aria-label={
+                    isFlagged
+                      ? `Add ${needToImproveLabel} to recap: ${row.labelEn}`
+                      : `Add Can-Do to recap: ${row.labelEn}`
+                  }
+                  title={
+                    isFlagged
+                      ? `Add this ${needToImproveLabel} observation to the session recap`
+                      : 'Add this Can-Do statement to the session recap'
+                  }
+                  onClick={() => onAddReflection(recapLine(row))}
+                  className={classNames(
+                    'inline-flex h-6 w-6 items-center justify-center rounded-full border bg-glass transition-colors duration-150',
+                    isFlagged
+                      ? 'border-[color-mix(in_srgb,var(--amber)_45%,var(--line))] text-[var(--warm)] hover:bg-amber-soft'
+                      : 'border-line text-ink-mute hover:border-sage hover:text-sage-strong',
+                  )}
                 >
                   <Plus size={11} aria-hidden="true" />
                 </button>
@@ -453,8 +490,11 @@ function SubskillDiagnosticsPanel({
         />
         {expanded ? 'Hide Can-Do checks' : `Tier 3 Can-Do checks · ${active.length}`}
         {flagged.length > 0 ? (
-          <span className="ml-0.5 rounded-full bg-amber-soft px-1.5 py-0.5 text-[9.5px] text-[var(--warm)]">
-            {flagged.length} needs focus
+          <span className="ml-0.5 inline-flex flex-wrap items-center gap-1 rounded-full bg-amber-soft px-1.5 py-0.5 text-[9.5px] text-[var(--warm)]">
+            {flagged.length} {needToImproveLabel}
+            <span lang="my" className="font-myanmar my-safe">
+              {needToImproveMy}
+            </span>
           </span>
         ) : null}
       </button>
@@ -475,23 +515,22 @@ function SubskillDiagnosticsPanel({
                     Tier 3 · Cambridge Can-Do checks
                   </p>
                   <p className="mt-0.5 text-[10px] text-ink-mute">
-                    ✓ Can do · ⚑ Needs focus · + Add to recap
+                    ✓ Can do · ⚑ {needToImproveLabel}
+                    <span lang="my" className="font-myanmar my-safe">
+                      {' '}
+                      ({needToImproveMy})
+                    </span>{' '}
+                    · + Add to recap
                   </p>
                 </div>
                 {flagged.length > 0 && onAddReflection ? (
                   <button
                     type="button"
-                    onClick={() =>
-                      onAddReflection(
-                        flagged
-                          .map((row) => `• ${row.labelEn} (${FOCUS_LABELS[row.focus]})`)
-                          .join('\n'),
-                      )
-                    }
+                    onClick={() => onAddReflection(flagged.map(recapLine).join('\n'))}
                     className="inline-flex items-center gap-1 rounded-full border border-line bg-input px-2 py-0.5 text-[10.5px] font-medium text-ink-soft transition-colors hover:border-sage hover:text-sage-strong"
                   >
                     <Plus size={10} aria-hidden="true" />
-                    Add needs-focus ({flagged.length}) to recap
+                    Add {needToImproveLabel} ({flagged.length}) to recap
                   </button>
                 ) : null}
               </div>

@@ -3,11 +3,14 @@ import { AnimatePresence, motion } from 'framer-motion'
 import {
   ArrowDownRight,
   ArrowUpRight,
+  CalendarClock,
   Check,
   Edit3,
   GraduationCap,
+  LoaderCircle,
   Minus,
   Plus,
+  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react'
@@ -27,6 +30,9 @@ import {
   type ExamTargetRelation,
 } from '../lib/exams'
 import type { CEFRLevel, ExamRecord } from '../types'
+import type { ExamCadenceStatus } from '../lib/examCadence'
+import { FEATURE_COPY } from '../lib/i18n'
+import { MY_COPY } from '../lib/copy/my'
 import { classNames, formatDate, formatShortDate, todayInputValue } from '../lib/utils'
 import { usePreferences } from '../lib/preferences'
 import { CefrLevelSelect } from './CefrLevelSelect'
@@ -36,6 +42,10 @@ interface ExamTrackerProps {
   exams?: ExamRecord[]
   targetLevel: CEFRLevel
   onSave: (next: ExamRecord[] | undefined) => Promise<void>
+  /** Sessions-since-last-exam cadence for this learner. */
+  cadence?: ExamCadenceStatus
+  /** Reset the milestone date to today without deleting exam history. */
+  onResetMilestone?: () => Promise<void>
 }
 
 type RelationFilter = 'all' | ExamTargetRelation
@@ -54,7 +64,13 @@ function makeId(): string {
   return `exam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
 }
 
-export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
+export function ExamTracker({
+  exams,
+  targetLevel,
+  onSave,
+  cadence,
+  onResetMilestone,
+}: ExamTrackerProps) {
   const { chime, motionEnabled } = usePreferences()
   const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -69,7 +85,9 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
   const [errorNotes, setErrorNotes] = useState('')
   const [filter, setFilter] = useState<RelationFilter>('all')
   const [busy, setBusy] = useState(false)
+  const [milestoneBusy, setMilestoneBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [cadenceError, setCadenceError] = useState<string | null>(null)
 
   const summary = useMemo(() => summarizeExams(exams, targetLevel), [exams, targetLevel])
   const trend = useMemo(() => examTrendPoints(exams), [exams])
@@ -197,6 +215,21 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
     chime('toggle')
   }
 
+  const resetMilestone = async () => {
+    if (!onResetMilestone || milestoneBusy) return
+    setMilestoneBusy(true)
+    setCadenceError(null)
+    try {
+      await onResetMilestone()
+      chime('check')
+    } catch {
+      setCadenceError('Could not reset the exam milestone. Check your connection and try again.')
+      chime('error')
+    } finally {
+      setMilestoneBusy(false)
+    }
+  }
+
   const latestRelation = summary?.latest ? relationFor(summary.latest, targetLevel) : null
 
   return (
@@ -230,6 +263,100 @@ export function ExamTracker({ exams, targetLevel, onSave }: ExamTrackerProps) {
           {formOpen ? 'Close' : 'Add exam'}
         </button>
       </div>
+
+      {cadence ? (
+        <div className="mt-3.5 rounded-2xl border border-line bg-input p-3.5">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <p className="eyebrow flex items-center gap-1.5">
+                <CalendarClock size={12} aria-hidden="true" />
+                {FEATURE_COPY.en.exam.title}
+              </p>
+              <p className="mt-1 text-[12.5px] font-medium text-ink">
+                {FEATURE_COPY.en.exam.sessionsSince(cadence.sessionsSince)}
+                <span className="ml-1.5 font-normal text-ink-mute">
+                  · {cadence.interval} {FEATURE_COPY.en.exam.intervalUnit}
+                </span>
+              </p>
+              <p className="mt-0.5 text-[11px] text-ink-mute">
+                {FEATURE_COPY.en.exam.hint}
+                {' · '}
+                {cadence.source === 'student'
+                  ? FEATURE_COPY.en.exam.studentOverride
+                  : cadence.source === 'group'
+                    ? FEATURE_COPY.en.exam.groupDefault
+                    : `Default ${cadence.interval}`}
+              </p>
+              <p lang="my" className="font-myanmar my-safe mt-0.5 text-[10.5px] text-ink-mute">
+                {MY_COPY.features.exam.hint}
+              </p>
+            </div>
+            <span
+              className={classNames(
+                'chip px-2 py-0.5 text-[10.5px] font-medium',
+                cadence.due
+                  ? 'border-danger/40 bg-[color-mix(in_srgb,var(--danger)_12%,transparent)] text-danger'
+                  : cadence.upcoming
+                    ? 'border-[color-mix(in_srgb,var(--warm)_45%,var(--line))] bg-amber-soft text-[var(--warm)]'
+                    : 'border-sage-strong/40 bg-sage-soft text-sage-strong',
+              )}
+            >
+              {cadence.due
+                ? FEATURE_COPY.en.exam.due
+                : cadence.upcoming
+                  ? FEATURE_COPY.en.exam.upcoming(cadence.remaining)
+                  : FEATURE_COPY.en.exam.onTrack}
+              {cadence.due || cadence.upcoming ? (
+                <span lang="my" className="font-myanmar my-safe ml-1 font-normal">
+                  {cadence.due
+                    ? MY_COPY.features.exam.due
+                    : MY_COPY.features.exam.upcoming(cadence.remaining)}
+                </span>
+              ) : null}
+            </span>
+          </div>
+
+          <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                resetForm()
+                setFormOpen(true)
+              }}
+              className="btn btn-primary px-2.5 py-1 text-[11px]"
+            >
+              <GraduationCap size={12} aria-hidden="true" />
+              {FEATURE_COPY.en.exam.recordExam}
+            </button>
+            {onResetMilestone ? (
+              <button
+                type="button"
+                onClick={() => void resetMilestone()}
+                disabled={milestoneBusy}
+                title={FEATURE_COPY.en.exam.resetHint}
+                className="btn btn-ghost px-2.5 py-1 text-[11px]"
+              >
+                {milestoneBusy ? (
+                  <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
+                ) : (
+                  <RotateCcw size={12} aria-hidden="true" />
+                )}
+                {FEATURE_COPY.en.exam.resetMilestone}
+              </button>
+            ) : null}
+            {cadence.resetDate ? (
+              <span className="text-[10.5px] text-ink-mute">
+                {FEATURE_COPY.en.exam.sinceLabel}: {formatDate(cadence.resetDate)}
+              </span>
+            ) : null}
+          </div>
+          {cadenceError ? (
+            <p role="alert" className="mt-2 text-[11px] leading-snug text-danger">
+              {cadenceError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       {summary && summary.latest && latestRelation ? (
         <div className="mt-3.5 rounded-2xl border border-line bg-input p-3.5">

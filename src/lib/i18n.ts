@@ -1,7 +1,12 @@
 import type {
   AttendanceStatus,
   CustomDiagnosticCheck,
+  GrammarPartOfSpeech,
+  HomeworkOutcome,
   HomeworkStatus,
+  LexicalEntryKind,
+  PronunciationEntryKind,
+  SessionEmotion,
   Skill,
   SubskillCheck,
   VibeStamp,
@@ -418,4 +423,292 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
       '"Ovelion Regular", "Ovelion", "MyanmarSanpya", ui-sans-serif, system-ui, sans-serif',
   },
   my: MY_COPY.report,
+}
+
+
+/** Copy for editing, emotions, homework feedback, exam cadence, topics & banks. */
+export interface FeatureCopy {
+  edit: {
+    banner: string
+    hint: string
+    cancel: string
+    save: string
+    saving: string
+    editAction: string
+    editSession: string
+    saved: string
+    saveError: string
+    notFound: string
+  }
+  emotion: {
+    title: string
+    hint: string
+    clear: string
+    saving: string
+    saved: string
+    saveError: string
+    optional: string
+    labels: Record<SessionEmotion, string>
+  }
+  needToImprove: string
+  homework: {
+    title: string
+    hint: string
+    none: string
+    outcome: string
+    outcomes: Record<HomeworkOutcome, string>
+    grade: string
+    gradePlaceholder: string
+    comment: string
+    commentPlaceholder: string
+    save: string
+    saving: string
+    saved: string
+    saveError: string
+    feedbackLabel: string
+    noFeedback: string
+  }
+  exam: {
+    title: string
+    label: string
+    hint: string
+    intervalUnit: string
+    sessionsSince: (count: number) => string
+    due: string
+    upcoming: (count: number) => string
+    onTrack: string
+    recordExam: string
+    resetMilestone: string
+    resetHint: string
+    groupDefault: string
+    studentOverride: string
+    useGroupDefault: string
+    sinceLabel: string
+  }
+  topics: {
+    title: string
+    hint: string
+    addBlock: string
+    removeBlock: string
+    blockTitle: string
+    blockTitlePlaceholder: string
+    focus: string
+    focusPlaceholder: string
+    notes: string
+    notesPlaceholder: string
+    skill: string
+    cefr: string
+    empty: string
+    primaryLabel: string
+    suggestedTitle: string
+    suggestedHint: string
+    insert: string
+    inserted: string
+    noSuggestions: string
+  }
+  banks: {
+    title: string
+    subtitle: string
+    pickerTitle: string
+    lexical: string
+    pronunciation: string
+    grammar: string
+    addEntry: string
+    editEntry: string
+    deleteEntry: string
+    saveEntry: string
+    saving: string
+    saved: string
+    saveError: string
+    cancel: string
+    filterAll: string
+    filterCefr: string
+    filterKind: string
+    filterSkill: string
+    filterPos: string
+    builtIn: string
+    custom: string
+    empty: string
+    searchPlaceholder: string
+    builtInNote: string
+    deleteConfirm: string
+    entryCount: (count: number) => string
+    fields: {
+      cefr: string
+      kind: string
+      term: string
+      meaning: string
+      example: string
+      skill: string
+      title: string
+      targetSound: string
+      minimalPairs: string
+      examplePhrases: string
+      pos: string
+      explanation: string
+      examples: string
+      notes: string
+    }
+    kinds: Record<LexicalEntryKind | PronunciationEntryKind, string>
+    partsOfSpeech: Record<GrammarPartOfSpeech, string>
+  }
+}
+
+export const FEATURE_COPY: Record<ShareLang, FeatureCopy> = {
+  en: {
+    edit: {
+      banner: 'Editing past session',
+      hint: 'Changes update this session record without creating a new one.',
+      cancel: 'Cancel',
+      save: 'Save changes',
+      saving: 'Saving…',
+      editAction: 'Edit',
+      editSession: 'Edit session',
+      saved: 'Changes saved',
+      saveError: 'Could not save changes — try again.',
+      notFound: 'The session to edit could not be found.',
+    },
+    emotion: {
+      title: 'Session emotion',
+      hint: 'Tap one — saved instantly',
+      clear: 'Clear emotion',
+      saving: 'Saving…',
+      saved: 'Saved',
+      saveError: 'Could not save emotion.',
+      optional: 'Optional · only visible in your notebook.',
+      labels: {
+        energized: 'Energized',
+        steady: 'Steady',
+        focused: 'Focused',
+        stretched: 'Stretched',
+        tired: 'Tired',
+        reset: 'Reset',
+      },
+    },
+    needToImprove: 'Need to improve',
+    homework: {
+      title: 'Previous homework feedback',
+      hint: 'Grade or comment on homework assigned in the previous session.',
+      none: 'No previous homework to review.',
+      outcome: 'Outcome',
+      outcomes: {
+        completed: 'Completed',
+        partial: 'Partial',
+        missing: 'Missing',
+      },
+      grade: 'Score / grade',
+      gradePlaceholder: 'e.g. 8/10',
+      comment: 'Comment',
+      commentPlaceholder: 'Feedback or a note for next time…',
+      save: 'Save homework feedback',
+      saving: 'Saving…',
+      saved: 'Saved',
+      saveError: 'Could not save homework feedback.',
+      feedbackLabel: 'Previous homework feedback',
+      noFeedback: 'No previous homework feedback yet.',
+    },
+    exam: {
+      title: 'Exam cadence',
+      label: 'Exam interval (sessions between exams)',
+      hint: 'Set how many sessions should run between exams. Default is 8.',
+      intervalUnit: 'sessions',
+      sessionsSince: (count) => `${count} session${count === 1 ? '' : 's'} since last exam`,
+      due: 'Exam due',
+      upcoming: (count) => `Exam in ${count} session${count === 1 ? '' : 's'}`,
+      onTrack: 'Exam cadence on track',
+      recordExam: 'Record exam',
+      resetMilestone: 'Reset counting from today',
+      resetHint: 'Counts sessions after today toward the next exam',
+      groupDefault: 'Group default',
+      studentOverride: 'Student override',
+      useGroupDefault: 'Use group default',
+      sinceLabel: 'Since last exam',
+    },
+    topics: {
+      title: 'Lesson topics',
+      hint: 'Add as many teaching-topic blocks as the session covered.',
+      addBlock: 'Add topic block',
+      removeBlock: 'Remove',
+      blockTitle: 'Title',
+      blockTitlePlaceholder: 'e.g. Pronunciation — /ɪk/ sounds',
+      focus: 'Focus',
+      focusPlaceholder: 'e.g. Short i + final k contrast',
+      notes: 'Notes / examples',
+      notesPlaceholder: 'Examples or notes for this block…',
+      skill: 'Skill',
+      cefr: 'CEFR level',
+      empty: 'No topic blocks yet — add at least one.',
+      primaryLabel: 'Primary topic',
+      suggestedTitle: 'Suggested class activities',
+      suggestedHint: 'Filtered by CEFR level and skill',
+      insert: 'Insert',
+      inserted: 'Inserted',
+      noSuggestions: 'No suggested activities for this level yet.',
+    },
+    banks: {
+      title: 'Knowledge banks',
+      subtitle: 'Browse, insert and manage vocabulary, pronunciation and grammar references.',
+      pickerTitle: 'Pick from knowledge bank',
+      lexical: 'Lexical bank',
+      pronunciation: 'Pronunciation bank',
+      grammar: 'Grammar bank',
+      addEntry: 'Add entry',
+      editEntry: 'Edit',
+      deleteEntry: 'Delete',
+      saveEntry: 'Save entry',
+      saving: 'Saving…',
+      saved: 'Saved',
+      saveError: 'Could not save this entry.',
+      cancel: 'Cancel',
+      filterAll: 'All',
+      filterCefr: 'CEFR',
+      filterKind: 'Kind',
+      filterSkill: 'Skill',
+      filterPos: 'Part of speech',
+      builtIn: 'Built-in reference',
+      custom: 'Teacher entry',
+      empty: 'No matching references found.',
+      searchPlaceholder: 'Search references…',
+      builtInNote: 'Built-in references are read-only — add your own entries for custom notes.',
+      deleteConfirm: 'Delete this entry?',
+      entryCount: (count) => `${count} entr${count === 1 ? 'y' : 'ies'}`,
+      fields: {
+        cefr: 'CEFR level',
+        kind: 'Kind',
+        term: 'Word / phrase',
+        meaning: 'Meaning',
+        example: 'Example sentence',
+        skill: 'Skill',
+        title: 'Title',
+        targetSound: 'Target sound / feature',
+        minimalPairs: 'Minimal pairs (comma separated)',
+        examplePhrases: 'Example phrases (comma separated)',
+        pos: 'Part of speech',
+        explanation: 'Explanation',
+        examples: 'Examples (comma separated)',
+        notes: 'Notes',
+      },
+      kinds: {
+        vocabulary: 'Vocabulary',
+        'phrasal-verb': 'Phrasal verb',
+        collocation: 'Collocation',
+        idiom: 'Idiom',
+        phoneme: 'Phoneme',
+        'minimal-pair': 'Minimal pair',
+        stress: 'Stress',
+        linking: 'Linking',
+      },
+      partsOfSpeech: {
+        Noun: 'Noun',
+        Pronoun: 'Pronoun',
+        Verb: 'Verb',
+        Adjective: 'Adjective',
+        Adverb: 'Adverb',
+        Preposition: 'Preposition',
+        Conjunction: 'Conjunction',
+        Interjection: 'Interjection',
+      },
+    },
+  },
+  my: MY_COPY.features,
 }

@@ -2,7 +2,9 @@ import {
   ATTENDANCE_STATUSES,
   CEFR_LEVELS,
   DEFAULT_SCHOOL_TAG,
+  HOMEWORK_OUTCOMES,
   HOMEWORK_STATUSES,
+  SESSION_EMOTIONS,
   SKILLS,
   type AttendanceStatus,
   type BilingualFeedback,
@@ -10,11 +12,15 @@ import {
   type ClassSource,
   type ConfidencePulse,
   type ExamRecord,
+  type HomeworkOutcome,
   type HomeworkRecord,
   type HomeworkStatus,
   type PinnedCheck,
+  type PreviousHomeworkFeedback,
   type School,
+  type SessionEmotion,
   type SessionLog,
+  type SessionTopicBlock,
   type Skill,
   type Student,
   type SubskillCheck,
@@ -341,6 +347,77 @@ function parseTombstones(value: unknown): Record<string, string> | undefined {
   return entries.length > 0 ? Object.fromEntries(entries) : undefined
 }
 
+
+function parseExamInterval(value: unknown): number | undefined {
+  const num = asNumber(value)
+  if (num === undefined) return undefined
+  const rounded = Math.round(num)
+  return rounded >= 1 && rounded <= 100 ? rounded : undefined
+}
+
+function parseTopicBlocks(value: unknown): SessionTopicBlock[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const seen = new Set<string>()
+  const blocks: SessionTopicBlock[] = []
+  value.forEach((raw, index) => {
+    if (!isRecord(raw)) return
+    const title = asString(raw.title) ?? asString(raw.topic)
+    const focus = asString(raw.focus) ?? asString(raw.aim) ?? ''
+    const notes = typeof raw.notes === 'string' ? raw.notes.trim() : ''
+    if (!title && !focus && !notes) return
+    let id = asString(raw.id) ?? `block-${index + 1}`
+    let suffix = 2
+    while (seen.has(id)) {
+      id = `${id}-${suffix}`
+      suffix += 1
+    }
+    seen.add(id)
+    const block: SessionTopicBlock = {
+      id,
+      title: title ?? '',
+      focus,
+      notes,
+    }
+    if (isSkill(raw.skill)) block.skill = raw.skill
+    const cefr = parseLevel(raw.cefr)
+    if (cefr) block.cefr = cefr
+    blocks.push(block)
+  })
+  return blocks.length > 0 ? blocks : undefined
+}
+
+function parseEmotion(value: unknown): SessionEmotion | undefined {
+  return typeof value === 'string' && (SESSION_EMOTIONS as readonly string[]).includes(value)
+    ? (value as SessionEmotion)
+    : undefined
+}
+
+function parsePreviousHomeworkFeedback(value: unknown): PreviousHomeworkFeedback[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: PreviousHomeworkFeedback[] = []
+  value.forEach((raw) => {
+    if (!isRecord(raw)) return
+    const title = asString(raw.title) ?? asString(raw.name)
+    if (!title) return
+    const rawOutcome = typeof raw.outcome === 'string' ? raw.outcome.toLowerCase() : 'missing'
+    const outcome = (HOMEWORK_OUTCOMES as readonly string[]).includes(rawOutcome)
+      ? (rawOutcome as HomeworkOutcome)
+      : 'missing'
+    const entry: PreviousHomeworkFeedback = {
+      title: title.slice(0, 200),
+      outcome,
+    }
+    const homeworkId = asString(raw.homeworkId) ?? asString(raw.id)
+    if (homeworkId) entry.homeworkId = homeworkId
+    const grade = asString(raw.grade) ?? asString(raw.scoreOrGrade)
+    if (grade) entry.grade = grade.slice(0, 60)
+    const comment = asString(raw.comment) ?? asString(raw.feedback)
+    if (comment) entry.comment = comment.slice(0, 800)
+    items.push(entry)
+  })
+  return items.length > 0 ? items : undefined
+}
+
 function setOptionalString(target: object, key: string, value: string | undefined): void {
   const record = target as RawRecord
   if (value) record[key] = value
@@ -386,6 +463,9 @@ export function normalizeSchool(raw: unknown, index = 0): School | null {
   const presets = parsePresets(raw.subskillPresets)
   if (presets) school.subskillPresets = presets
   else delete school.subskillPresets
+  const examInterval = parseExamInterval(raw.examInterval)
+  if (examInterval) school.examInterval = examInterval
+  else delete school.examInterval
   return school
 }
 
@@ -446,6 +526,15 @@ export function normalizeStudent(
   setOptionalString(student, 'scheduleTimezone', asString(raw.scheduleTimezone))
   setOptionalString(student, 'nextLessonTopic', asString(raw.nextLessonTopic))
   setOptionalString(student, 'updatedAt', asString(raw.updatedAt))
+  const examInterval = parseExamInterval(raw.examInterval)
+  if (examInterval) student.examInterval = examInterval
+  else delete student.examInterval
+  const milestoneDate = asString(raw.examMilestoneResetDate)
+  if (milestoneDate && /^\d{4}-\d{2}-\d{2}$/.test(milestoneDate)) {
+    student.examMilestoneResetDate = milestoneDate
+  } else {
+    delete student.examMilestoneResetDate
+  }
   setOptionalString(
     student,
     'notes',
@@ -647,6 +736,15 @@ export function normalizeSession(
   const pinnedChecks = parsePinnedChecks(raw.pinnedChecks)
   if (pinnedChecks) session.pinnedChecks = pinnedChecks
   else delete session.pinnedChecks
+  const topicBlocks = parseTopicBlocks(raw.topicBlocks)
+  if (topicBlocks) session.topicBlocks = topicBlocks
+  else delete session.topicBlocks
+  const emotion = parseEmotion(raw.emotion)
+  if (emotion) session.emotion = emotion
+  else delete session.emotion
+  const previousHomeworkFeedback = parsePreviousHomeworkFeedback(raw.previousHomeworkFeedback)
+  if (previousHomeworkFeedback) session.previousHomeworkFeedback = previousHomeworkFeedback
+  else delete session.previousHomeworkFeedback
   const reflection = normalizeReflection(raw.reflection)
   if (reflection) session.reflection = reflection
   else delete session.reflection

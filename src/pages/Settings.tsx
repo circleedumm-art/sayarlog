@@ -33,6 +33,7 @@ import {
 import { SKILLS } from '../data/cefr'
 import { makeSchoolTagId, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
+import { normalizeExamInterval } from '../lib/examCadence'
 import { DEFAULT_TEACHER_NAME, playChime, usePreferences } from '../lib/preferences'
 import {
   FESTIVAL_DEFINITIONS,
@@ -59,6 +60,7 @@ import {
 } from '../types'
 import { CefrLevelSelect } from '../components/CefrLevelSelect'
 import { Field } from '../components/Field'
+import { KnowledgeBankManager } from '../components/KnowledgeBankManager'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { OverflowMenu } from '../components/OverflowMenu'
@@ -164,6 +166,9 @@ function SchoolForm({ initial, onDone, onCancel }: SchoolFormProps) {
   const [schedule, setSchedule] = useState(initial?.schedule ?? '')
   const [timezone, setTimezone] = useState(initial?.timezone ?? '')
   const [source, setSource] = useState<ClassSource>(initial?.source ?? 'school')
+  const [examInterval, setExamInterval] = useState(
+    initial?.examInterval !== undefined ? String(initial.examInterval) : '',
+  )
   const [focusSkills, setFocusSkills] = useState<Skill[]>(initial?.focusSkills ?? [])
   const [presets, setPresets] = useState<SubSkillPreset[]>(initial?.subskillPresets ?? [])
   const [nameError, setNameError] = useState<string | null>(null)
@@ -200,6 +205,7 @@ function SchoolForm({ initial, onDone, onCancel }: SchoolFormProps) {
         schedule: schedule.trim(),
         timezone: timezone.trim(),
         source,
+        examInterval: normalizeExamInterval(examInterval),
         focusSkills,
         subskillPresets: presets,
       }
@@ -311,6 +317,24 @@ function SchoolForm({ initial, onDone, onCancel }: SchoolFormProps) {
               <option key={zone} value={zone} />
             ))}
           </datalist>
+        </Field>
+
+        <Field
+          label="Exam interval"
+          htmlFor={`${uid}-exam-interval`}
+          hint="Sessions between exams · blank uses default 8"
+        >
+          <input
+            id={`${uid}-exam-interval`}
+            type="number"
+            min={1}
+            max={52}
+            inputMode="numeric"
+            value={examInterval}
+            onChange={(event) => setExamInterval(event.target.value)}
+            placeholder="8"
+            className="field"
+          />
         </Field>
       </div>
 
@@ -1958,6 +1982,13 @@ export function SettingsPage() {
                         </div>
                       ) : null}
 
+                      {school.examInterval !== undefined ? (
+                        <p className="mt-2 text-[11.5px] text-ink-mute">
+                          Exam interval: every {school.examInterval} session
+                          {school.examInterval === 1 ? '' : 's'}
+                        </p>
+                      ) : null}
+
                       {pendingDelete ? (
                         <div
                           role="alertdialog"
@@ -1997,6 +2028,31 @@ export function SettingsPage() {
             })}
           </ul>
         )}
+      </section>
+
+      {/* Knowledge banks */}
+      <section
+        id="knowledge-banks"
+        aria-labelledby="knowledge-banks-heading"
+        data-tint="plum"
+        className="glass card-pad scroll-mt-24 rounded-[28px]"
+      >
+        <div>
+          <p className="eyebrow">{MY_COPY.features.banks.title}</p>
+          <h2
+            id="knowledge-banks-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Lexical, pronunciation &amp; grammar banks
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Curated CEFR A1–C2 references plus your own examples. Everything you add here appears
+            in the Log Session bank pickers and syncs to your account.
+          </p>
+        </div>
+        <div className="mt-4">
+          <KnowledgeBankManager />
+        </div>
       </section>
 
       </section>

@@ -6,6 +6,7 @@ import { MY_COPY } from '../lib/copy/my'
 import { LEVEL_INFO, SKILLS, nextLevel } from '../data/cefr'
 import { DEFAULT_FOCUS_SKILLS, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
+import { normalizeExamInterval } from '../lib/examCadence'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import type { CEFRLevel, ClassSource, Skill, Student } from '../types'
@@ -46,7 +47,9 @@ export function StudentProfileEditDialog({
   )
   const [schedule, setSchedule] = useState(student.schedule ?? '')
   const [timezone, setTimezone] = useState(student.scheduleTimezone ?? '')
-  const [nextLessonTopic, setNextLessonTopic] = useState(student.nextLessonTopic ?? '')
+  const [examInterval, setExamInterval] = useState(
+    student.examInterval !== undefined ? String(student.examInterval) : '',
+  )
   const [notes, setNotes] = useState(student.notes ?? '')
   const [nameError, setNameError] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
@@ -76,7 +79,7 @@ export function StudentProfileEditDialog({
     )
     setSchedule(current.schedule ?? '')
     setTimezone(current.scheduleTimezone ?? '')
-    setNextLessonTopic(current.nextLessonTopic ?? '')
+    setExamInterval(current.examInterval !== undefined ? String(current.examInterval) : '')
     setNotes(current.notes ?? '')
     setNameError(null)
     setFormError(null)
@@ -155,7 +158,7 @@ export function StudentProfileEditDialog({
         focusSkills,
         schedule: schedule.trim(),
         scheduleTimezone: timezone.trim(),
-        nextLessonTopic: nextLessonTopic.trim(),
+        examInterval: normalizeExamInterval(examInterval),
         notes: notes.trim(),
       })
       chime('save')
@@ -377,17 +380,24 @@ export function StudentProfileEditDialog({
               </div>
 
               <Field
-                label="Next lesson topic"
-                htmlFor="edit-student-next-topic"
-                hint="Optional · shown on cards and profile"
+                label="Exam interval override"
+                htmlFor="edit-student-exam-interval"
+                hint={
+                  selectedSchool?.examInterval !== undefined
+                    ? `Sessions between exams · group uses ${selectedSchool.examInterval} · blank inherits group`
+                    : 'Sessions between exams · blank inherits group or default 8'
+                }
               >
                 <input
-                  id="edit-student-next-topic"
-                  value={nextLessonTopic}
-                  onChange={(event) => setNextLessonTopic(event.target.value)}
+                  id="edit-student-exam-interval"
+                  type="number"
+                  min={1}
+                  max={52}
+                  inputMode="numeric"
+                  value={examInterval}
+                  onChange={(event) => setExamInterval(event.target.value)}
                   className="field"
-                  placeholder="e.g. Supporting opinions with examples"
-                  autoComplete="off"
+                  placeholder="8"
                 />
               </Field>
 

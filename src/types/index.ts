@@ -215,6 +215,8 @@ export interface School {
   focusSkills?: Skill[]
   /** Reusable mini-checklists a teacher can apply in one tap while logging. */
   subskillPresets?: SubSkillPreset[]
+  /** Default exam cadence for learners in this group (sessions between exams, default 8). */
+  examInterval?: number
   createdAt: string
   updatedAt?: string
 }
@@ -261,6 +263,10 @@ export interface Student {
   scheduleTimezone?: string
   /** Planned topic for the next lesson */
   nextLessonTopic?: string
+  /** Preferred exam cadence for this learner (sessions between exams, default 8). */
+  examInterval?: number
+  /** YYYY-MM-DD milestone reset date — counts sessions after this date for exam cadence. */
+  examMilestoneResetDate?: string
   /** Per-student homework / assignment tracker */
   homework?: HomeworkRecord[]
   /** Tombstones for deleted homework item IDs (newer than item updatedAt wins). */
@@ -278,6 +284,126 @@ export interface Student {
 
 /** Shared shape for records that carry a school tag (students & groups). */
 export type StudentOrSchool = Student | School
+
+/* -------------------- session teaching blocks & emotion ----------------- */
+
+export interface SessionTopicBlock {
+  id: string
+  /** Block title, e.g. "Pronunciation — /ɪk/ sounds" */
+  title: string
+  /** Focus / aim of this block, e.g. "Short i + final k contrast" */
+  focus: string
+  /** Optional teacher notes / examples for this block */
+  notes: string
+  /** Optional skill tag for filtering suggested activities */
+  skill?: Skill
+  /** Optional CEFR tag for filtering suggested activities */
+  cefr?: CEFRLevel
+}
+
+export const SESSION_EMOTIONS = [
+  'energized',
+  'steady',
+  'focused',
+  'stretched',
+  'tired',
+  'reset',
+] as const
+export type SessionEmotion = (typeof SESSION_EMOTIONS)[number]
+
+export const HOMEWORK_OUTCOMES = ['completed', 'partial', 'missing'] as const
+export type HomeworkOutcome = (typeof HOMEWORK_OUTCOMES)[number]
+
+/** Previous-session homework graded/commented inside the logger. */
+export interface PreviousHomeworkFeedback {
+  /** Links to the student's HomeworkRecord when available */
+  homeworkId?: string
+  title: string
+  outcome: HomeworkOutcome
+  grade?: string
+  comment?: string
+}
+
+/* --------------------------- knowledge banks ----------------------------- */
+
+export const LEXICAL_ENTRY_KINDS = [
+  'vocabulary',
+  'phrasal-verb',
+  'collocation',
+  'idiom',
+] as const
+export type LexicalEntryKind = (typeof LEXICAL_ENTRY_KINDS)[number]
+
+export const PRONUNCIATION_ENTRY_KINDS = [
+  'phoneme',
+  'minimal-pair',
+  'stress',
+  'linking',
+] as const
+export type PronunciationEntryKind = (typeof PRONUNCIATION_ENTRY_KINDS)[number]
+
+export const GRAMMAR_PARTS_OF_SPEECH = [
+  'Noun',
+  'Pronoun',
+  'Verb',
+  'Adjective',
+  'Adverb',
+  'Preposition',
+  'Conjunction',
+  'Interjection',
+] as const
+export type GrammarPartOfSpeech = (typeof GRAMMAR_PARTS_OF_SPEECH)[number]
+
+export type KnowledgeBankKind = 'lexical' | 'pronunciation' | 'grammar'
+
+interface BankEntryBase {
+  id: string
+  cefr: CEFRLevel
+  notes?: string
+  /** Tombstone — kept so deletions sync safely across devices */
+  deleted?: boolean
+  /** Built-in curated references are not stored in Firestore */
+  builtIn?: boolean
+  createdAt?: string
+  updatedAt?: string
+  ownerId?: string
+}
+
+export interface LexicalBankEntry extends BankEntryBase {
+  bank: 'lexical'
+  kind: LexicalEntryKind
+  term: string
+  meaning: string
+  example?: string
+  skill?: Skill
+}
+
+export interface PronunciationBankEntry extends BankEntryBase {
+  bank: 'pronunciation'
+  kind: PronunciationEntryKind
+  title: string
+  targetSound: string
+  minimalPairs?: string[]
+  examplePhrases?: string[]
+}
+
+export interface GrammarBankEntry extends BankEntryBase {
+  bank: 'grammar'
+  pos: GrammarPartOfSpeech
+  title: string
+  explanation: string
+  examples: string[]
+}
+
+export type BankEntry = LexicalBankEntry | PronunciationBankEntry | GrammarBankEntry
+
+export type BankEntryDraft =
+  | Omit<LexicalBankEntry, 'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'>
+  | Omit<
+      PronunciationBankEntry,
+      'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'
+    >
+  | Omit<GrammarBankEntry, 'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'>
 
 /** Optional playful one-tap teacher vibe stamp from post-class reflection. */
 export type VibeStamp =
@@ -312,8 +438,10 @@ export interface SessionLog {
   skills: Skill[]
   /** Short description of the micro-assessment task */
   task?: string
-  /** Topic taught in this lesson */
+  /** Topic taught in this lesson (primary/first block title for legacy views) */
   lessonTopic?: string
+  /** Unlimited repeatable teaching-topic blocks for this session */
+  topicBlocks?: SessionTopicBlock[]
   /** Topic planned for the next lesson */
   nextLessonTopic?: string
   /** Attendance status for this session (legacy entries default to present) */
@@ -354,7 +482,11 @@ export interface SessionLog {
   confidencePulse?: ConfidencePulse
   /** Sub-skills pinned for a quick revisit in the next class */
   pinnedChecks?: PinnedCheck[]
-  /** Optional post-class reflection deck (vibe stamp + three prompts) */
+  /** Lightweight post-class emotion stamp */
+  emotion?: SessionEmotion
+  /** Grade/comment on the learner's previous-session homework */
+  previousHomeworkFeedback?: PreviousHomeworkFeedback[]
+  /** Legacy post-class reflection deck (kept for older records) */
   reflection?: SessionReflection
   createdAt: string
   updatedAt?: string

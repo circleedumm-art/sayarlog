@@ -1,9 +1,25 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { CalendarDays, ChevronDown, LoaderCircle, Sparkles, Trash2 } from 'lucide-react'
-import type { SessionLog } from '../types'
+import {
+  Activity,
+  BatteryLow,
+  CalendarDays,
+  ChevronDown,
+  LoaderCircle,
+  Pencil,
+  RotateCcw,
+  Sparkles,
+  Target,
+  Trash2,
+  TrendingUp,
+  Zap,
+  type LucideIcon,
+} from 'lucide-react'
+import type { SessionEmotion, SessionLog } from '../types'
 import { BAND_CLASS, getScoreBand } from '../data/cefr'
-import { REFLECTION_COPY } from '../lib/i18n'
+import { FEATURE_COPY, REFLECTION_COPY } from '../lib/i18n'
+import { MY_COPY } from '../lib/copy/my'
 import { countTrafficLights } from '../data/subskillChecklists'
 import {
   isAttendanceOnly,
@@ -20,6 +36,15 @@ import { PostClassReflectionDeck } from './PostClassReflectionDeck'
 import { SkillIcon } from './SkillIcon'
 import { SourceBadge } from './SourceBadge'
 import { TrafficLightCounts, TrafficLightPill } from './TrafficLight'
+
+const EMOTION_ICONS: Record<SessionEmotion, LucideIcon> = {
+  energized: Zap,
+  steady: Activity,
+  focused: Target,
+  stretched: TrendingUp,
+  tired: BatteryLow,
+  reset: RotateCcw,
+}
 
 /** Expandable history entry showing attendance, topic, skills, lights & cues. */
 export function SessionHistoryRow({
@@ -49,6 +74,9 @@ export function SessionHistoryRow({
   const flagged = session.flaggedErrors ?? []
   const hasChecks = checks.length > 0
   const detailId = `session-detail-${session.id}`
+  const topicBlocks = session.topicBlocks ?? []
+  const homeworkFeedback = session.previousHomeworkFeedback ?? []
+  const EmotionIcon = session.emotion ? EMOTION_ICONS[session.emotion] : null
 
   return (
     <motion.li
@@ -90,7 +118,15 @@ export function SessionHistoryRow({
           <p className="mt-0.5 text-[11.5px] text-ink-mute">
             {formatDate(session.date)} · {session.durationMin} min · {session.level}
           </p>
-          {session.lessonTopic ? (
+          {topicBlocks.length > 0 ? (
+            <p className="mt-1 text-[12.5px] leading-snug text-ink-soft">
+              <span className="font-medium text-ink-mute">Lesson:</span>{' '}
+              {topicBlocks
+                .map((block) => block.title || block.focus)
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          ) : session.lessonTopic ? (
             <p className="mt-1 text-[12.5px] leading-snug text-ink-soft">
               <span className="font-medium text-ink-mute">Lesson:</span> {session.lessonTopic}
             </p>
@@ -109,6 +145,15 @@ export function SessionHistoryRow({
             ) : (
               <span className="chip border-dashed text-[10.5px]">Legacy entry · no checklist</span>
             )}
+            {session.emotion && EmotionIcon ? (
+              <span
+                className="chip gap-1 border-line bg-glass px-2 py-0.5 text-[10.5px] font-medium text-ink-soft"
+                title={`${FEATURE_COPY.en.emotion.title}: ${MY_COPY.features.emotion.labels[session.emotion]}`}
+              >
+                <EmotionIcon size={10} aria-hidden="true" />
+                {FEATURE_COPY.en.emotion.labels[session.emotion]}
+              </span>
+            ) : null}
             {session.reflection?.vibe ? (
               <span className="vibe-badge" data-vibe={session.reflection.vibe}>
                 <Sparkles size={10} aria-hidden="true" />
@@ -146,6 +191,19 @@ export function SessionHistoryRow({
         </div>
       </button>
 
+      {!expanded ? (
+        <div className="-mt-1 flex justify-end px-4 pb-2.5">
+          <Link
+            to={`/log?edit=${session.id}`}
+            className="inline-flex items-center gap-1 rounded-full border border-line bg-glass px-2.5 py-1 text-[11px] font-medium text-ink-soft transition-colors hover:border-sage hover:text-sage-strong"
+            aria-label={`${FEATURE_COPY.en.edit.editSession} · ${formatDate(session.date)}`}
+          >
+            <Pencil size={11} aria-hidden="true" />
+            {FEATURE_COPY.en.edit.editAction}
+          </Link>
+        </div>
+      ) : null}
+
       <AnimatePresence initial={false}>
         {expanded ? (
           <motion.div
@@ -171,9 +229,39 @@ export function SessionHistoryRow({
                   </dd>
                 </div>
                 <div>
-                  <dt className="detail-label">Lesson topic</dt>
+                  <dt className="detail-label">Lesson topics</dt>
                   <dd className="mt-1 text-[12.5px] leading-relaxed text-ink-soft">
-                    {session.lessonTopic || <span className="text-ink-mute">Not recorded.</span>}
+                    {topicBlocks.length > 0 ? (
+                      <ul className="space-y-2">
+                        {topicBlocks.map((block) => (
+                          <li
+                            key={block.id}
+                            className="rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2"
+                          >
+                            <p className="font-medium text-ink">
+                              {block.title || 'Untitled topic'}
+                              {block.skill || block.cefr ? (
+                                <span className="ml-1.5 text-[10.5px] font-normal text-ink-mute">
+                                  {[block.skill, block.cefr].filter(Boolean).join(' · ')}
+                                </span>
+                              ) : null}
+                            </p>
+                            {block.focus ? (
+                              <p className="mt-0.5 text-[12px] text-ink-soft">{block.focus}</p>
+                            ) : null}
+                            {block.notes ? (
+                              <p className="mt-0.5 whitespace-pre-line text-[11.5px] text-ink-mute">
+                                {block.notes}
+                              </p>
+                            ) : null}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : session.lessonTopic ? (
+                      session.lessonTopic
+                    ) : (
+                      <span className="text-ink-mute">Not recorded.</span>
+                    )}
                   </dd>
                 </div>
                 <div>
@@ -300,13 +388,55 @@ export function SessionHistoryRow({
                 ) : null}
               </div>
 
+              {homeworkFeedback.length > 0 ? (
+                <div>
+                  <p className="detail-label">{FEATURE_COPY.en.homework.feedbackLabel}</p>
+                  <ul className="mt-1.5 space-y-1.5">
+                    {homeworkFeedback.map((row, index) => (
+                      <li
+                        key={`${row.homeworkId ?? row.title}-${index}`}
+                        className="rounded-xl border border-line bg-[var(--chip-bg)] px-2.5 py-2 text-[12px]"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-medium text-ink">{row.title}</span>
+                          <span className="chip px-1.5 py-0.5 text-[9.5px]">
+                            {FEATURE_COPY.en.homework.outcomes[row.outcome]}
+                          </span>
+                          {row.grade ? (
+                            <span className="text-[11px] font-medium text-ink-soft tabular-nums">
+                              {row.grade}
+                            </span>
+                          ) : null}
+                        </div>
+                        {row.comment ? (
+                          <p className="mt-1 whitespace-pre-line text-[11.5px] leading-relaxed text-ink-mute">
+                            {row.comment}
+                          </p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
               <PostClassReflectionDeck session={session} />
 
-              {onDelete ? (
-                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
-                  {confirmingDelete ? (
+              <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
+                <Link
+                  to={`/log?edit=${session.id}`}
+                  className="btn btn-soft px-3 py-1.5 text-[12px]"
+                  aria-label={`${FEATURE_COPY.en.edit.editSession} · ${formatDate(session.date)}`}
+                >
+                  <Pencil size={13} aria-hidden="true" />
+                  {FEATURE_COPY.en.edit.editAction}
+                  <span lang="my" className="font-myanmar my-safe text-[10.5px] font-normal">
+                    {MY_COPY.features.edit.editAction}
+                  </span>
+                </Link>
+                {onDelete ? (
+                  confirmingDelete ? (
                     <>
-                      <p className="text-[12px] leading-relaxed text-ink-soft">
+                      <p className="basis-full text-[12px] leading-relaxed text-ink-soft">
                         Delete this entry for {formatDate(session.date)}? You can undo it for a few
                         seconds after deleting.
                       </p>
@@ -341,9 +471,9 @@ export function SessionHistoryRow({
                       <Trash2 size={13} aria-hidden="true" />
                       Delete entry
                     </button>
-                  )}
-                </div>
-              ) : null}
+                  )
+                ) : null}
+              </div>
             </div>
           </motion.div>
         ) : null}

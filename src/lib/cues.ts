@@ -174,7 +174,6 @@ export interface DailyCaptionInput {
   wins: string[]
   homework: string | null
   nextCue: string | null
-  nextLesson: string | null
   lang?: ShareLang
 }
 
@@ -189,7 +188,6 @@ export function buildDailyCaption({
   wins,
   homework,
   nextCue,
-  nextLesson,
   lang = 'en',
 }: DailyCaptionInput): string {
   const copy = REPORT_COPY[lang]
@@ -208,6 +206,5 @@ export function buildDailyCaption({
   lines.push(`${copy.caption.wins}: ${wins.length > 0 ? wins.slice(0, 4).join(', ') : copy.daily.noWins}`)
   if (homework) lines.push(`${copy.caption.homework}: ${homework}`)
   if (nextCue) lines.push(`${copy.caption.nextCue}: ${nextCue}`)
-  if (nextLesson) lines.push(`${copy.caption.nextLesson}: ${nextLesson}`)
   return lines.join('\n')
 }

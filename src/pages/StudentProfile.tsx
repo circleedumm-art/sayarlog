@@ -16,7 +16,6 @@ import {
   ArrowRight,
   ArrowUpRight,
   Award,
-  BookOpen,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -25,7 +24,6 @@ import {
   Copy,
   Download,
   GraduationCap,
-  Lightbulb,
   LoaderCircle,
   Minus,
   NotebookPen,
@@ -80,7 +78,7 @@ import {
   reportHomework,
 } from '../lib/homework'
 import { examPercentage, summarizeExams } from '../lib/exams'
-import { suggestNextTopic } from '../lib/nextTopicSuggestion'
+import { computeExamCadence } from '../lib/examCadence'
 import { cefrReadiness, trackedSkillDeltas } from '../lib/skillProgress'
 import {
   average,
@@ -178,9 +176,6 @@ export function StudentProfilePage() {
   const [imageCopied, setImageCopied] = useState(false)
   const [showAllSkills, setShowAllSkills] = useState(false)
   const [includeHomework, setIncludeHomework] = useState(false)
-  const [suggestionWhy, setSuggestionWhy] = useState(false)
-  const [topicNote, setTopicNote] = useState<string | null>(null)
-  const [applyingTopic, setApplyingTopic] = useState(false)
   const recapTimer = useRef<number | null>(null)
   const imageTimer = useRef<number | null>(null)
 
@@ -208,9 +203,6 @@ export function StudentProfilePage() {
     setImageCopied(false)
     setShowAllSkills(false)
     setIncludeHomework(false)
-    setSuggestionWhy(false)
-    setTopicNote(null)
-    setApplyingTopic(false)
   }, [id])
 
   // Open the profile editor from a deep link (?edit=profile or ?edit=1).
@@ -365,14 +357,20 @@ export function StudentProfilePage() {
     [ownSessions, activeHistorySource],
   )
 
-  const plannedNextTopic = useMemo(() => {
-    if (!student) return undefined
-    if (student.nextLessonTopic) return student.nextLessonTopic
-    return ownSessions.find((session) => session.nextLessonTopic)?.nextLessonTopic
-  }, [student, ownSessions])
-
   const lastLessonTopic = useMemo(
-    () => ownSessions.find((session) => session.lessonTopic)?.lessonTopic,
+    () => {
+      const session = ownSessions.find(
+        (item) => item.lessonTopic || (item.topicBlocks && item.topicBlocks.length > 0),
+      )
+      if (!session) return undefined
+      return (
+        session.lessonTopic ||
+        session.topicBlocks
+          ?.map((block) => block.title || block.focus)
+          .filter(Boolean)
+          .join(' · ')
+      )
+    },
     [ownSessions],
   )
 
@@ -387,12 +385,11 @@ export function StudentProfilePage() {
   )
 
   const nextClassFocus = useMemo(() => {
-    if (plannedNextTopic) return plannedNextTopic
     const cueFocus = nextFocusFromChecks(latest?.subskillChecks ?? [])
     if (cueFocus) return cueFocus
     const weakest = [...rankedSkills].reverse()[0]
     return weakest ? weakest.skill : null
-  }, [plannedNextTopic, latest, rankedSkills])
+  }, [latest, rankedSkills])
 
   // Share card shows ONLY skills that have actually been assessed.
   const assessedSkills = useMemo(
@@ -428,12 +425,11 @@ export function StudentProfilePage() {
 
   const localisedNextFocus = useMemo(() => {
     if (shareLang === 'en') return nextClassFocus
-    if (plannedNextTopic) return plannedNextTopic
     const weakCheck = nextFocusFromChecks(latest?.subskillChecks ?? [])
     if (weakCheck) return subskillLabel(weakCheck, 'my')
     const weakest = [...rankedSkills].reverse()[0]
     return weakest ? skillLabel(weakest.skill, 'my') : null
-  }, [shareLang, nextClassFocus, plannedNextTopic, latest, rankedSkills])
+  }, [shareLang, nextClassFocus, latest, rankedSkills])
 
   const reportCopy = REPORT_COPY[shareLang]
   const shareFontStack =
@@ -510,7 +506,6 @@ export function StudentProfilePage() {
 
   const dailyTopic = dailySession ? dailySession.lessonTopic || dailySession.task || '' : ''
   const dailyNextCue = dailySession?.nextClassCue ?? null
-  const dailyNextLesson = dailySession?.nextLessonTopic || plannedNextTopic || ''
   const dailyHomework = dailySession?.homeworkNote ?? ''
   const dailyAttendance = dailySession ? sessionAttendance(dailySession) : 'present'
 
@@ -524,14 +519,14 @@ export function StudentProfilePage() {
     () => (student ? cefrReadiness(student, sessions, student.exams) : null),
     [student, sessions],
   )
-  const suggestion = useMemo(
-    () => (student ? suggestNextTopic(student, sessions, todayIso) : null),
-    [student, sessions, todayIso],
-  )
   const examSummary = useMemo(
     () =>
       student ? summarizeExams(student.exams, student.targetLevel) : null,
     [student],
+  )
+  const examCadence = useMemo(
+    () => (student ? computeExamCadence(student, school, sessions) : null),
+    [student, school, sessions],
   )
   const pendingHomeworkCount = useMemo(
     () => (student ? pendingHomework(student.homework, todayIso).length : 0),
@@ -571,7 +566,6 @@ export function StudentProfilePage() {
       wins: dailyWins,
       homework: dailyHomework || null,
       nextCue: dailyNextCue,
-      nextLesson: dailyNextLesson || null,
       lang: shareLang,
     })
   }, [
@@ -587,7 +581,6 @@ export function StudentProfilePage() {
     dailyWins,
     dailyHomework,
     dailyNextCue,
-    dailyNextLesson,
   ])
 
   const shareFileName = () => {
@@ -810,23 +803,6 @@ export function StudentProfilePage() {
       }
     } finally {
       setExportBusy(false)
-    }
-  }
-
-  const applySuggestedTopic = async () => {
-    if (!student || !suggestion || applyingTopic) return
-    setApplyingTopic(true)
-    setTopicNote(null)
-    try {
-      await updateStudent(student.id, { nextLessonTopic: suggestion.topic })
-      chime('success')
-      setTopicNote('Suggested topic applied as the next lesson plan.')
-    } catch (error) {
-      console.error('SayarLog: could not apply suggested topic.', error)
-      setTopicNote('Could not save the suggested topic. Check your connection and try again.')
-      chime('error')
-    } finally {
-      setApplyingTopic(false)
     }
   }
 
@@ -1088,24 +1064,7 @@ export function StudentProfilePage() {
           </div>
         </div>
 
-        {plannedNextTopic ? (
-          <div className="relative mt-5 flex flex-col gap-1.5 rounded-2xl border border-sage-strong/30 bg-sage-soft/60 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <div className="min-w-0">
-              <p className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
-                <BookOpen size={12} aria-hidden="true" />
-                Next lesson plan
-              </p>
-              <p className="mt-1 font-display text-[17px] font-medium leading-snug text-ink">
-                {plannedNextTopic}
-              </p>
-            </div>
-            {lastLessonTopic ? (
-              <p className="shrink-0 text-[11.5px] leading-relaxed text-ink-soft sm:max-w-[42%] sm:text-right">
-                <span className="text-ink-mute">Last taught:</span> {lastLessonTopic}
-              </p>
-            ) : null}
-          </div>
-        ) : lastLessonTopic ? (
+        {lastLessonTopic ? (
           <p className="relative mt-5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl border border-line bg-input px-4 py-2.5 text-[12.5px] text-ink-soft">
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-ink-mute">
               Last taught
@@ -1238,92 +1197,13 @@ export function StudentProfilePage() {
 
         <div className="glass card-pad flex h-full flex-col rounded-[28px]">
           <div>
-            <p className="eyebrow">Planning</p>
+            <p className="eyebrow">Focus</p>
             <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
-              Next lesson &amp; focus
+              Lesson &amp; focus
             </h2>
           </div>
 
           <div className="mt-3.5 rounded-2xl border border-line bg-input p-4">
-            <p className="detail-label">Planned next topic</p>
-            {plannedNextTopic ? (
-              <p className="mt-1.5 font-display text-[17px] font-medium leading-snug text-ink">
-                {plannedNextTopic}
-              </p>
-            ) : (
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-mute">
-                No next topic yet — log a session to plan what comes next.
-              </p>
-            )}
-          </div>
-
-          {suggestion ? (
-            <div className="mt-3 rounded-2xl border border-sage-strong/30 bg-sage-soft/40 p-4">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  <p className="detail-label flex items-center gap-1.5">
-                    <Lightbulb size={12} aria-hidden="true" />
-                    Suggested next topic
-                    {suggestion.review ? (
-                      <span className="chip px-2 py-0.5 text-[10px] font-normal">review</span>
-                    ) : null}
-                  </p>
-                  <p className="mt-1.5 text-[13px] font-medium leading-snug text-ink">
-                    {suggestion.topic}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setSuggestionWhy((value) => !value)}
-                    aria-expanded={suggestionWhy}
-                    className="btn btn-ghost px-2.5 py-1 text-[11px]"
-                  >
-                    Why this?
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void applySuggestedTopic()}
-                    disabled={applyingTopic || plannedNextTopic === suggestion.topic}
-                    title={suggestion.topic}
-                    className="btn btn-primary px-2.5 py-1 text-[11px]"
-                  >
-                    {plannedNextTopic === suggestion.topic ? (
-                      <Check size={12} aria-hidden="true" />
-                    ) : applyingTopic ? (
-                      <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Plus size={12} aria-hidden="true" />
-                    )}
-                    {plannedNextTopic === suggestion.topic
-                      ? 'Applied'
-                      : applyingTopic
-                        ? 'Applying…'
-                        : 'Apply suggested topic'}
-                  </button>
-                </div>
-              </div>
-              {suggestionWhy ? (
-                <div className="mt-2.5 rounded-xl border border-line bg-input px-3 py-2.5 text-[11.5px] leading-relaxed text-ink-soft">
-                  <p>{suggestion.reason}</p>
-                  {suggestion.signals.length > 0 ? (
-                    <ul className="mt-1.5 space-y-0.5 text-[11px] text-ink-mute">
-                      {suggestion.signals.slice(0, 4).map((signal) => (
-                        <li key={`${signal.kind}-${signal.label}`}>· {signal.label}</li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              ) : null}
-              {topicNote ? (
-                <p role="status" className="mt-2 text-[11px] leading-snug text-ink-soft">
-                  {topicNote}
-                </p>
-              ) : null}
-            </div>
-          ) : null}
-
-          <div className="mt-3 rounded-2xl border border-line bg-input p-4">
             <p className="detail-label">Last taught topic</p>
             {lastLessonTopic ? (
               <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">{lastLessonTopic}</p>
@@ -1371,6 +1251,10 @@ export function StudentProfilePage() {
           exams={student.exams}
           targetLevel={student.targetLevel}
           onSave={(next) => updateStudent(student.id, { exams: next })}
+          cadence={examCadence ?? undefined}
+          onResetMilestone={() =>
+            updateStudent(student.id, { examMilestoneResetDate: todayIso })
+          }
         />
       </section>
 
@@ -2002,7 +1886,6 @@ export function StudentProfilePage() {
                     homework={dailyHomework || undefined}
                     homeworkItems={reportHomeworkItems.slice(0, 2)}
                     nextClassCue={dailyNextCue ?? undefined}
-                    nextLessonTopic={dailyNextLesson || undefined}
                     notes={dailySession?.notes ?? student.notes}
                     flaggedErrors={dailySession?.flaggedErrors ?? []}
                     selectedSubskills={dailySelectedSubskills}
