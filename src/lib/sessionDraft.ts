@@ -13,6 +13,7 @@ import {
   type PreviousHomeworkFeedback,
   type SessionEmotion,
   type SessionTopicBlock,
+  type SessionVocabItem,
   type Skill,
   type TrafficLight,
 } from '../types'
@@ -49,6 +50,9 @@ export interface StudentSessionDraft {
   notes: string
   skillNotes: Partial<Record<Skill, string>>
   homeworkNote: string
+  linkedHomeworkId?: string
+  isExam?: boolean
+  examTitle?: string
   nextClassCue: string
   flaggedErrors: string[]
   reflectionMode: LogReflectionMode
@@ -57,6 +61,7 @@ export interface StudentSessionDraft {
   topicBlocks?: SessionTopicBlock[]
   emotion?: SessionEmotion
   previousHomeworkFeedback?: PreviousHomeworkFeedback[]
+  vocabulary?: SessionVocabItem[]
 }
 
 export type StudentSessionDraftInput = Omit<StudentSessionDraft, 'version' | 'savedAt'>
@@ -163,6 +168,25 @@ function sanitizePreviousHomeworkFeedback(raw: unknown): PreviousHomeworkFeedbac
   return items.length > 0 ? items : undefined
 }
 
+function sanitizeVocabulary(raw: unknown): SessionVocabItem[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const items: SessionVocabItem[] = []
+  const seen = new Set<string>()
+  ;(raw as unknown[]).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return
+    const item = entry as Record<string, unknown>
+    const term = text(item.term).replace(/\s+/g, ' ').trim().slice(0, 240)
+    if (!term) return
+    const key = term.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    const meaning = text(item.meaning).replace(/\s+/g, ' ').trim().slice(0, 600)
+    const example = text(item.example).replace(/\s+/g, ' ').trim().slice(0, 600)
+    items.push({ term, meaning, ...(example ? { example } : {}) })
+  })
+  return items.length > 0 ? items : undefined
+}
+
 function readDraftByKey(key: string): StudentSessionDraft | null {
   if (!key) return null
   try {
@@ -238,6 +262,7 @@ function readDraftByKey(key: string): StudentSessionDraft | null {
     const previousHomeworkFeedback = sanitizePreviousHomeworkFeedback(
       parsed.previousHomeworkFeedback,
     )
+    const vocabulary = sanitizeVocabulary(parsed.vocabulary)
 
     return {
       version: 1,
@@ -257,6 +282,13 @@ function readDraftByKey(key: string): StudentSessionDraft | null {
       notes: text(parsed.notes),
       skillNotes,
       homeworkNote: text(parsed.homeworkNote),
+      ...(typeof parsed.linkedHomeworkId === 'string' && parsed.linkedHomeworkId
+        ? { linkedHomeworkId: parsed.linkedHomeworkId }
+        : {}),
+      ...(parsed.isExam === true ? { isExam: true } : {}),
+      ...(typeof parsed.examTitle === 'string' && parsed.examTitle.trim()
+        ? { examTitle: parsed.examTitle.trim().slice(0, 160) }
+        : {}),
       nextClassCue: text(parsed.nextClassCue),
       flaggedErrors,
       reflectionMode,
@@ -265,6 +297,7 @@ function readDraftByKey(key: string): StudentSessionDraft | null {
       ...(topicBlocks ? { topicBlocks } : {}),
       ...(emotion ? { emotion } : {}),
       ...(previousHomeworkFeedback ? { previousHomeworkFeedback } : {}),
+      ...(vocabulary ? { vocabulary } : {}),
     }
   } catch {
     return null
@@ -343,6 +376,7 @@ export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean
   if ((draft.pinnedChecks?.length ?? 0) > 0) return true
   if (draft.emotion) return true
   if ((draft.topicBlocks?.length ?? 0) > 0) return true
+  if ((draft.vocabulary?.length ?? 0) > 0) return true
   if (Object.values(draft.skillNotes).some((value) => typeof value === 'string' && value.trim())) {
     return true
   }

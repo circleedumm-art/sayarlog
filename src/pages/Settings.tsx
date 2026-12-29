@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { MY_COPY } from '../lib/copy/my'
+import { FEATURE_COPY } from '../lib/i18n'
 import {
   Activity,
   AlertCircle,
@@ -60,7 +61,7 @@ import {
 } from '../types'
 import { CefrLevelSelect } from '../components/CefrLevelSelect'
 import { Field } from '../components/Field'
-import { KnowledgeBankManager } from '../components/KnowledgeBankManager'
+import { VocabularyBankManager } from '../components/VocabularyBankManager'
 import { LevelBadge } from '../components/LevelBadge'
 import { PageHeader } from '../components/PageHeader'
 import { OverflowMenu } from '../components/OverflowMenu'
@@ -328,7 +329,7 @@ function SchoolForm({ initial, onDone, onCancel }: SchoolFormProps) {
             id={`${uid}-exam-interval`}
             type="number"
             min={1}
-            max={52}
+            max={50}
             inputMode="numeric"
             value={examInterval}
             onChange={(event) => setExamInterval(event.target.value)}
@@ -2030,28 +2031,27 @@ export function SettingsPage() {
         )}
       </section>
 
-      {/* Knowledge banks */}
+      {/* Vocabulary bank */}
       <section
-        id="knowledge-banks"
-        aria-labelledby="knowledge-banks-heading"
+        id="vocabulary-bank"
+        aria-labelledby="vocabulary-bank-heading"
         data-tint="plum"
         className="glass card-pad scroll-mt-24 rounded-[28px]"
       >
         <div>
-          <p className="eyebrow">{MY_COPY.features.banks.title}</p>
+          <p className="eyebrow">{MY_COPY.features.vocabulary.title}</p>
           <h2
-            id="knowledge-banks-heading"
+            id="vocabulary-bank-heading"
             className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
           >
-            Lexical, pronunciation &amp; grammar banks
+            {FEATURE_COPY.en.vocabulary.title}
           </h2>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-            Curated CEFR A1–C2 references plus your own examples. Everything you add here appears
-            in the Log Session bank pickers and syncs to your account.
+            {FEATURE_COPY.en.vocabulary.subtitle}
           </p>
         </div>
         <div className="mt-4">
-          <KnowledgeBankManager />
+          <VocabularyBankManager />
         </div>
       </section>
 

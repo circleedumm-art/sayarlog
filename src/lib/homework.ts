@@ -41,7 +41,7 @@ export function pendingHomework(
     reviewed: 3,
   }
   return [...(records ?? [])]
-    .filter((record) => isUnreviewedHomework(record, today))
+    .filter((record) => record.deleted !== true && isUnreviewedHomework(record, today))
     .sort((a, b) => {
       const left = effectiveHomeworkStatus(a, today)
       const right = effectiveHomeworkStatus(b, today)
@@ -58,7 +58,9 @@ export function overdueHomework(
   today: string = todayInputValue(),
 ): HomeworkRecord[] {
   return [...(records ?? [])]
-    .filter((record) => effectiveHomeworkStatus(record, today) === 'overdue')
+    .filter(
+      (record) => record.deleted !== true && effectiveHomeworkStatus(record, today) === 'overdue',
+    )
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
 }
 
@@ -75,6 +77,7 @@ export function reportHomework(
     reviewed: 3,
   }
   return [...(records ?? [])]
+    .filter((record) => record.deleted !== true)
     .sort((a, b) => {
       const left = effectiveHomeworkStatus(a, today)
       const right = effectiveHomeworkStatus(b, today)

@@ -147,14 +147,18 @@ export function HomeworkTracker({ records, onSave, compact = false }: HomeworkTr
         ? { en: feedbackEn.trim().slice(0, 800), my: feedbackMy.trim().slice(0, 800) }
         : undefined
     const existing = records ?? []
+    const previous = editingId ? existing.find((item) => item.id === editingId) : undefined
     const record: HomeworkRecord = {
       id: editingId ?? makeId(),
       title: trimmed.slice(0, 160),
       dueDate,
       status,
-      createdAt:
-        existing.find((item) => item.id === editingId)?.createdAt ?? now,
+      createdAt: previous?.createdAt ?? now,
       updatedAt: nextIsoTimestamp(now),
+      ...(previous?.sourceSessionId ? { sourceSessionId: previous.sourceSessionId } : {}),
+      ...(previous?.reviewedInSessionId
+        ? { reviewedInSessionId: previous.reviewedInSessionId }
+        : {}),
       ...(scoreOrGrade.trim() ? { scoreOrGrade: scoreOrGrade.trim().slice(0, 40) } : {}),
       ...(feedback ? { teacherFeedback: feedback } : {}),
       ...(linkedSkill ? { linkedSkill } : {}),

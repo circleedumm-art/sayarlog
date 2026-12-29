@@ -392,7 +392,7 @@ export function StudentProfileEditDialog({
                   id="edit-student-exam-interval"
                   type="number"
                   min={1}
-                  max={52}
+                  max={50}
                   inputMode="numeric"
                   value={examInterval}
                   onChange={(event) => setExamInterval(event.target.value)}

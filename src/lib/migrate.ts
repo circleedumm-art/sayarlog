@@ -21,6 +21,7 @@ import {
   type SessionEmotion,
   type SessionLog,
   type SessionTopicBlock,
+  type SessionVocabItem,
   type Skill,
   type Student,
   type SubskillCheck,
@@ -215,6 +216,11 @@ function parseHomework(value: unknown): HomeworkRecord[] | undefined {
     else delete record.teacherFeedback
     if (raw.pinnedForNextClass === true) record.pinnedForNextClass = true
     else delete record.pinnedForNextClass
+    setOptionalString(record, 'sourceSessionId', asString(raw.sourceSessionId))
+    setOptionalString(record, 'reviewedInSessionId', asString(raw.reviewedInSessionId))
+    if (raw.deleted === true) record.deleted = true
+    else delete record.deleted
+    setOptionalString(record, 'deletedAt', asString(raw.deletedAt))
     setOptionalString(record, 'updatedAt', asString(raw.updatedAt))
     items.push(record)
   })
@@ -352,7 +358,8 @@ function parseExamInterval(value: unknown): number | undefined {
   const num = asNumber(value)
   if (num === undefined) return undefined
   const rounded = Math.round(num)
-  return rounded >= 1 && rounded <= 100 ? rounded : undefined
+  if (!Number.isFinite(rounded)) return undefined
+  return Math.min(50, Math.max(1, rounded))
 }
 
 function parseTopicBlocks(value: unknown): SessionTopicBlock[] | undefined {
@@ -384,6 +391,31 @@ function parseTopicBlocks(value: unknown): SessionTopicBlock[] | undefined {
     blocks.push(block)
   })
   return blocks.length > 0 ? blocks : undefined
+}
+
+function parseSessionVocabulary(value: unknown): SessionVocabItem[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const items: SessionVocabItem[] = []
+  const seen = new Set<string>()
+  value.forEach((raw) => {
+    if (!isRecord(raw)) return
+    const term = (asString(raw.term) ?? asString(raw.word) ?? '').replace(/\s+/g, ' ').trim()
+    if (!term) return
+    const key = term.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    const meaning = (asString(raw.meaning) ?? asString(raw.definition) ?? '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 600)
+    const example = (asString(raw.example) ?? '').replace(/\s+/g, ' ').trim().slice(0, 600)
+    items.push({
+      term: term.slice(0, 240),
+      meaning,
+      ...(example ? { example } : {}),
+    })
+  })
+  return items.length > 0 ? items : undefined
 }
 
 function parseEmotion(value: unknown): SessionEmotion | undefined {
@@ -714,6 +746,19 @@ export function normalizeSession(
       ? raw.homeworkNote
       : undefined,
   )
+  setOptionalString(session, 'linkedHomeworkId', asString(raw.linkedHomeworkId))
+  if (raw.isExam === true) session.isExam = true
+  else delete session.isExam
+  setOptionalString(
+    session,
+    'examTitle',
+    typeof raw.examTitle === 'string' && raw.examTitle.trim()
+      ? raw.examTitle.trim().slice(0, 160)
+      : undefined,
+  )
+  const vocabulary = parseSessionVocabulary(raw.vocabulary)
+  if (vocabulary) session.vocabulary = vocabulary
+  else delete session.vocabulary
   setOptionalString(
     session,
     'nextClassCue',

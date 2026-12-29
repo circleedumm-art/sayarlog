@@ -43,11 +43,13 @@ import { legacySubskillIdToAssessmentId } from '../lib/assessmentChecklist'
 import {
   buildDailyCaption,
   buildProgressCaption,
+  buildRangeCaption,
   greenWinChecks,
   greenWins,
   nextFocusFromChecks,
 } from '../lib/cues'
 import {
+  FEATURE_COPY,
   REPORT_COPY,
   SHARE_LANG_LABELS,
   skillLabel,
@@ -80,6 +82,8 @@ import {
 import { examPercentage, summarizeExams } from '../lib/exams'
 import { computeExamCadence } from '../lib/examCadence'
 import { cefrReadiness, trackedSkillDeltas } from '../lib/skillProgress'
+import { openRangeReportPrintView } from '../lib/rangeReportPrint'
+import { hasMyanmarScript, normalizeVocabKey } from '../lib/vocab'
 import {
   average,
   classNames,
@@ -111,7 +115,7 @@ import { TrafficLightCounts } from '../components/TrafficLight'
 
 type TrendFilter = 'All' | Skill
 type BannerKind = 'logged' | 'created' | 'updated'
-type ExportMode = 'overall' | 'daily'
+type ExportMode = 'overall' | 'daily' | 'range'
 
 interface TrendPoint {
   label: string
@@ -151,7 +155,17 @@ export function StudentProfilePage() {
   const location = useLocation()
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { students, schools, sessions, status, updateStudent, customDiagnostics } = useData()
+  const {
+    students,
+    schools,
+    sessions,
+    status,
+    updateStudent,
+    customDiagnostics,
+    vocabBank,
+    attachVocabStudent,
+    detachVocabStudent,
+  } = useData()
   const { palette, theme } = useTheme()
   const { chime, myanmarFont, teacherName, schoolTags, motionEnabled } = usePreferences()
   const shareCardRef = useRef<HTMLDivElement>(null)
@@ -168,6 +182,12 @@ export function StudentProfilePage() {
   const [includeFlags, setIncludeFlags] = useState(false)
   const [exportMode, setExportMode] = useState<ExportMode>('overall')
   const [selectedSessionId, setSelectedSessionId] = useState('')
+  const [rangeFromId, setRangeFromId] = useState('')
+  const [rangeToId, setRangeToId] = useState('')
+  const [rangePdfBusy, setRangePdfBusy] = useState(false)
+  const [vocabNotice, setVocabNotice] = useState<string | null>(null)
+  const [vocabError, setVocabError] = useState<string | null>(null)
+  const [vocabBusyId, setVocabBusyId] = useState<string | null>(null)
   const [profileEditOpen, setProfileEditOpen] = useState(false)
   const [shareLang, setShareLang] = useState<ShareLang>('en')
   const [exportScale, setExportScale] = useState<1 | 2>(2)
@@ -196,6 +216,12 @@ export function StudentProfilePage() {
     setIncludeFlags(false)
     setExportMode('overall')
     setSelectedSessionId('')
+    setRangeFromId('')
+    setRangeToId('')
+    setRangePdfBusy(false)
+    setVocabNotice(null)
+    setVocabError(null)
+    setVocabBusyId(null)
     setProfileEditOpen(false)
     setShareNote(null)
     setShareLang('en')
@@ -211,11 +237,13 @@ export function StudentProfilePage() {
     if (edit === 'profile' || edit === '1') setProfileEditOpen(true)
   }, [searchParams])
 
-  // Open the export modal from a deep link (?export=overall or ?export=daily).
+  // Open the export modal from a deep link (?export=overall, daily or range).
   useEffect(() => {
     const exportParam = searchParams.get('export')
     if (!exportParam) return
-    setExportMode(searchParams.get('export') === 'daily' ? 'daily' : 'overall')
+    setExportMode(
+      exportParam === 'daily' ? 'daily' : exportParam === 'range' ? 'range' : 'overall',
+    )
     setExportOpen(true)
     const next = new URLSearchParams(searchParams)
     next.delete('export')
@@ -265,6 +293,7 @@ export function StudentProfilePage() {
   )
   const scored = useMemo(() => scoredSessions(ownSessions), [ownSessions])
   const ownAsc = useMemo(() => sortSessionsAsc(scored), [scored])
+  const chronologicalSessions = useMemo(() => sortSessionsAsc(ownSessions), [ownSessions])
   const skillStats = useMemo(() => skillAverages(ownSessions), [ownSessions])
   const attendance = useMemo(() => summarizeAttendance(ownSessions), [ownSessions])
 
@@ -454,6 +483,166 @@ export function StudentProfilePage() {
     [dailySession, shareLang],
   )
 
+  // Session-range report: pick a start and end session; chronological order is
+  // enforced automatically even when the teacher picks the endpoints reversed.
+  const rangeBounds = useMemo(() => {
+    if (chronologicalSessions.length === 0) {
+      return { fromId: '', toId: '', sessions: [] as typeof chronologicalSessions }
+    }
+    const fromIndex = chronologicalSessions.findIndex((session) => session.id === rangeFromId)
+    const toIndex = chronologicalSessions.findIndex((session) => session.id === rangeToId)
+    let start = fromIndex >= 0 ? fromIndex : 0
+    let end = toIndex >= 0 ? toIndex : chronologicalSessions.length - 1
+    if (start > end) {
+      const swapped = start
+      start = end
+      end = swapped
+    }
+    return {
+      fromId: chronologicalSessions[start].id,
+      toId: chronologicalSessions[end].id,
+      sessions: chronologicalSessions.slice(start, end + 1),
+    }
+  }, [chronologicalSessions, rangeFromId, rangeToId])
+  const rangeSessions = rangeBounds.sessions
+
+  const rangeScored = useMemo(() => scoredSessions(rangeSessions), [rangeSessions])
+  const rangeSkillStats = useMemo(() => skillAverages(rangeSessions), [rangeSessions])
+  const rangeAssessedSkills = useMemo(
+    () =>
+      rangeSkillStats.filter(
+        (stat): stat is typeof stat & { average: number } => stat.average !== null,
+      ),
+    [rangeSkillStats],
+  )
+  const rangeRankedSkills = useMemo(
+    () =>
+      rangeSkillStats
+        .filter((item): item is typeof item & { average: number } => item.average !== null)
+        .sort((a, b) => b.average - a.average),
+    [rangeSkillStats],
+  )
+  const rangeStrongest = rangeRankedSkills[0] ?? null
+  const rangeLatest = rangeScored[rangeScored.length - 1] ?? null
+  const rangeAttendance = useMemo(() => summarizeAttendance(rangeSessions), [rangeSessions])
+  const rangeTotalMinutes = useMemo(
+    () => rangeScored.reduce((sum, item) => sum + (isAttendanceOnly(item) ? 0 : item.durationMin), 0),
+    [rangeScored],
+  )
+  const rangeTrend = useMemo(
+    () =>
+      rangeScored.slice(-8).map((item) => ({
+        label: formatShortDate(item.date),
+        score: sessionOverallPercentage(item),
+      })),
+    [rangeScored],
+  )
+  const rangeWins = useMemo(
+    () =>
+      greenWinChecks(
+        rangeScored.flatMap((session) => session.subskillChecks ?? []),
+        shareLang,
+        5,
+      ).map((win) => win.display),
+    [rangeScored, shareLang],
+  )
+  const rangeTarget = useMemo(() => {
+    const weakCheck = nextFocusFromChecks(rangeLatest?.subskillChecks ?? [])
+    if (weakCheck) return shareLang === 'en' ? weakCheck : subskillLabel(weakCheck, 'my')
+    const weakest = [...rangeRankedSkills].reverse()[0]
+    if (!weakest) return null
+    return shareLang === 'en' ? weakest.skill : skillLabel(weakest.skill, 'my')
+  }, [rangeLatest, rangeRankedSkills, shareLang])
+  const rangeFlaggedErrors = useMemo(() => {
+    const flags = new Set<string>()
+    rangeSessions.forEach((session) =>
+      (session.flaggedErrors ?? []).forEach((flag) => flags.add(flag)),
+    )
+    return [...flags]
+  }, [rangeSessions])
+  const rangeSelectedSubskills = useMemo(() => {
+    const seen = new Set<string>()
+    const ids: string[] = []
+    rangeSessions.forEach((session) => {
+      const raw = session.selectedSubskills?.length
+        ? session.selectedSubskills
+        : (session.subskillChecks ?? []).map((check) => check.id)
+      raw.forEach((id) => {
+        const canonical = legacySubskillIdToAssessmentId(id) ?? id
+        if (seen.has(canonical)) return
+        seen.add(canonical)
+        ids.push(canonical)
+      })
+    })
+    return ids
+  }, [rangeSessions])
+  const rangeFlaggedDiagnostics = useMemo(() => {
+    const flags = new Set<string>()
+    rangeSessions.forEach((session) =>
+      (session.flaggedDiagnosticIds ?? []).forEach((id) => flags.add(id)),
+    )
+    return [...flags]
+  }, [rangeSessions])
+  const rangeDateLabel =
+    rangeSessions.length > 0
+      ? rangeSessions[0].date === rangeSessions[rangeSessions.length - 1].date
+        ? formatDate(rangeSessions[0].date)
+        : `${formatDate(rangeSessions[0].date)} → ${formatDate(rangeSessions[rangeSessions.length - 1].date)}`
+      : ''
+  const rangeVocabulary = useMemo(() => {
+    const seen = new Set<string>()
+    const items: Array<{ term: string; meaning: string; example?: string }> = []
+    ;[...rangeSessions].reverse().forEach((session) => {
+      ;(session.vocabulary ?? []).forEach((item) => {
+        const term = item.term.replace(/\s+/g, ' ').trim()
+        if (!term) return
+        const key = normalizeVocabKey(term)
+        if (seen.has(key)) return
+        seen.add(key)
+        const meaning = item.meaning.replace(/\s+/g, ' ').trim()
+        const example = item.example?.replace(/\s+/g, ' ').trim()
+        items.push({ term, meaning, ...(example ? { example } : {}) })
+      })
+    })
+    return items
+  }, [rangeSessions])
+  const rangeHomeworkNotes = useMemo(() => {
+    const byId = new Map((student?.homework ?? []).map((item) => [item.id, item]))
+    return [...rangeSessions].reverse().flatMap((session) => {
+      const linked = session.linkedHomeworkId ? byId.get(session.linkedHomeworkId) : undefined
+      const linkedTitle =
+        linked && linked.deleted !== true ? linked.title.trim() : ''
+      const note = (session.homeworkNote ?? '').trim() || linkedTitle
+      if (!note) return []
+      return [{ id: session.id, dateLabel: formatDate(session.date), note }]
+    })
+  }, [rangeSessions, student?.homework])
+  const rangeNotes = useMemo(
+    () =>
+      [...rangeSessions]
+        .reverse()
+        .flatMap((session) => {
+          const note = (session.notes ?? '').trim()
+          return note ? [`${formatDate(session.date)} — ${note}`] : []
+        })
+        .join('\n\n'),
+    [rangeSessions],
+  )
+  const studentVocabulary = useMemo(
+    () =>
+      vocabBank
+        .filter((entry) => (entry.studentIds ?? []).includes(student?.id ?? ''))
+        .sort((a, b) => a.term.localeCompare(b.term)),
+    [vocabBank, student?.id],
+  )
+  const attachableVocabulary = useMemo(
+    () =>
+      vocabBank
+        .filter((entry) => !(entry.studentIds ?? []).includes(student?.id ?? ''))
+        .sort((a, b) => a.term.localeCompare(b.term)),
+    [vocabBank, student?.id],
+  )
+
   const overallFlaggedErrors = useMemo(() => {
     const flags = new Set<string>()
     scored.forEach((session) => (session.flaggedErrors ?? []).forEach((flag) => flags.add(flag)))
@@ -556,6 +745,18 @@ export function StudentProfilePage() {
         lang: shareLang,
       })
     }
+    if (exportMode === 'range') {
+      return buildRangeCaption({
+        studentName: student?.name ?? 'Student',
+        level: student?.level ?? 'A1.1',
+        targetLevel: student?.targetLevel ?? 'A1.1',
+        period: rangeDateLabel || formatDate(todayInputValue()),
+        sessionsCount: rangeSessions.length,
+        strengths: rangeWins,
+        target: rangeTarget,
+        lang: shareLang,
+      })
+    }
     return buildDailyCaption({
       studentName: student?.name ?? 'Student',
       date: dailySession ? formatDate(dailySession.date) : formatDate(todayInputValue()),
@@ -581,6 +782,10 @@ export function StudentProfilePage() {
     dailyWins,
     dailyHomework,
     dailyNextCue,
+    rangeDateLabel,
+    rangeSessions.length,
+    rangeWins,
+    rangeTarget,
   ])
 
   const shareFileName = () => {
@@ -589,8 +794,13 @@ export function StudentProfilePage() {
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
     const suffix =
-      exportMode === 'daily' && dailySession ? dailySession.date : todayInputValue()
-    const kind = exportMode === 'daily' ? 'session' : 'progress'
+      exportMode === 'daily' && dailySession
+        ? dailySession.date
+        : exportMode === 'range' && rangeSessions.length > 0
+          ? `${rangeSessions[0].date}-to-${rangeSessions[rangeSessions.length - 1].date}`
+          : todayInputValue()
+    const kind =
+      exportMode === 'daily' ? 'session' : exportMode === 'range' ? 'range' : 'progress'
     return `sayarlog-${slug || 'student'}-${kind}-${suffix}-${exportScale}x.png`
   }
 
@@ -621,6 +831,8 @@ export function StudentProfilePage() {
     setExportOptionsOpen(false)
     setExportMode('overall')
     setSelectedSessionId(ownSessions[0]?.id ?? '')
+    setRangeFromId(chronologicalSessions[0]?.id ?? '')
+    setRangeToId(chronologicalSessions[chronologicalSessions.length - 1]?.id ?? '')
     setExportOpen(true)
   }
 
@@ -841,9 +1053,129 @@ export function StudentProfilePage() {
   const recentAttendance = ownSessions.slice(0, 5)
   const activeHistoryTag =
     activeHistorySource === 'All' ? null : resolveSchoolTag(activeHistorySource, schoolTags)
-  const historyNotesAvailable = student.notes || (exportMode === 'daily' && dailySession?.notes)
+  const historyNotesAvailable =
+    exportMode === 'overall'
+      ? Boolean(student.notes)
+      : exportMode === 'daily'
+        ? Boolean(dailySession?.notes ?? student.notes)
+        : Boolean(rangeNotes)
   const activeFlagList =
-    exportMode === 'overall' ? overallFlaggedErrors : (dailySession?.flaggedErrors ?? [])
+    exportMode === 'overall'
+      ? overallFlaggedErrors
+      : exportMode === 'daily'
+        ? (dailySession?.flaggedErrors ?? [])
+        : rangeFlaggedErrors
+
+  const handleDownloadRangePdf = () => {
+    if (rangePdfBusy) return
+    if (rangeSessions.length === 0) {
+      setExportError(reportCopy.range.empty)
+      chime('error')
+      return
+    }
+    setRangePdfBusy(true)
+    setExportError(null)
+    setShareNote(null)
+    try {
+      openRangeReportPrintView({
+        student,
+        groupName: school?.name,
+        tagLabel: resolveSchoolTag(studentSource, schoolTags).label,
+        lang: shareLang,
+        teacherName,
+        dateLabel: rangeDateLabel,
+        sessionsCount: rangeSessions.length,
+        totalMinutes: rangeTotalMinutes,
+        attendanceRate: rangeAttendance.rate,
+        assessedSkills: rangeAssessedSkills.map((stat) => ({
+          skill: stat.skill,
+          average: Math.round(stat.average),
+        })),
+        strongest: rangeStrongest
+          ? { skill: rangeStrongest.skill, average: Math.round(rangeStrongest.average) }
+          : null,
+        trend: rangeTrend,
+        strengths: rangeWins,
+        target: rangeTarget,
+        sessions: rangeSessions.map((session) => ({
+          id: session.id,
+          dateLabel: formatDate(session.date),
+          topic:
+            session.lessonTopic ||
+            session.task ||
+            session.topicBlocks
+              ?.map((block) => block.title || block.focus)
+              .filter(Boolean)
+              .join(' · ') ||
+            '',
+          durationMin: session.durationMin,
+          attendance: sessionAttendance(session),
+          isExam: session.isExam,
+          examTitle: session.examTitle,
+          skills: sessionAssessedSkills(session).map((item) => ({
+            skill: item.skill,
+            percentage: item.percentage,
+          })),
+        })),
+        vocabulary: rangeVocabulary,
+        homeworkNotes: rangeHomeworkNotes,
+        notes: rangeNotes,
+        flaggedErrors: rangeFlaggedErrors,
+        selectedSubskills: rangeSelectedSubskills,
+        flaggedDiagnosticIds: rangeFlaggedDiagnostics,
+        customDiagnostics,
+        includeNotes: includeNotes && Boolean(rangeNotes),
+        includeFlags,
+        origin: window.location.origin,
+      })
+      setShareNote(reportCopy.range.pdfOpened)
+      chime('success')
+    } catch (error) {
+      console.error('SayarLog: could not open the range report PDF view.', error)
+      setExportError(reportCopy.range.exportPdfError)
+      chime('error')
+    } finally {
+      setRangePdfBusy(false)
+    }
+  }
+
+  const handleAttachVocabulary = async (entryId: string) => {
+    if (!entryId || vocabBusyId) return
+    setVocabError(null)
+    setVocabNotice(null)
+    setVocabBusyId(entryId)
+    try {
+      await attachVocabStudent(entryId, student.id)
+      setVocabNotice(FEATURE_COPY.en.vocabulary.manager.saved)
+    } catch (error) {
+      setVocabError(
+        error instanceof Error
+          ? error.message
+          : FEATURE_COPY.en.vocabulary.manager.saveError,
+      )
+    } finally {
+      setVocabBusyId(null)
+    }
+  }
+
+  const handleDetachVocabulary = async (entryId: string) => {
+    if (vocabBusyId) return
+    setVocabError(null)
+    setVocabNotice(null)
+    setVocabBusyId(entryId)
+    try {
+      await detachVocabStudent(entryId, student.id)
+      setVocabNotice(FEATURE_COPY.en.vocabulary.manager.saved)
+    } catch (error) {
+      setVocabError(
+        error instanceof Error
+          ? error.message
+          : FEATURE_COPY.en.vocabulary.manager.saveError,
+      )
+    } finally {
+      setVocabBusyId(null)
+    }
+  }
 
   return (
     <PageTransition className="density-stack">
@@ -1058,8 +1390,9 @@ export function StudentProfilePage() {
               </Link>
             </div>
             <p className="max-w-[280px] text-[11px] leading-snug text-ink-mute lg:text-right">
-              Build an Overall Progress or Daily Session card, send it to Telegram, or copy a
-              ready-to-paste caption. Private notes and error flags stay hidden by default.
+              Build an Overall Progress, Daily Session or Session Range PDF, send it to
+              Telegram, or copy a ready-to-paste caption. Private notes and error flags stay
+              hidden by default.
             </p>
           </div>
         </div>
@@ -1256,6 +1589,117 @@ export function StudentProfilePage() {
             updateStudent(student.id, { examMilestoneResetDate: todayIso })
           }
         />
+      </section>
+
+      {/* Vocabulary bank for this learner */}
+      <section aria-label="Student vocabulary bank">
+        <div className="glass card-pad flex h-full flex-col rounded-[28px]">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <p className="eyebrow">{FEATURE_COPY.en.vocabulary.title}</p>
+              <h2 className="section-heading mt-1 font-display text-[20px] font-semibold leading-tight text-ink">
+                Words taught to {firstName}
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-relaxed text-ink-mute">
+                {FEATURE_COPY.en.vocabulary.subtitle}
+              </p>
+            </div>
+            <span className="chip px-2 py-0.5 text-[10.5px] tabular-nums">
+              {studentVocabulary.length}
+            </span>
+          </div>
+
+          {vocabNotice ? (
+            <p
+              role="status"
+              className="mt-3 inline-flex w-fit items-center gap-1.5 rounded-full bg-sage-soft px-2.5 py-1 text-[11px] font-medium text-sage-strong"
+            >
+              <Check size={11} aria-hidden="true" />
+              {vocabNotice}
+            </p>
+          ) : null}
+          {vocabError ? (
+            <p role="alert" className="mt-2 text-[12px] text-danger">
+              {vocabError}
+            </p>
+          ) : null}
+
+          {studentVocabulary.length === 0 ? (
+            <p className="mt-4 rounded-2xl border border-dashed border-line bg-input px-4 py-6 text-center text-[12.5px] text-ink-mute">
+              No vocabulary recorded for {firstName} yet. Add words while logging a session,
+              or attach an existing word from the combined bank.
+            </p>
+          ) : (
+            <ul className="mt-3.5 grid gap-2.5 md:grid-cols-2 xl:grid-cols-3">
+              {studentVocabulary.map((entry) => (
+                <li
+                  key={entry.id}
+                  className="rounded-2xl border border-line bg-input px-3.5 py-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold leading-snug text-ink">
+                        <span
+                          className={
+                            hasMyanmarScript(entry.term) ? 'font-myanmar my-safe' : undefined
+                          }
+                        >
+                          {entry.term}
+                        </span>
+                      </p>
+                      {entry.meaning ? (
+                        <p className="mt-0.5 text-[12px] leading-relaxed text-ink-soft">
+                          <span
+                            className={
+                              hasMyanmarScript(entry.meaning)
+                                ? 'font-myanmar my-safe'
+                                : undefined
+                            }
+                          >
+                            {entry.meaning}
+                          </span>
+                        </p>
+                      ) : null}
+                      {entry.example ? (
+                        <p className="mt-1 text-[11.5px] italic leading-relaxed text-ink-mute">
+                          {entry.example}
+                        </p>
+                      ) : null}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void handleDetachVocabulary(entry.id)}
+                      disabled={vocabBusyId === entry.id}
+                      className="shrink-0 rounded-full border border-line bg-glass px-2 py-1 text-[10.5px] font-medium text-ink-mute transition-colors hover:border-danger/50 hover:text-danger disabled:opacity-50"
+                    >
+                      {FEATURE_COPY.en.vocabulary.detachStudent}
+                    </button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {attachableVocabulary.length > 0 ? (
+            <label className="mt-3.5 flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft sm:flex-row sm:items-center sm:gap-2.5">
+              <span className="shrink-0">{FEATURE_COPY.en.vocabulary.attachToStudent}</span>
+              <select
+                value=""
+                disabled={vocabBusyId !== null}
+                onChange={(event) => void handleAttachVocabulary(event.target.value)}
+                className="field max-w-md py-1.5 text-[12px]"
+              >
+                <option value="">{FEATURE_COPY.en.vocabulary.attachToStudent}</option>
+                {attachableVocabulary.map((entry) => (
+                  <option key={entry.id} value={entry.id}>
+                    {entry.term}
+                    {entry.meaning ? ` — ${entry.meaning}` : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+        </div>
       </section>
 
       {/* Overall trend */}
@@ -1611,8 +2055,9 @@ export function StudentProfilePage() {
                   Report card preview
                 </h2>
                 <p className="mt-1 max-w-xl text-[12px] leading-snug text-ink-mute">
-                  Overall Progress or Daily Session. Only assessed skills appear. Private notes
-                  and error flags stay hidden unless you turn them on in Options.
+                  Overall Progress, Daily Session or a Session Range PDF. Only assessed skills
+                  appear. Private notes and error flags stay hidden unless you turn them on in
+                  Options.
                 </p>
               </div>
               <button
@@ -1639,8 +2084,19 @@ export function StudentProfilePage() {
                       setShareNote(null)
                       setExportError(null)
                       setRecapCopied(false)
+                      setImageCopied(false)
                       if (mode === 'daily' && !selectedSessionId && ownSessions[0]) {
                         setSelectedSessionId(ownSessions[0].id)
+                      }
+                      if (mode === 'range') {
+                        if (!rangeFromId && chronologicalSessions[0]) {
+                          setRangeFromId(chronologicalSessions[0].id)
+                        }
+                        if (!rangeToId && chronologicalSessions.length > 0) {
+                          setRangeToId(
+                            chronologicalSessions[chronologicalSessions.length - 1].id,
+                          )
+                        }
                       }
                     }}
                     options={[
@@ -1656,6 +2112,16 @@ export function StudentProfilePage() {
                         title:
                           ownSessions.length === 0
                             ? 'Log a session to build a daily report'
+                            : undefined,
+                        className: 'px-3 py-1.5 text-[12px]',
+                      },
+                      {
+                        id: 'range',
+                        label: 'Session range',
+                        disabled: ownSessions.length === 0,
+                        title:
+                          ownSessions.length === 0
+                            ? 'Log sessions to build a range report'
                             : undefined,
                         className: 'px-3 py-1.5 text-[12px]',
                       },
@@ -1815,6 +2281,69 @@ export function StudentProfilePage() {
                   </label>
                 ) : null}
 
+                {exportMode === 'range' ? (
+                  chronologicalSessions.length === 0 ? (
+                    <p className="rounded-2xl border border-dashed border-line bg-input px-3.5 py-3 text-[12px] leading-relaxed text-ink-mute">
+                      {reportCopy.range.empty}
+                    </p>
+                  ) : (
+                    <div className="grid gap-2.5 sm:grid-cols-2">
+                      <label className="flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft">
+                        <span>{reportCopy.range.fromLabel}</span>
+                        <select
+                          value={rangeBounds.fromId}
+                          onChange={(event) => {
+                            setRangeFromId(event.target.value)
+                            setShareNote(null)
+                            setExportError(null)
+                            setRecapCopied(false)
+                          }}
+                          className="field py-2 text-[12.5px]"
+                        >
+                          {chronologicalSessions.map((session) => (
+                            <option key={session.id} value={session.id}>
+                              {formatDate(session.date)} ·{' '}
+                              {session.lessonTopic || session.task || 'Session'}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft">
+                        <span>{reportCopy.range.toLabel}</span>
+                        <select
+                          value={rangeBounds.toId}
+                          onChange={(event) => {
+                            setRangeToId(event.target.value)
+                            setShareNote(null)
+                            setExportError(null)
+                            setRecapCopied(false)
+                          }}
+                          className="field py-2 text-[12.5px]"
+                        >
+                          {chronologicalSessions.map((session) => (
+                            <option key={session.id} value={session.id}>
+                              {formatDate(session.date)} ·{' '}
+                              {session.lessonTopic || session.task || 'Session'}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-ink-mute sm:col-span-2">
+                        <span>{reportCopy.range.autoOrder}</span>
+                        {rangeDateLabel ? (
+                          <span className="font-medium text-ink-soft">
+                            {reportCopy.range.dateRangeNote(
+                              formatDate(rangeSessions[0].date),
+                              formatDate(rangeSessions[rangeSessions.length - 1].date),
+                            )}{' '}
+                            · {reportCopy.range.sessionsInRange}: {rangeSessions.length}
+                          </span>
+                        ) : null}
+                      </p>
+                    </div>
+                  )
+                ) : null}
+
               </div>
 
               <div className="overflow-x-auto pb-2">
@@ -1860,7 +2389,7 @@ export function StudentProfilePage() {
                     flaggedDiagnosticIds={overallFlaggedDiagnostics}
                     customDiagnostics={customDiagnostics}
                   />
-                ) : (
+                ) : exportMode === 'daily' ? (
                   <ReportCard
                     key="daily"
                     ref={shareCardRef}
@@ -1890,6 +2419,62 @@ export function StudentProfilePage() {
                     flaggedErrors={dailySession?.flaggedErrors ?? []}
                     selectedSubskills={dailySelectedSubskills}
                     flaggedDiagnosticIds={dailySession?.flaggedDiagnosticIds ?? []}
+                    customDiagnostics={customDiagnostics}
+                  />
+                ) : (
+                  <ReportCard
+                    key="range"
+                    ref={shareCardRef}
+                    variant="range"
+                    student={student}
+                    groupName={school?.name}
+                    tag={resolveSchoolTag(studentSource, schoolTags)}
+                    lang={shareLang}
+                    teacherName={teacherName}
+                    fontFamily={shareFontStack}
+                    includeNotes={includeNotes && Boolean(rangeNotes)}
+                    includeFlags={includeFlags}
+                    dateLabel={rangeDateLabel || formatDate(todayInputValue())}
+                    sessionsCount={rangeSessions.length}
+                    totalMinutes={rangeTotalMinutes}
+                    attendanceRate={rangeAttendance.rate}
+                    assessedSkills={rangeAssessedSkills.map((stat) => ({
+                      skill: stat.skill,
+                      average: Math.round(stat.average),
+                    }))}
+                    strongest={
+                      rangeStrongest
+                        ? {
+                            skill: rangeStrongest.skill,
+                            average: Math.round(rangeStrongest.average),
+                          }
+                        : null
+                    }
+                    trend={rangeTrend}
+                    strengths={rangeWins}
+                    target={rangeTarget}
+                    sessions={rangeSessions.map((session) => ({
+                      id: session.id,
+                      dateLabel: formatDate(session.date),
+                      topic:
+                        session.lessonTopic ||
+                        session.task ||
+                        session.topicBlocks
+                          ?.map((block) => block.title || block.focus)
+                          .filter(Boolean)
+                          .join(' · ') ||
+                        '',
+                      durationMin: session.durationMin,
+                      attendance: sessionAttendance(session),
+                      isExam: session.isExam,
+                      examTitle: session.examTitle,
+                    }))}
+                    vocabulary={rangeVocabulary}
+                    homeworkNotes={rangeHomeworkNotes}
+                    notes={rangeNotes}
+                    flaggedErrors={rangeFlaggedErrors}
+                    selectedSubskills={rangeSelectedSubskills}
+                    flaggedDiagnosticIds={rangeFlaggedDiagnostics}
                     customDiagnostics={customDiagnostics}
                   />
                 )}
@@ -1955,11 +2540,28 @@ export function StudentProfilePage() {
                   )}
                   {exportBusy ? 'Rendering…' : 'Download PNG'}
                 </button>
+                {exportMode === 'range' ? (
+                  <button
+                    type="button"
+                    onClick={handleDownloadRangePdf}
+                    disabled={exportBusy || rangePdfBusy || rangeSessions.length === 0}
+                    className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+                  >
+                    {rangePdfBusy ? (
+                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Download size={14} aria-hidden="true" />
+                    )}
+                    {rangePdfBusy
+                      ? reportCopy.range.exporting
+                      : reportCopy.range.exportPdf}
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => void handleSendTelegram()}
                   disabled={exportBusy}
-                  className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+                  className="btn btn-soft px-3.5 py-2 text-[12.5px]"
                 >
                   {exportBusy ? (
                     <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />

@@ -19,6 +19,7 @@ import {
   Copy,
   Download,
   Flag,
+  GraduationCap,
   Languages,
   Lightbulb,
   ListChecks,
@@ -55,6 +56,7 @@ import {
   type SessionEmotion,
   type SessionLog,
   type SessionTopicBlock,
+  type SessionVocabItem,
   type Skill,
   type Student,
   type SubskillCheck,
@@ -140,12 +142,16 @@ import { PageLoader } from '../components/PageLoader'
 import { PostClassReflectionDeck } from '../components/PostClassReflectionDeck'
 import { PreviousHomeworkFeedbackSection } from '../components/PreviousHomeworkFeedbackSection'
 import { SegmentedControl } from '../components/SegmentedControl'
-import { SkillChecklistSection } from '../components/SkillChecklistSection'
+import {
+  SkillChecklistSection,
+  type ReflectionInsertionMeta,
+} from '../components/SkillChecklistSection'
 import { SkillIcon } from '../components/SkillIcon'
 import { SkillPill } from '../components/SkillPill'
 import { SourceBadge } from '../components/SourceBadge'
 import { SwipeRow } from '../components/SwipeRow'
 import { TopicBlocksEditor } from '../components/TopicBlocksEditor'
+import { VocabularyComposer } from '../components/VocabularyComposer'
 import {
   TrafficLightControl,
   TrafficLightCounts,
@@ -290,7 +296,9 @@ function defaultHomeworkOutcome(record: HomeworkRecord): HomeworkOutcome {
 /** Build initial previous-homework grading rows for a learner. */
 function deriveHomeworkFeedbackRows(student: Student | undefined): PreviousHomeworkFeedback[] {
   if (!student) return []
-  const records = [...(student.homework ?? [])].sort((a, b) => {
+  const records = [...(student.homework ?? [])]
+    .filter((record) => record.deleted !== true)
+    .sort((a, b) => {
     const due = b.dueDate.localeCompare(a.dueDate)
     return due !== 0 ? due : b.createdAt.localeCompare(a.createdAt)
   })
@@ -325,6 +333,9 @@ function buildEditSource(session: SessionLog, student: Student | undefined): Stu
     notes: session.notes ?? '',
     skillNotes: session.skillNotes ?? {},
     homeworkNote: session.homeworkNote ?? '',
+    ...(session.linkedHomeworkId ? { linkedHomeworkId: session.linkedHomeworkId } : {}),
+    ...(session.isExam ? { isExam: true } : {}),
+    ...(session.examTitle ? { examTitle: session.examTitle } : {}),
     nextClassCue: session.nextClassCue ?? '',
     flaggedErrors: session.flaggedErrors ?? [],
     reflectionMode: 'quick',
@@ -338,6 +349,9 @@ function buildEditSource(session: SessionLog, student: Student | undefined): Stu
     ...(session.emotion ? { emotion: session.emotion } : {}),
     previousHomeworkFeedback:
       session.previousHomeworkFeedback ?? deriveHomeworkFeedbackRows(student),
+    ...(session.vocabulary && session.vocabulary.length > 0
+      ? { vocabulary: session.vocabulary }
+      : {}),
   }
 }
 
@@ -352,6 +366,22 @@ function cleanTopicBlocks(blocks: SessionTopicBlock[]): SessionTopicBlock[] {
       ...(block.cefr ? { cefr: block.cefr } : {}),
     }))
     .filter((block) => block.title || block.focus || block.notes)
+}
+
+function cleanVocabulary(items: SessionVocabItem[]): SessionVocabItem[] {
+  const seen = new Set<string>()
+  const cleaned: SessionVocabItem[] = []
+  items.forEach((item) => {
+    const term = item.term.replace(/\s+/g, ' ').trim().slice(0, 240)
+    if (!term) return
+    const key = term.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    const meaning = item.meaning.replace(/\s+/g, ' ').trim().slice(0, 600)
+    const example = item.example?.replace(/\s+/g, ' ').trim().slice(0, 600)
+    cleaned.push({ term, meaning, ...(example ? { example } : {}) })
+  })
+  return cleaned
 }
 
 function cleanHomeworkFeedback(rows: PreviousHomeworkFeedback[]): PreviousHomeworkFeedback[] {
@@ -373,45 +403,154 @@ function cleanHomeworkFeedback(rows: PreviousHomeworkFeedback[]): PreviousHomewo
 function syncHomeworkFeedbackRows(
   student: Student,
   rows: PreviousHomeworkFeedback[],
+  sessionId?: string,
 ): HomeworkRecord[] | null {
   const linkedRows = rows.filter((row) => row.homeworkId)
   if (linkedRows.length === 0 || (student.homework?.length ?? 0) === 0) return null
   const now = new Date().toISOString()
   let changed = false
-  const nextHomework: HomeworkRecord[] = (student.homework ?? []).map((record) => {
-    const row: PreviousHomeworkFeedback | undefined = linkedRows.find(
-      (entry) => entry.homeworkId === record.id,
-    )
-    if (!row) return record
-    const status: HomeworkRecord['status'] =
-      row.outcome === 'completed'
-        ? 'reviewed'
-        : row.outcome === 'partial'
-          ? 'submitted'
-          : 'assigned'
-    const nextFeedback = row.comment
-      ? { en: row.comment, my: record.teacherFeedback?.my ?? '' }
-      : record.teacherFeedback
-    const nextGrade = row.grade ?? record.scoreOrGrade
-    if (
-      record.status === status &&
-      record.scoreOrGrade === nextGrade &&
-      (record.teacherFeedback?.en ?? '') === (nextFeedback?.en ?? '')
-    ) {
-      return record
-    }
-    changed = true
-    return {
-      ...record,
-      status,
-      ...(nextGrade ? { scoreOrGrade: nextGrade } : {}),
-      ...(nextFeedback && (nextFeedback.en || nextFeedback.my)
-        ? { teacherFeedback: nextFeedback }
-        : {}),
-      updatedAt: nextIsoTimestamp(record.updatedAt ?? record.createdAt ?? now),
-    }
-  })
+  const nextHomework: HomeworkRecord[] = (student.homework ?? [])
+    .filter((record) => record.deleted !== true)
+    .map((record) => {
+      const row: PreviousHomeworkFeedback | undefined = linkedRows.find(
+        (entry) => entry.homeworkId === record.id,
+      )
+      if (!row) return record
+      const status: HomeworkRecord['status'] =
+        row.outcome === 'completed'
+          ? 'reviewed'
+          : row.outcome === 'partial'
+            ? 'submitted'
+            : 'overdue'
+      const nextFeedback = row.comment
+        ? { en: row.comment, my: record.teacherFeedback?.my ?? '' }
+        : record.teacherFeedback
+      const nextGrade = row.grade ?? record.scoreOrGrade
+      const nextReviewedIn = sessionId ?? record.reviewedInSessionId
+      if (
+        record.status === status &&
+        record.scoreOrGrade === nextGrade &&
+        (record.teacherFeedback?.en ?? '') === (nextFeedback?.en ?? '') &&
+        record.reviewedInSessionId === nextReviewedIn
+      ) {
+        return record
+      }
+      changed = true
+      return {
+        ...record,
+        status,
+        ...(nextGrade ? { scoreOrGrade: nextGrade } : {}),
+        ...(nextFeedback && (nextFeedback.en || nextFeedback.my)
+          ? { teacherFeedback: nextFeedback }
+          : {}),
+        ...(nextReviewedIn ? { reviewedInSessionId: nextReviewedIn } : {}),
+        updatedAt: nextIsoTimestamp(record.updatedAt ?? record.createdAt ?? now),
+      }
+    })
   return changed ? nextHomework : null
+}
+
+interface LinkedHomeworkResult {
+  homework: HomeworkRecord[]
+  tombstones?: Record<string, string>
+  linkedHomeworkId?: string
+  changed: boolean
+}
+
+/**
+ * Reconcile the session's homework note with a single linked HomeworkRecord.
+ * Clearing the note tombstones only that linked item; manual items are untouched.
+ */
+function reconcileLinkedHomework(
+  currentHomework: HomeworkRecord[],
+  options: {
+    sessionId: string
+    linkedHomeworkId?: string
+    homeworkNote: string
+    sessionDate: string
+    skill?: Skill
+  },
+): LinkedHomeworkResult {
+  const now = new Date().toISOString()
+  const note = options.homeworkNote.trim()
+  const active = currentHomework.filter((record) => record.deleted !== true)
+  const linkedIndex = active.findIndex(
+    (record) =>
+      (options.linkedHomeworkId && record.id === options.linkedHomeworkId) ||
+      record.sourceSessionId === options.sessionId,
+  )
+  const existing = linkedIndex >= 0 ? active[linkedIndex] : undefined
+
+  if (!note) {
+    if (!existing) {
+      return { homework: active, changed: false }
+    }
+    const stamp = nextIsoTimestamp(existing.updatedAt ?? existing.createdAt ?? now)
+    const tombstoned: HomeworkRecord = {
+      ...existing,
+      deleted: true,
+      deletedAt: stamp,
+      updatedAt: stamp,
+    }
+    return {
+      homework: [
+        ...active.filter((record) => record.id !== existing.id),
+        tombstoned,
+      ],
+      tombstones: { [existing.id]: stamp },
+      linkedHomeworkId: undefined,
+      changed: true,
+    }
+  }
+
+  if (existing) {
+    const nextHomework = active.map((record) =>
+      record.id === existing.id
+        ? {
+            ...record,
+            title: note,
+            sourceSessionId: options.sessionId,
+            ...(options.skill ? { linkedSkill: options.skill } : {}),
+            updatedAt:
+              record.title === note && record.sourceSessionId === options.sessionId
+                ? record.updatedAt
+                : nextIsoTimestamp(record.updatedAt ?? record.createdAt ?? now),
+          }
+        : record,
+    )
+    const changed =
+      existing.title !== note ||
+      existing.sourceSessionId !== options.sessionId ||
+      (options.skill ? existing.linkedSkill !== options.skill : false)
+    return {
+      homework: changed ? nextHomework : active,
+      linkedHomeworkId: existing.id,
+      changed,
+    }
+  }
+
+  const baseId = options.linkedHomeworkId || `hw-${options.sessionId}`
+  let id = baseId
+  let suffix = 2
+  while (active.some((record) => record.id === id)) {
+    id = `${baseId}-${suffix}`
+    suffix += 1
+  }
+  const record: HomeworkRecord = {
+    id,
+    title: note,
+    dueDate: options.sessionDate,
+    status: 'assigned',
+    sourceSessionId: options.sessionId,
+    ...(options.skill ? { linkedSkill: options.skill } : {}),
+    createdAt: now,
+    updatedAt: now,
+  }
+  return {
+    homework: [...active, record],
+    linkedHomeworkId: id,
+    changed: true,
+  }
 }
 
 function mergeSessionPatch(
@@ -434,6 +573,7 @@ export function LogSessionPage() {
     addSession,
     updateSession,
     updateStudent,
+    saveSessionVocabulary,
     customDiagnostics,
     addCustomDiagnostic,
     updateCustomDiagnostic,
@@ -481,6 +621,10 @@ export function LogSessionPage() {
   const [notes, setNotes] = useState('')
   const [skillNotes, setSkillNotes] = useState<Partial<Record<Skill, string>>>({})
   const [homeworkNote, setHomeworkNote] = useState('')
+  const [linkedHomeworkId, setLinkedHomeworkId] = useState('')
+  const [vocabulary, setVocabulary] = useState<SessionVocabItem[]>([])
+  const [isExam, setIsExam] = useState(false)
+  const [examTitle, setExamTitle] = useState('')
   const [nextClassCue, setNextClassCue] = useState('')
   const [flaggedErrors, setFlaggedErrors] = useState<string[]>([])
   const [checkedDiagnosticIds, setCheckedDiagnosticIds] = useState<string[]>([])
@@ -517,6 +661,7 @@ export function LogSessionPage() {
   const carryoverRef = useRef<HTMLElement>(null)
   const undoHomeworkTimer = useRef<number | null>(null)
   const hydratedEditId = useRef('')
+  const reflectionInsertionKeys = useRef<Map<string, string>>(new Map())
 
   useEffect(
     () => () => {
@@ -575,6 +720,10 @@ export function LogSessionPage() {
       setNotes('')
       setSkillNotes({})
       setHomeworkNote('')
+      setLinkedHomeworkId('')
+      setVocabulary([])
+      setIsExam(false)
+      setExamTitle('')
       setNextClassCue('')
       setFlaggedErrors([])
       setCheckedDiagnosticIds([])
@@ -631,6 +780,10 @@ export function LogSessionPage() {
         setNotes(draft.notes)
         setSkillNotes(draft.skillNotes)
         setHomeworkNote(draft.homeworkNote)
+        setLinkedHomeworkId(draft.linkedHomeworkId ?? '')
+        setVocabulary(draft.vocabulary ?? [])
+        setIsExam(draft.isExam === true)
+        setExamTitle(draft.examTitle ?? '')
         setNextClassCue(draft.nextClassCue)
         setFlaggedErrors(draft.flaggedErrors)
         setCheckedDiagnosticIds(draft.checkedDiagnosticIds)
@@ -675,6 +828,10 @@ export function LogSessionPage() {
       setNotes('')
       setSkillNotes({})
       setHomeworkNote('')
+      setLinkedHomeworkId('')
+      setVocabulary([])
+      setIsExam(false)
+      setExamTitle('')
       setNextClassCue('')
       setFlaggedErrors([])
       setCheckedDiagnosticIds([])
@@ -765,6 +922,10 @@ export function LogSessionPage() {
     setNotes(source.notes)
     setSkillNotes(source.skillNotes ?? {})
     setHomeworkNote(source.homeworkNote)
+    setLinkedHomeworkId(source.linkedHomeworkId ?? editingSession.linkedHomeworkId ?? '')
+    setVocabulary(source.vocabulary ?? editingSession.vocabulary ?? [])
+    setIsExam(source.isExam === true || editingSession.isExam === true)
+    setExamTitle(source.examTitle ?? editingSession.examTitle ?? '')
     setNextClassCue(source.nextClassCue)
     setFlaggedErrors(source.flaggedErrors)
     setCheckedDiagnosticIds(source.checkedDiagnosticIds)
@@ -870,6 +1031,11 @@ export function LogSessionPage() {
       setNextLessonTopic('')
       setEmotion(undefined)
       setPreviousHomeworkFeedback([])
+      setHomeworkNote('')
+      setLinkedHomeworkId('')
+      setVocabulary([])
+      setIsExam(false)
+      setExamTitle('')
       setAttendance('present')
     }
   }
@@ -1330,7 +1496,11 @@ export function LogSessionPage() {
           previousHomeworkFeedback: rows.length > 0 ? rows : undefined,
         })
       }
-      const nextHomework = syncHomeworkFeedbackRows(student, rows)
+      const nextHomework = syncHomeworkFeedbackRows(
+        student,
+        rows,
+        isEditing && editingSession ? editingSession.id : undefined,
+      )
       if (nextHomework) await updateStudent(student.id, { homework: nextHomework })
       setHomeworkSaved(true)
       chime('check')
@@ -1490,16 +1660,23 @@ export function LogSessionPage() {
     setCheckedDiagnosticIds((current) => (current.includes(id) ? current : [...current, id]))
   }
 
-  const addDiagnosticReflection = (text: string) => {
+  const addDiagnosticReflection = (text: string, meta?: ReflectionInsertionMeta) => {
     const lines = text
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean)
     if (lines.length === 0) return
+    const key = meta ? `${meta.kind}:${meta.id}` : null
     setNotes((current) => {
       const existing = current.toLowerCase()
-      const fresh = lines.filter((line) => !existing.includes(line.toLowerCase()))
+      const storedLine = key ? reflectionInsertionKeys.current.get(key) : undefined
+      if (storedLine && existing.includes(storedLine.toLowerCase())) return current
+      const fresh = lines.filter(
+        (line, index) =>
+          !existing.includes(line.toLowerCase()) && lines.indexOf(line) === index,
+      )
       if (fresh.length === 0) return current
+      if (key) reflectionInsertionKeys.current.set(key, fresh[0])
       const trimmed = current.trimEnd()
       return trimmed ? `${trimmed}\n${fresh.join('\n')}` : fresh.join('\n')
     })
@@ -1535,6 +1712,10 @@ export function LogSessionPage() {
       notes,
       skillNotes,
       homeworkNote,
+      ...(linkedHomeworkId ? { linkedHomeworkId } : {}),
+      ...(vocabulary.length > 0 ? { vocabulary } : {}),
+      ...(isExam ? { isExam: true } : {}),
+      ...(isExam && examTitle.trim() ? { examTitle: examTitle.trim() } : {}),
       nextClassCue,
       flaggedErrors,
       reflectionMode,
@@ -1569,6 +1750,10 @@ export function LogSessionPage() {
       notes,
       skillNotes,
       homeworkNote,
+      linkedHomeworkId,
+      vocabulary,
+      isExam,
+      examTitle,
       nextClassCue,
       flaggedErrors,
       reflectionMode,
@@ -1712,6 +1897,10 @@ export function LogSessionPage() {
         notes: notes.trim() || undefined,
         skillNotes: attendanceOnly ? undefined : activeSkillNotes,
         homeworkNote: homeworkNote.trim() || undefined,
+        vocabulary:
+          cleanVocabulary(vocabulary).length > 0 ? cleanVocabulary(vocabulary) : undefined,
+        ...(isExam ? { isExam: true } : {}),
+        examTitle: isExam && examTitle.trim() ? examTitle.trim().slice(0, 160) : undefined,
         nextClassCue: nextClassCue.trim() || undefined,
         flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
         emotion,
@@ -1727,17 +1916,52 @@ export function LogSessionPage() {
           return
         }
         try {
-          const patch: Partial<Omit<SessionLog, 'id'>> = sessionPayload
+          const feedbackHomework = syncHomeworkFeedbackRows(
+            student,
+            cleanedFeedback,
+            editingSession.id,
+          )
+          const linkedHomework = reconcileLinkedHomework(
+            feedbackHomework ?? student.homework ?? [],
+            {
+              sessionId: editingSession.id,
+              linkedHomeworkId: editingSession.linkedHomeworkId ?? (linkedHomeworkId || undefined),
+              homeworkNote,
+              sessionDate: date,
+              skill: sessionPayload.skill,
+            },
+          )
+          const patch: Partial<Omit<SessionLog, 'id'>> = {
+            ...sessionPayload,
+            isExam: isExam ? true : undefined,
+            linkedHomeworkId: linkedHomework.linkedHomeworkId,
+          }
           await updateSession(editingSession.id, patch)
+          if (cleanVocabulary(vocabulary).length > 0) {
+            try {
+              await saveSessionVocabulary(cleanVocabulary(vocabulary), [student.id], editingSession.id)
+            } catch (vocabError) {
+              console.warn('SayarLog: could not sync vocabulary to bank.', vocabError)
+            }
+          }
           if (nextTopic !== (student.nextLessonTopic ?? '')) {
             await updateStudent(student.id, { nextLessonTopic: nextTopic })
           }
-          const feedbackHomework = syncHomeworkFeedbackRows(student, cleanedFeedback)
-          if (feedbackHomework) {
+          if (feedbackHomework || linkedHomework.changed) {
             try {
-              await updateStudent(student.id, { homework: feedbackHomework })
+              await updateStudent(student.id, {
+                homework: linkedHomework.homework,
+                ...(linkedHomework.tombstones
+                  ? {
+                      homeworkTombstones: {
+                        ...(student.homeworkTombstones ?? {}),
+                        ...linkedHomework.tombstones,
+                      },
+                    }
+                  : {}),
+              })
             } catch (syncError) {
-              console.warn('SayarLog: could not sync homework feedback to learner.', syncError)
+              console.warn('SayarLog: could not sync homework to learner.', syncError)
             }
           }
           clearEditSessionDraft(editingSession.id)
@@ -1760,15 +1984,56 @@ export function LogSessionPage() {
 
       try {
         const saved = await addSession(sessionPayload)
+        if (cleanVocabulary(vocabulary).length > 0) {
+          try {
+            await saveSessionVocabulary(cleanVocabulary(vocabulary), [student.id], saved.id)
+          } catch (vocabError) {
+            console.warn('SayarLog: could not sync vocabulary to bank.', vocabError)
+          }
+        }
         if (nextTopic !== (student.nextLessonTopic ?? '')) {
           await updateStudent(student.id, { nextLessonTopic: nextTopic })
         }
-        const feedbackHomework = syncHomeworkFeedbackRows(student, cleanedFeedback)
-        if (feedbackHomework) {
+        const feedbackHomework = syncHomeworkFeedbackRows(
+          student,
+          cleanedFeedback,
+          saved.id,
+        )
+        const linkedHomework = reconcileLinkedHomework(
+          feedbackHomework ?? student.homework ?? [],
+          {
+            sessionId: saved.id,
+            homeworkNote,
+            sessionDate: date,
+            skill: sessionPayload.skill,
+          },
+        )
+        let savedSession = saved
+        if (linkedHomework.linkedHomeworkId) {
           try {
-            await updateStudent(student.id, { homework: feedbackHomework })
+            await updateSession(saved.id, {
+              linkedHomeworkId: linkedHomework.linkedHomeworkId,
+            })
+            savedSession = { ...saved, linkedHomeworkId: linkedHomework.linkedHomeworkId }
           } catch (syncError) {
-            console.warn('SayarLog: could not sync homework feedback to learner.', syncError)
+            console.warn('SayarLog: could not link homework to session.', syncError)
+          }
+        }
+        if (feedbackHomework || linkedHomework.changed) {
+          try {
+            await updateStudent(student.id, {
+              homework: linkedHomework.homework,
+              ...(linkedHomework.tombstones
+                ? {
+                    homeworkTombstones: {
+                      ...(student.homeworkTombstones ?? {}),
+                      ...linkedHomework.tombstones,
+                    },
+                  }
+                : {}),
+            })
+          } catch (syncError) {
+            console.warn('SayarLog: could not sync homework to learner.', syncError)
           }
         }
         clearStudentSessionDraft(student.id)
@@ -1778,7 +2043,7 @@ export function LogSessionPage() {
         chime('save')
         setSaving(false)
         setRecapCopied(false)
-        setSavedRecap({ session: saved, student })
+        setSavedRecap({ session: savedSession, student })
         window.scrollTo({ top: 0, behavior: 'auto' })
       } catch (error) {
         console.error('SayarLog: failed to save session.', error)
@@ -1824,7 +2089,8 @@ export function LogSessionPage() {
         const memberSkills = scored ? sharedSkills : [fallbackSkill]
         const overall = scored ? (overallPercentage ?? 0) : 0
 
-        await addSession({
+        const classVocabulary = cleanVocabulary(vocabulary)
+        const memberSession = await addSession({
           studentId: member.id,
           schoolId: classSchoolId,
           date,
@@ -1850,12 +2116,34 @@ export function LogSessionPage() {
           notes: notes.trim() || undefined,
           skillNotes: scored ? activeSkillNotes : undefined,
           homeworkNote: homeworkNote.trim() || undefined,
+          vocabulary: classVocabulary.length > 0 ? classVocabulary : undefined,
+          ...(isExam ? { isExam: true } : {}),
+          ...(isExam && examTitle.trim() ? { examTitle: examTitle.trim().slice(0, 160) } : {}),
           nextClassCue: nextClassCue.trim() || undefined,
           flaggedErrors: scored && flaggedErrors.length > 0 ? flaggedErrors : undefined,
           emotion,
           confidencePulse: scored ? classConfidencePulse : undefined,
           pinnedChecks: scored && pinnedChecks.length > 0 ? pinnedChecks : undefined,
         })
+        if (classVocabulary.length > 0) {
+          try {
+            await saveSessionVocabulary(classVocabulary, [member.id], memberSession.id)
+          } catch (vocabError) {
+            console.warn('SayarLog: could not sync class vocabulary to bank.', vocabError)
+          }
+        }
+        if (homeworkNote.trim()) {
+          const linked = reconcileLinkedHomework(member.homework ?? [], {
+            sessionId: memberSession.id,
+            homeworkNote,
+            sessionDate: date,
+            skill: memberSkills[0] ?? fallbackSkill,
+          })
+          if (linked.changed && linked.linkedHomeworkId) {
+            await updateStudent(member.id, { homework: linked.homework })
+            await updateSession(memberSession.id, { linkedHomeworkId: linked.linkedHomeworkId })
+          }
+        }
         if (nextTopic && nextTopic !== (member.nextLessonTopic ?? '')) {
           await updateStudent(member.id, { nextLessonTopic: nextTopic })
         }
@@ -1922,6 +2210,10 @@ export function LogSessionPage() {
       setNotes(sourceState.notes)
       setSkillNotes(sourceState.skillNotes ?? {})
       setHomeworkNote(sourceState.homeworkNote)
+      setLinkedHomeworkId(sourceState.linkedHomeworkId ?? editingSession.linkedHomeworkId ?? '')
+      setVocabulary(sourceState.vocabulary ?? editingSession.vocabulary ?? [])
+      setIsExam(sourceState.isExam === true || editingSession.isExam === true)
+      setExamTitle(sourceState.examTitle ?? editingSession.examTitle ?? '')
       setNextClassCue(sourceState.nextClassCue)
       setFlaggedErrors(sourceState.flaggedErrors)
       setCheckedDiagnosticIds(sourceState.checkedDiagnosticIds)
@@ -1967,6 +2259,10 @@ export function LogSessionPage() {
     setNotes('')
     setSkillNotes({})
     setHomeworkNote('')
+    setLinkedHomeworkId('')
+    setVocabulary([])
+    setIsExam(false)
+    setExamTitle('')
     setNextClassCue('')
     setFlaggedErrors([])
     setCheckedDiagnosticIds([])
@@ -2594,7 +2890,12 @@ export function LogSessionPage() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => addDiagnosticReflection(`• ${check.labelEn}`)}
+                            onClick={() =>
+                              addDiagnosticReflection(`• ${check.labelEn}`, {
+                                kind: 'diagnostic',
+                                id: check.id,
+                              })
+                            }
                             aria-label={`Add ${check.labelEn} to reflection`}
                             title="Add to reflection notes"
                             className="shrink-0 rounded-full p-0.5 text-ink-mute transition-colors hover:text-sage-strong"
@@ -3110,8 +3411,80 @@ export function LogSessionPage() {
               </>
             )}
 
-            {/* Teaching-topic blocks + task */}
+            <section
+              aria-label={FEATURE_COPY.en.exam.examSession}
+              className="rounded-2xl border border-line bg-input px-3.5 py-3"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-1.5 text-[12.5px] font-medium text-ink">
+                    <GraduationCap size={14} className="text-[var(--warm)]" aria-hidden="true" />
+                    {FEATURE_COPY.en.exam.examSession}
+                    <span
+                      lang="my"
+                      className="font-myanmar my-safe text-[11px] font-normal text-ink-mute"
+                    >
+                      {MY_COPY.features.exam.examSession}
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
+                    {FEATURE_COPY.en.exam.examSessionHint}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-pressed={isExam}
+                  onClick={() => {
+                    setIsExam((current) => {
+                      if (current) setExamTitle('')
+                      return !current
+                    })
+                    chime('check')
+                  }}
+                  className={classNames(
+                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-[transform,border-color,background-color] duration-150 active:scale-[0.97]',
+                    isExam
+                      ? 'border-sage-strong/50 bg-sage-soft text-sage-strong'
+                      : 'border-line bg-glass text-ink-soft hover:border-line-strong hover:text-ink',
+                  )}
+                >
+                  {isExam ? '✓ ' : '+ '}
+                  {FEATURE_COPY.en.exam.examSession}
+                </button>
+              </div>
+              {isExam ? (
+                <Field
+                  label={FEATURE_COPY.en.exam.examTitleLabel}
+                  htmlFor="session-exam-title"
+                  hint="Optional"
+                >
+                  <input
+                    id="session-exam-title"
+                    value={examTitle}
+                    maxLength={160}
+                    onChange={(event) => setExamTitle(event.target.value)}
+                    className="field"
+                    placeholder={FEATURE_COPY.en.exam.examTitlePlaceholder}
+                    autoComplete="off"
+                  />
+                </Field>
+              ) : null}
+            </section>
+
+            {/* Vocabulary + teaching-topic blocks + task */}
             <div className="space-y-4">
+              <VocabularyComposer
+                items={vocabulary}
+                onChange={setVocabulary}
+                studentIds={
+                  mode === 'class'
+                    ? classStudents.map((member) => member.id)
+                    : studentId
+                      ? [studentId]
+                      : []
+                }
+              />
+
               <TopicBlocksEditor
                 blocks={topicBlocks}
                 onChange={handleTopicBlocksChange}

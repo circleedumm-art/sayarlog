@@ -114,6 +114,12 @@ export function SessionHistoryRow({
             </p>
             <AttendancePill status={attendance} />
             <SourceBadge source={session.source} />
+            {session.isExam ? (
+              <span className="chip gap-1 border-[color-mix(in_srgb,var(--warm)_45%,var(--line))] bg-amber-soft px-2 py-0.5 text-[10.5px] font-medium text-[var(--warm)]">
+                {FEATURE_COPY.en.exam.examBadge}
+                {session.examTitle ? ` · ${session.examTitle}` : ''}
+              </span>
+            ) : null}
           </div>
           <p className="mt-0.5 text-[11.5px] text-ink-mute">
             {formatDate(session.date)} · {session.durationMin} min · {session.level}

@@ -4,16 +4,13 @@ import {
   CEFR_LEVELS,
   SKILLS,
   type CEFRLevel,
-  type BankEntry,
   type SessionTopicBlock,
   type Skill,
 } from '../types'
-import { bankEntryInsertText } from '../data/knowledgeBanks'
 import { suggestedActivities } from '../data/classActivities'
 import { FEATURE_COPY } from '../lib/i18n'
 import { MY_COPY } from '../lib/copy/my'
 import { classNames } from '../lib/utils'
-import { KnowledgeBankPicker } from './KnowledgeBankManager'
 
 const copy = FEATURE_COPY.en.topics
 
@@ -40,8 +37,7 @@ export function emptyTopicBlock(defaultSkill?: Skill, defaultCefr?: CEFRLevel): 
 
 /**
  * Unlimited teaching-topic blocks per session, each with a title, focus,
- * notes, optional skill/CEFR filter, CEFR/skill-filtered suggested activities
- * and a knowledge-bank picker for 1-tap insertion.
+ * notes, optional skill/CEFR filter and CEFR/skill-filtered suggested activities.
  */
 export function TopicBlocksEditor({
   blocks,
@@ -90,18 +86,6 @@ export function TopicBlocksEditor({
       cefr: band,
     })
     flashInserted(`${copy.inserted}: ${activityTitle}`)
-  }
-
-  const insertBankEntry = (block: SessionTopicBlock, entry: BankEntry) => {
-    const text = bankEntryInsertText(entry)
-    updateBlock(block.id, {
-      title: block.title.trim() ? block.title : text.title,
-      focus: block.focus.trim() ? block.focus : text.focus,
-      notes: block.title.trim() ? appendLine(block.notes, text.notes || text.focus) : appendLine(block.notes, text.notes),
-      ...(entry.bank === 'lexical' && entry.skill ? { skill: entry.skill } : {}),
-      cefr: entry.cefr,
-    })
-    flashInserted(`${copy.inserted}: ${text.title}`)
   }
 
   return (
@@ -273,13 +257,6 @@ export function TopicBlocksEditor({
                   )}
                 </div>
 
-                <div className="mt-2.5">
-                  <KnowledgeBankPicker
-                    defaultSkill={block.skill ?? defaultSkill}
-                    defaultCefr={block.cefr ?? defaultCefr}
-                    onInsert={(entry) => insertBankEntry(block, entry)}
-                  />
-                </div>
               </li>
             )
           })}

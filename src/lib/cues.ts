@@ -159,6 +159,41 @@ export function buildProgressCaption({
   return lines.join('\n')
 }
 
+export interface RangeCaptionInput {
+  studentName: string
+  level: string
+  targetLevel: string
+  period: string
+  sessionsCount: number
+  strengths: string[]
+  target: string | null
+  lang?: ShareLang
+}
+
+/** Ready-to-paste Telegram caption for the Session Range Report card. */
+export function buildRangeCaption({
+  studentName,
+  level,
+  targetLevel,
+  period,
+  sessionsCount,
+  strengths,
+  target,
+  lang = 'en',
+}: RangeCaptionInput): string {
+  const copy = REPORT_COPY[lang]
+  const lines = [
+    `${copy.caption.rangeHeading}: ${studentName} · ${period}`,
+    copy.caption.levelLine(level, targetLevel),
+    `${copy.caption.sessions}: ${sessionsCount}`,
+  ]
+  if (strengths.length > 0) {
+    lines.push(`${copy.caption.strengths}: ${strengths.slice(0, 3).join(', ')}`)
+  }
+  lines.push(`${copy.caption.target}: ${target || copy.caption.focusDefault}`)
+  return lines.join('\n')
+}
+
 export interface DailyCaptionSkill {
   skill: Skill
   percentage: number

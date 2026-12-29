@@ -93,7 +93,51 @@ export interface DailyReportCardProps {
   customDiagnostics?: CustomDiagnosticCheck[]
 }
 
-export type ReportCardProps = OverallReportCardProps | DailyReportCardProps
+export interface RangeReportCardProps {
+  variant: 'range'
+  student: Student
+  groupName?: string
+  tag: SchoolTag
+  lang: ShareLang
+  teacherName: string
+  fontFamily: string
+  includeNotes: boolean
+  includeFlags: boolean
+  /** Formatted date range shown in the header, e.g. 1 Jan → 31 Jan */
+  dateLabel: string
+  sessionsCount: number
+  totalMinutes: number
+  attendanceRate: number | null
+  assessedSkills: Array<{ skill: Skill; average: number }>
+  strongest: { skill: Skill; average: number } | null
+  trend: Array<{ label: string; score: number }>
+  strengths: string[]
+  target: string | null
+  sessions: Array<{
+    id: string
+    dateLabel: string
+    topic: string
+    durationMin: number
+    attendance: AttendanceStatus
+    isExam?: boolean
+    examTitle?: string
+  }>
+  vocabulary: Array<{ term: string; meaning: string; example?: string }>
+  homeworkNotes: Array<{ id: string; dateLabel: string; note: string }>
+  notes?: string
+  flaggedErrors: string[]
+  /** Tier 2 sub-skill ids selected across the range */
+  selectedSubskills?: string[]
+  /** Tier 3 diagnostic check ids flagged across the range */
+  flaggedDiagnosticIds?: string[]
+  /** Teacher-authored Tier 3 checks used to resolve labels/focus */
+  customDiagnostics?: CustomDiagnosticCheck[]
+}
+
+export type ReportCardProps =
+  | OverallReportCardProps
+  | DailyReportCardProps
+  | RangeReportCardProps
 
 /**
  * Safe Burmese (Myanmar Unicode) typography for the exported PNG cards.
@@ -1261,7 +1305,468 @@ function DailyBody(props: DailyReportCardProps) {
   )
 }
 
-/** Matte-glassmorphic PNG report card (Overall Progress or Daily Session). */
+
+function RangeBody(props: RangeReportCardProps) {
+  const copy = REPORT_COPY[props.lang]
+  const displaySessions = props.sessions.slice(0, 24)
+  const hiddenSessions = props.sessions.length - displaySessions.length
+  const displayWords = props.vocabulary.slice(0, 40)
+  const hiddenWords = props.vocabulary.length - displayWords.length
+  const displayHomework = props.homeworkNotes.slice(0, 12)
+  const hiddenHomework = props.homeworkNotes.length - displayHomework.length
+  return (
+    <>
+      <div
+        style={{
+          marginTop: 22,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gap: 10,
+        }}
+      >
+        {[
+          { label: copy.range.sessionsInRange, value: String(props.sessionsCount) },
+          { label: copy.range.durationLabel, value: copy.daily.minutes(props.totalMinutes) },
+          {
+            label: copy.attendance,
+            value: props.attendanceRate === null ? '—' : `${props.attendanceRate}%`,
+          },
+        ].map((item) => (
+          <div key={item.label} style={{ ...matteCard, padding: '13px 14px' }}>
+            <p style={{ ...eyebrowStyle, ...safeType(props.lang, 1.35, '0.04em') }}>{item.label}</p>
+            <p
+              style={{
+                margin: '7px 0 0',
+                fontSize: 17,
+                fontWeight: 700,
+                color: '#2b3038',
+                ...safeType(props.lang, 1.2, '0.04em'),
+              }}
+            >
+              {item.value}
+            </p>
+          </div>
+        ))}
+      </div>
+
+      <div style={{ ...matteCard, marginTop: 14, padding: '16px 18px 14px' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'baseline',
+            justifyContent: 'space-between',
+            gap: 10,
+          }}
+        >
+          <p style={{ ...eyebrowStyle, color: '#587756', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.progressTrend}
+          </p>
+          <span
+            style={{
+              fontSize: 11,
+              color: '#7b8378',
+              textAlign: 'right',
+              ...safeType(props.lang, 1.45, '0.04em'),
+            }}
+          >
+            {copy.trendNote(props.trend.length)}
+          </span>
+        </div>
+        {props.trend.length > 0 ? (
+          <div
+            style={{
+              marginTop: 12,
+              display: 'flex',
+              alignItems: 'flex-end',
+              justifyContent: 'space-around',
+              gap: 8,
+              height: 116,
+            }}
+          >
+            {props.trend.map((point, index) => {
+              const isLatest = index === props.trend.length - 1
+              return (
+                <div
+                  key={`${point.label}-${index}`}
+                  style={{
+                    flex: '1 1 0',
+                    maxWidth: 60,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    gap: 5,
+                    height: '100%',
+                    justifyContent: 'flex-end',
+                  }}
+                >
+                  <div
+                    style={{
+                      width: '100%',
+                      height: 94,
+                      display: 'flex',
+                      alignItems: 'flex-end',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: '62%',
+                        minWidth: 16,
+                        height: `${Math.max(7, Math.min(100, point.score))}%`,
+                        borderRadius: '9px 9px 4px 4px',
+                        background: isLatest ? '#547653' : '#c3d4c1',
+                      }}
+                    />
+                  </div>
+                  <span style={{ fontSize: 9, color: '#7b8378', whiteSpace: 'nowrap' }}>
+                    {point.label}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        ) : (
+          <p
+            style={{
+              margin: '10px 0 0',
+              fontSize: 12,
+              color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.noTrend}
+          </p>
+        )}
+      </div>
+
+      <div style={{ marginTop: 18 }}>
+        <p
+          style={{
+            ...eyebrowStyle,
+            color: '#587756',
+            marginBottom: 10,
+            ...safeType(props.lang, 1.35, '0.05em'),
+          }}
+        >
+          {copy.assessedSkills}
+        </p>
+        {props.assessedSkills.length > 0 ? (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: '11px 24px',
+            }}
+          >
+            {props.assessedSkills.map((stat) => (
+              <SkillMeter
+                key={stat.skill}
+                skill={stat.skill}
+                value={stat.average}
+                lang={props.lang}
+              />
+            ))}
+          </div>
+        ) : (
+          <p
+            style={{
+              margin: 0,
+              borderRadius: 16,
+              border: '1px dashed rgba(70,76,68,0.2)',
+              padding: '12px 14px',
+              fontSize: 12,
+              color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.noSkills}
+          </p>
+        )}
+      </div>
+
+      <div
+        style={{
+          marginTop: 16,
+          display: 'grid',
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          gap: 12,
+        }}
+      >
+        <div
+          style={{
+            ...matteCard,
+            border: '1px solid rgba(111,139,99,0.28)',
+            background: 'rgba(223,233,216,0.5)',
+          }}
+        >
+          <p style={{ ...eyebrowStyle, color: '#566b50', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.keyStrengths}
+          </p>
+          {props.strengths.length > 0 ? (
+            <div style={{ marginTop: 9, display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {props.strengths.map((win) => (
+                <span
+                  key={win}
+                  style={{
+                    borderRadius: 999,
+                    border: '1px solid rgba(111,139,99,0.32)',
+                    background: 'rgba(255,255,252,0.75)',
+                    padding: props.lang === 'my' ? '5px 11px' : '4px 9px',
+                    fontSize: 11.5,
+                    color: '#3f4f3a',
+                    ...safeType(props.lang, 1.25, '0.04em'),
+                  }}
+                >
+                  {win}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p
+              style={{
+                margin: '8px 0 0',
+                fontSize: 12,
+                color: '#6a7467',
+                ...safeType(props.lang, 1.5, '0.06em'),
+              }}
+            >
+              {copy.noStrengths}
+            </p>
+          )}
+        </div>
+        <div
+          style={{
+            ...matteCard,
+            border: '1px solid rgba(181,113,95,0.26)',
+            background: 'rgba(244,228,220,0.48)',
+          }}
+        >
+          <p style={{ ...eyebrowStyle, color: '#8b4f3f', ...safeType(props.lang, 1.35, '0.05em') }}>
+            {copy.range.focusTitle}
+          </p>
+          <p
+            style={{
+              margin: '8px 0 0',
+              fontSize: 14.5,
+              fontWeight: 600,
+              color: '#3a2f2b',
+              ...safeType(props.lang, 1.4, '0.06em'),
+            }}
+          >
+            {props.target || copy.range.noFocus}
+          </p>
+        </div>
+      </div>
+
+      <div style={{ ...matteCard, marginTop: 14 }}>
+        <p style={{ ...eyebrowStyle, color: '#587756', ...safeType(props.lang, 1.35, '0.05em') }}>
+          {copy.range.sessionsTitle}
+        </p>
+        {displaySessions.length > 0 ? (
+          <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+            {displaySessions.map((session) => (
+              <div
+                key={session.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: 6,
+                  fontSize: 11.5,
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                <span style={{ fontWeight: 700, color: '#4a544a', whiteSpace: 'nowrap' }}>
+                  {session.dateLabel}
+                </span>
+                <span style={{ flex: '1 1 180px', color: '#4b534b' }}>{session.topic || '—'}</span>
+                {session.isExam ? (
+                  <span
+                    style={{
+                      borderRadius: 999,
+                      border: '1px solid rgba(177,141,75,0.35)',
+                      background: 'rgba(246,237,216,0.55)',
+                      color: '#7a602c',
+                      padding: '1px 7px',
+                      fontSize: 9.5,
+                      fontWeight: 700,
+                      ...safeType(props.lang, 1.2, '0.04em'),
+                    }}
+                  >
+                    {session.examTitle || copy.examLabel}
+                  </span>
+                ) : null}
+                <span style={{ color: '#7b8378', whiteSpace: 'nowrap' }}>
+                  {copy.daily.minutes(session.durationMin)} ·{' '}
+                  {copy.attendanceStatus[session.attendance]}
+                </span>
+              </div>
+            ))}
+            {hiddenSessions > 0 ? (
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 10.5,
+                  color: '#7b8378',
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                {copy.range.moreSessions(hiddenSessions)}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p
+            style={{
+              margin: '7px 0 0',
+              fontSize: 12,
+              color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.range.noSessions}
+          </p>
+        )}
+      </div>
+
+      <div
+        style={{
+          ...matteCard,
+          marginTop: 14,
+          border: '1px solid rgba(94,109,184,0.24)',
+          background: 'rgba(231,226,242,0.32)',
+        }}
+      >
+        <p style={{ ...eyebrowStyle, color: '#53467c', ...safeType(props.lang, 1.35, '0.05em') }}>
+          {copy.range.vocabularyTitle}
+        </p>
+        {displayWords.length > 0 ? (
+          <div style={{ marginTop: 8, display: 'grid', gap: 6 }}>
+            {displayWords.map((item, index) => (
+              <div
+                key={`${item.term}-${index}`}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: 6,
+                  fontSize: 11.5,
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                <span style={{ fontWeight: 700, color: '#3b3550' }}>{item.term}</span>
+                <span style={{ color: '#4b534b' }}>{item.meaning || '—'}</span>
+                {item.example ? (
+                  <span style={{ color: '#7b8378', fontStyle: 'italic' }}>{item.example}</span>
+                ) : null}
+              </div>
+            ))}
+            {hiddenWords > 0 ? (
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 10.5,
+                  color: '#7b8378',
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                {copy.range.moreWords(hiddenWords)}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p
+            style={{
+              margin: '7px 0 0',
+              fontSize: 12,
+              color: '#7b8378',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.range.noVocabulary}
+          </p>
+        )}
+      </div>
+
+      <div
+        style={{
+          ...matteCard,
+          marginTop: 14,
+          border: '1px solid rgba(177,141,75,0.26)',
+          background: 'rgba(246,237,216,0.34)',
+        }}
+      >
+        <p style={{ ...eyebrowStyle, color: '#7a602c', ...safeType(props.lang, 1.35, '0.05em') }}>
+          {copy.range.homeworkTitle}
+        </p>
+        {displayHomework.length > 0 ? (
+          <div style={{ marginTop: 8, display: 'grid', gap: 5 }}>
+            {displayHomework.map((item) => (
+              <div
+                key={item.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'baseline',
+                  gap: 6,
+                  fontSize: 11.5,
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                <span style={{ fontWeight: 700, color: '#4c4230', whiteSpace: 'nowrap' }}>
+                  {item.dateLabel}
+                </span>
+                <span style={{ color: '#4c4230' }}>{item.note}</span>
+              </div>
+            ))}
+            {hiddenHomework > 0 ? (
+              <p
+                style={{
+                  margin: '3px 0 0',
+                  fontSize: 10.5,
+                  color: '#7b8378',
+                  ...safeType(props.lang, 1.4, '0.04em'),
+                }}
+              >
+                {copy.range.moreHomework(hiddenHomework)}
+              </p>
+            ) : null}
+          </div>
+        ) : (
+          <p
+            style={{
+              margin: '7px 0 0',
+              fontSize: 12,
+              color: '#6a7467',
+              ...safeType(props.lang, 1.5, '0.06em'),
+            }}
+          >
+            {copy.range.noHomework}
+          </p>
+        )}
+      </div>
+
+      <SelectedSubskillsCard
+        copy={copy}
+        lang={props.lang}
+        ids={props.selectedSubskills}
+      />
+
+      <NotesAndFlags
+        copy={copy}
+        lang={props.lang}
+        includeNotes={props.includeNotes}
+        notes={props.notes}
+        includeFlags={props.includeFlags}
+        flaggedErrors={props.flaggedErrors}
+        flaggedDiagnosticIds={props.flaggedDiagnosticIds}
+        customDiagnostics={props.customDiagnostics}
+      />
+    </>
+  )
+}
+
+/** Matte-glassmorphic PNG report card (Overall Progress, Daily Session or Session Range). */
 export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function ReportCard(props, ref) {
   const copy = REPORT_COPY[props.lang]
   return (
@@ -1269,8 +1774,20 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
       <div style={{ position: 'relative' }}>
         <ReportHeader
           copy={copy}
-          title={props.variant === 'overall' ? copy.overallTitle : copy.dailyTitle}
-          badge={props.variant === 'overall' ? copy.overallBadge : copy.dailyBadge}
+          title={
+            props.variant === 'overall'
+              ? copy.overallTitle
+              : props.variant === 'daily'
+                ? copy.dailyTitle
+                : copy.rangeTitle
+          }
+          badge={
+            props.variant === 'overall'
+              ? copy.overallBadge
+              : props.variant === 'daily'
+                ? copy.dailyBadge
+                : copy.rangeBadge
+          }
           lang={props.lang}
           dateLabel={
             props.variant === 'overall'
@@ -1287,8 +1804,10 @@ export const ReportCard = forwardRef<HTMLDivElement, ReportCardProps>(function R
         />
         {props.variant === 'overall' ? (
           <OverallBody {...props} />
-        ) : (
+        ) : props.variant === 'daily' ? (
           <DailyBody {...props} />
+        ) : (
+          <RangeBody {...props} />
         )}
         <CardFooter
           copy={copy}

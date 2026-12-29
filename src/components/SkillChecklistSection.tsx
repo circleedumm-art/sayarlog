@@ -23,8 +23,8 @@ import {
   type SubskillDraftItem,
 } from '../data/subskillChecklists'
 import { getAssessmentSubskill, type CambridgeFocus } from '../lib/assessmentChecklist'
-import { FEATURE_COPY } from '../lib/i18n'
-import { MY_COPY } from '../lib/copy/my'
+import { FEATURE_COPY, skillLabel } from '../lib/i18n'
+import { MY_COPY, formatFlaggedDiagnosticRecapMy } from '../lib/copy/my'
 import { skillStyle } from '../data/skills'
 import { usePreferences } from '../lib/preferences'
 import { classNames } from '../lib/utils'
@@ -46,6 +46,25 @@ export interface CustomDiagnosticDraft {
   labelMy?: string
 }
 
+export interface ReflectionInsertionMeta {
+  /** Kind of checklist item being inserted (e.g. "diagnostic"). */
+  kind: string
+  /** Stable id of the checklist item, used to dedupe re-insertions. */
+  id: string
+}
+
+function flaggedRecapPhrase(labelEn: string): string {
+  const trimmed = labelEn.replace(/\s+/g, ' ').trim()
+  const remainder = trimmed.replace(/^(?:can['’]?t|can|able to)\s+/i, '').trim()
+  if (!remainder) return trimmed
+  // Lowercase only the ordinary first word; keep acronyms and proper nouns.
+  const firstWord = remainder.split(/\s+/)[0] ?? ''
+  if (/^[A-Z][a-z]/.test(firstWord)) {
+    return remainder.charAt(0).toLowerCase() + remainder.slice(1)
+  }
+  return remainder
+}
+
 interface SkillChecklistSectionProps {
   skill: Skill
   band: SubskillBand
@@ -62,7 +81,7 @@ interface SkillChecklistSectionProps {
   onToggleDiagnosticCheck?: (id: string) => void
   onToggleDiagnosticFlag?: (id: string) => void
   /** Append a Can-Do line to the session reflection notes */
-  onAddReflection?: (text: string) => void
+  onAddReflection?: (text: string, meta?: ReflectionInsertionMeta) => void
   /** Teacher-authored Tier 3 Can-Do checks, including paused/deleted tombstones */
   customDiagnostics?: CustomDiagnosticCheck[]
   onAddCustomDiagnostic?: (input: CustomDiagnosticDraft) => Promise<unknown> | unknown
@@ -80,7 +99,7 @@ interface DiagnosticsPanelProps {
   flaggedDiagnosticIds: string[]
   onToggleDiagnosticCheck?: (id: string) => void
   onToggleDiagnosticFlag?: (id: string) => void
-  onAddReflection?: (text: string) => void
+  onAddReflection?: (text: string, meta?: ReflectionInsertionMeta) => void
   customDiagnostics: CustomDiagnosticCheck[]
   onAddCustomDiagnostic?: (input: CustomDiagnosticDraft) => Promise<unknown> | unknown
   onUpdateCustomDiagnostic?: (
@@ -150,10 +169,14 @@ function SubskillDiagnosticsPanel({
   const canManageCustom = Boolean(onAddCustomDiagnostic)
   const needToImproveLabel = FEATURE_COPY.en.needToImprove
   const needToImproveMy = MY_COPY.features.needToImprove
-  const recapLine = (row: DiagnosticRow) =>
-    flaggedDiagnosticIds.includes(row.id)
-      ? `• ${row.labelEn} (${FOCUS_LABELS[row.focus]}) — ${needToImproveLabel} · ${needToImproveMy}`
-      : `• ${row.labelEn}`
+  const recapLine = (row: DiagnosticRow) => {
+    if (!flaggedDiagnosticIds.includes(row.id)) return `• ${row.labelEn}`
+    const phrase = flaggedRecapPhrase(row.labelEn)
+    return `• ${FEATURE_COPY.en.flaggedRecap(
+      phrase,
+      skillLabel(skill, 'en'),
+    )} · ${formatFlaggedDiagnosticRecapMy(phrase, skillLabel(skill, 'my'))}`
+  }
 
   const run = async (task: () => Promise<unknown> | unknown, onSuccess?: () => void) => {
     if (busy) return
@@ -410,7 +433,9 @@ function SubskillDiagnosticsPanel({
                       ? `Add this ${needToImproveLabel} observation to the session recap`
                       : 'Add this Can-Do statement to the session recap'
                   }
-                  onClick={() => onAddReflection(recapLine(row))}
+                  onClick={() =>
+                    onAddReflection(recapLine(row), { kind: 'diagnostic', id: row.id })
+                  }
                   className={classNames(
                     'inline-flex h-6 w-6 items-center justify-center rounded-full border bg-glass transition-colors duration-150',
                     isFlagged
@@ -526,7 +551,11 @@ function SubskillDiagnosticsPanel({
                 {flagged.length > 0 && onAddReflection ? (
                   <button
                     type="button"
-                    onClick={() => onAddReflection(flagged.map(recapLine).join('\n'))}
+                    onClick={() =>
+                      flagged.forEach((row) =>
+                        onAddReflection(recapLine(row), { kind: 'diagnostic', id: row.id }),
+                      )
+                    }
                     className="inline-flex items-center gap-1 rounded-full border border-line bg-input px-2 py-0.5 text-[10.5px] font-medium text-ink-soft transition-colors hover:border-sage hover:text-sage-strong"
                   >
                     <Plus size={10} aria-hidden="true" />

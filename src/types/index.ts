@@ -137,6 +137,13 @@ export interface HomeworkRecord {
   linkedSkill?: Skill
   /** Pinned for a quick revisit in the next class */
   pinnedForNextClass?: boolean
+  /** Session whose homework note created this tracking item */
+  sourceSessionId?: string
+  /** Session in which this item's previous-homework feedback was recorded */
+  reviewedInSessionId?: string
+  /** Tombstone flag used when a session-linked note is cleared */
+  deleted?: boolean
+  deletedAt?: string
   createdAt: string
   updatedAt?: string
 }
@@ -324,86 +331,36 @@ export interface PreviousHomeworkFeedback {
   comment?: string
 }
 
-/* --------------------------- knowledge banks ----------------------------- */
+/* ----------------------------- vocabulary bank --------------------------- */
 
-export const LEXICAL_ENTRY_KINDS = [
-  'vocabulary',
-  'phrasal-verb',
-  'collocation',
-  'idiom',
-] as const
-export type LexicalEntryKind = (typeof LEXICAL_ENTRY_KINDS)[number]
+/** One vocabulary item taught in a session (term + meaning + optional example). */
+export interface SessionVocabItem {
+  term: string
+  meaning: string
+  example?: string
+}
 
-export const PRONUNCIATION_ENTRY_KINDS = [
-  'phoneme',
-  'minimal-pair',
-  'stress',
-  'linking',
-] as const
-export type PronunciationEntryKind = (typeof PRONUNCIATION_ENTRY_KINDS)[number]
-
-export const GRAMMAR_PARTS_OF_SPEECH = [
-  'Noun',
-  'Pronoun',
-  'Verb',
-  'Adjective',
-  'Adverb',
-  'Preposition',
-  'Conjunction',
-  'Interjection',
-] as const
-export type GrammarPartOfSpeech = (typeof GRAMMAR_PARTS_OF_SPEECH)[number]
-
-export type KnowledgeBankKind = 'lexical' | 'pronunciation' | 'grammar'
-
-interface BankEntryBase {
+/**
+ * Combined teacher vocabulary entry stored under `users/{uid}/vocabBank`.
+ * `normalizedKey` is the dedupe key (trimmed, collapsed, lowercased term);
+ * `studentIds` tracks which learners have been taught the item.
+ */
+export interface VocabEntry extends SessionVocabItem {
   id: string
-  cefr: CEFRLevel
-  notes?: string
+  normalizedKey: string
+  studentIds: string[]
+  sessionIds?: string[]
   /** Tombstone — kept so deletions sync safely across devices */
   deleted?: boolean
-  /** Built-in curated references are not stored in Firestore */
-  builtIn?: boolean
   createdAt?: string
   updatedAt?: string
   ownerId?: string
 }
 
-export interface LexicalBankEntry extends BankEntryBase {
-  bank: 'lexical'
-  kind: LexicalEntryKind
-  term: string
-  meaning: string
-  example?: string
-  skill?: Skill
+export type VocabEntryInput = SessionVocabItem & {
+  studentIds?: string[]
+  sessionIds?: string[]
 }
-
-export interface PronunciationBankEntry extends BankEntryBase {
-  bank: 'pronunciation'
-  kind: PronunciationEntryKind
-  title: string
-  targetSound: string
-  minimalPairs?: string[]
-  examplePhrases?: string[]
-}
-
-export interface GrammarBankEntry extends BankEntryBase {
-  bank: 'grammar'
-  pos: GrammarPartOfSpeech
-  title: string
-  explanation: string
-  examples: string[]
-}
-
-export type BankEntry = LexicalBankEntry | PronunciationBankEntry | GrammarBankEntry
-
-export type BankEntryDraft =
-  | Omit<LexicalBankEntry, 'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'>
-  | Omit<
-      PronunciationBankEntry,
-      'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'
-    >
-  | Omit<GrammarBankEntry, 'id' | 'createdAt' | 'updatedAt' | 'ownerId' | 'deleted' | 'builtIn'>
 
 /** Optional playful one-tap teacher vibe stamp from post-class reflection. */
 export type VibeStamp =
@@ -475,6 +432,12 @@ export interface SessionLog {
   /** Quick per-skill notes captured inside the single-entry logger */
   skillNotes?: Partial<Record<Skill, string>>
   homeworkNote?: string
+  /** Homework tracker item kept in sync with `homeworkNote` */
+  linkedHomeworkId?: string
+  /** True when this session was an exam / assessment session */
+  isExam?: boolean
+  /** Optional exam title for exam sessions */
+  examTitle?: string
   nextClassCue?: string
   /** L1 interference / error tags flagged by the teacher (internal by default) */
   flaggedErrors?: string[]
@@ -486,6 +449,8 @@ export interface SessionLog {
   emotion?: SessionEmotion
   /** Grade/comment on the learner's previous-session homework */
   previousHomeworkFeedback?: PreviousHomeworkFeedback[]
+  /** Vocabulary taught in this session (also merged into the combined bank) */
+  vocabulary?: SessionVocabItem[]
   /** Legacy post-class reflection deck (kept for older records) */
   reflection?: SessionReflection
   createdAt: string

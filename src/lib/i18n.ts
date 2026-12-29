@@ -1,11 +1,8 @@
 import type {
   AttendanceStatus,
   CustomDiagnosticCheck,
-  GrammarPartOfSpeech,
   HomeworkOutcome,
   HomeworkStatus,
-  LexicalEntryKind,
-  PronunciationEntryKind,
   SessionEmotion,
   Skill,
   SubskillCheck,
@@ -244,8 +241,10 @@ export interface ReportCopy {
   brandSubtitle: string
   overallTitle: string
   dailyTitle: string
+  rangeTitle: string
   overallBadge: string
   dailyBadge: string
+  rangeBadge: string
   preparedBy: string
   updatedOn: string
   levelLabel: string
@@ -263,6 +262,31 @@ export interface ReportCopy {
   noStrengths: string
   targetTitle: string
   targetFallback: string
+  range: {
+    fromLabel: string
+    toLabel: string
+    empty: string
+    autoOrder: string
+    sessionsInRange: string
+    durationLabel: string
+    dateRangeNote: (from: string, to: string) => string
+    sessionsTitle: string
+    dateColumn: string
+    noSessions: string
+    moreSessions: (count: number) => string
+    vocabularyTitle: string
+    noVocabulary: string
+    moreWords: (count: number) => string
+    homeworkTitle: string
+    noHomework: string
+    moreHomework: (count: number) => string
+    focusTitle: string
+    noFocus: string
+    exportPdf: string
+    exportPdfError: string
+    pdfOpened: string
+    exporting: string
+  }
   daily: {
     duration: string
     minutes: (count: number) => string
@@ -294,6 +318,7 @@ export interface ReportCopy {
   noSelectedSubskills: string
   flaggedDiagnosticsTitle: string
   noFlaggedDiagnostics: string
+  examLabel: string
   focusLabels: Record<CambridgeFocus, string>
   footerLeft: string
   footerNotesIncluded: string
@@ -305,6 +330,9 @@ export interface ReportCopy {
   caption: {
     progressHeading: string
     dailyHeading: string
+    rangeHeading: string
+    period: string
+    sessions: string
     levelLine: (level: string, target: string) => string
     strengths: string
     target: string
@@ -327,8 +355,10 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     brandSubtitle: 'Learning report',
     overallTitle: 'Overall Progress',
     dailyTitle: 'Daily Session Report',
+    rangeTitle: 'Session Range Report',
     overallBadge: 'Progress card',
     dailyBadge: 'Session card',
+    rangeBadge: 'Range card',
     preparedBy: 'Prepared by',
     updatedOn: 'Updated',
     levelLabel: 'Level',
@@ -349,6 +379,35 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     noStrengths: 'No green ratings yet — strengths will appear as sessions build up.',
     targetTitle: 'Target',
     targetFallback: 'Keep building the current focus skills.',
+    range: {
+      fromLabel: 'From session',
+      toLabel: 'To session',
+      empty: 'No sessions logged yet — log a session to build a range report.',
+      autoOrder: 'Sessions are ordered oldest to newest automatically.',
+      sessionsInRange: 'Sessions in range',
+      durationLabel: 'Total duration',
+      dateRangeNote: (from, to) => `${from} → ${to}`,
+      sessionsTitle: 'Sessions in this range',
+      dateColumn: 'Date',
+      noSessions: 'No sessions in this range.',
+      moreSessions: (count) =>
+        `+${count} more session${count === 1 ? '' : 's'} in the full PDF export`,
+      vocabularyTitle: 'Vocabulary taught',
+      noVocabulary: 'No vocabulary recorded in this range.',
+      moreWords: (count) =>
+        `+${count} more word${count === 1 ? '' : 's'} in the full PDF export`,
+      homeworkTitle: 'Homework set in this range',
+      noHomework: 'No homework noted in this range.',
+      moreHomework: (count) =>
+        `+${count} more homework note${count === 1 ? '' : 's'} in the full PDF export`,
+      focusTitle: 'Next focus',
+      noFocus: 'Keep building the current focus skills.',
+      exportPdf: 'Download PDF',
+      exportPdfError:
+        'Could not open the PDF print view. Please allow pop-ups and try again.',
+      pdfOpened: 'PDF print view opened — choose “Save as PDF”.',
+      exporting: 'Preparing PDF…',
+    },
     daily: {
       duration: 'Duration',
       minutes: (count) => `${count} min`,
@@ -390,6 +449,7 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     noSelectedSubskills: 'No sub-skills selected yet.',
     flaggedDiagnosticsTitle: 'Flagged diagnostic checks',
     noFlaggedDiagnostics: 'No flagged diagnostic checks.',
+    examLabel: 'Exam',
     focusLabels: {
       communicative: 'Communicative',
       discourse: 'Discourse',
@@ -406,6 +466,9 @@ export const REPORT_COPY: Record<ShareLang, ReportCopy> = {
     caption: {
       progressHeading: 'Progress report',
       dailyHeading: 'Daily session report',
+      rangeHeading: 'Session range report',
+      period: 'Period',
+      sessions: 'Sessions',
       levelLine: (level, target) => `Level ${level} → target ${target}`,
       strengths: 'Key strengths',
       target: 'Target',
@@ -451,6 +514,8 @@ export interface FeatureCopy {
     labels: Record<SessionEmotion, string>
   }
   needToImprove: string
+  /** Wording for a flagged Tier 3 Can-Do check added to session notes. */
+  flaggedRecap: (phrase: string, skillLabel: string) => string
   homework: {
     title: string
     hint: string
@@ -484,6 +549,11 @@ export interface FeatureCopy {
     studentOverride: string
     useGroupDefault: string
     sinceLabel: string
+    examSession: string
+    examSessionHint: string
+    examTitleLabel: string
+    examTitlePlaceholder: string
+    examBadge: string
   }
   topics: {
     title: string
@@ -506,51 +576,55 @@ export interface FeatureCopy {
     inserted: string
     noSuggestions: string
   }
-  banks: {
+  vocabulary: {
     title: string
     subtitle: string
-    pickerTitle: string
-    lexical: string
-    pronunciation: string
-    grammar: string
-    addEntry: string
-    editEntry: string
-    deleteEntry: string
-    saveEntry: string
-    saving: string
-    saved: string
-    saveError: string
-    cancel: string
-    filterAll: string
-    filterCefr: string
-    filterKind: string
-    filterSkill: string
-    filterPos: string
-    builtIn: string
-    custom: string
-    empty: string
-    searchPlaceholder: string
-    builtInNote: string
-    deleteConfirm: string
-    entryCount: (count: number) => string
-    fields: {
-      cefr: string
-      kind: string
-      term: string
-      meaning: string
-      example: string
-      skill: string
-      title: string
-      targetSound: string
-      minimalPairs: string
-      examplePhrases: string
-      pos: string
-      explanation: string
-      examples: string
-      notes: string
+    composerTitle: string
+    composerHint: string
+    placeholder: string
+    termPlaceholder: string
+    meaningPlaceholder: string
+    examplePlaceholder: string
+    addItem: string
+    removeItem: string
+    suggestionsTitle: string
+    suggestionsHint: string
+    noSuggestions: string
+    alreadyTaughtOthers: string
+    taughtTo: string
+    noStudents: string
+    detachStudent: string
+    attachToStudent: string
+    savedNote: string
+    manager: {
+      addEntry: string
+      editEntry: string
+      deleteEntry: string
+      saveEntry: string
+      saving: string
+      saved: string
+      saveError: string
+      cancel: string
+      searchPlaceholder: string
+      filterStudent: string
+      filterAllStudents: string
+      empty: string
+      deleteConfirm: string
+      entryCount: (count: number) => string
+      exportPng: string
+      exportPdf: string
+      exportError: string
+      exporting: string
+      exportTitle: string
+      exportedOn: string
+      detachStudent: string
+      sessionCount: (count: number) => string
+      fields: {
+        term: string
+        meaning: string
+        example: string
+      }
     }
-    kinds: Record<LexicalEntryKind | PronunciationEntryKind, string>
-    partsOfSpeech: Record<GrammarPartOfSpeech, string>
   }
 }
 
@@ -586,6 +660,7 @@ export const FEATURE_COPY: Record<ShareLang, FeatureCopy> = {
       },
     },
     needToImprove: 'Need to improve',
+    flaggedRecap: (phrase, label) => `Need to improve the ability to ${phrase} (${label})`,
     homework: {
       title: 'Previous homework feedback',
       hint: 'Grade or comment on homework assigned in the previous session.',
@@ -623,6 +698,11 @@ export const FEATURE_COPY: Record<ShareLang, FeatureCopy> = {
       studentOverride: 'Student override',
       useGroupDefault: 'Use group default',
       sinceLabel: 'Since last exam',
+      examSession: 'Exam session',
+      examSessionHint: 'Mark this session as an exam — it resets the exam cadence counter.',
+      examTitleLabel: 'Exam title',
+      examTitlePlaceholder: 'e.g. Mid-term mock test',
+      examBadge: 'Exam',
     },
     topics: {
       title: 'Lesson topics',
@@ -645,68 +725,54 @@ export const FEATURE_COPY: Record<ShareLang, FeatureCopy> = {
       inserted: 'Inserted',
       noSuggestions: 'No suggested activities for this level yet.',
     },
-    banks: {
-      title: 'Knowledge banks',
-      subtitle: 'Browse, insert and manage vocabulary, pronunciation and grammar references.',
-      pickerTitle: 'Pick from knowledge bank',
-      lexical: 'Lexical bank',
-      pronunciation: 'Pronunciation bank',
-      grammar: 'Grammar bank',
-      addEntry: 'Add entry',
-      editEntry: 'Edit',
-      deleteEntry: 'Delete',
-      saveEntry: 'Save entry',
-      saving: 'Saving…',
-      saved: 'Saved',
-      saveError: 'Could not save this entry.',
-      cancel: 'Cancel',
-      filterAll: 'All',
-      filterCefr: 'CEFR',
-      filterKind: 'Kind',
-      filterSkill: 'Skill',
-      filterPos: 'Part of speech',
-      builtIn: 'Built-in reference',
-      custom: 'Teacher entry',
-      empty: 'No matching references found.',
-      searchPlaceholder: 'Search references…',
-      builtInNote: 'Built-in references are read-only — add your own entries for custom notes.',
-      deleteConfirm: 'Delete this entry?',
-      entryCount: (count) => `${count} entr${count === 1 ? 'y' : 'ies'}`,
-      fields: {
-        cefr: 'CEFR level',
-        kind: 'Kind',
-        term: 'Word / phrase',
-        meaning: 'Meaning',
-        example: 'Example sentence',
-        skill: 'Skill',
-        title: 'Title',
-        targetSound: 'Target sound / feature',
-        minimalPairs: 'Minimal pairs (comma separated)',
-        examplePhrases: 'Example phrases (comma separated)',
-        pos: 'Part of speech',
-        explanation: 'Explanation',
-        examples: 'Examples (comma separated)',
-        notes: 'Notes',
-      },
-      kinds: {
-        vocabulary: 'Vocabulary',
-        'phrasal-verb': 'Phrasal verb',
-        collocation: 'Collocation',
-        idiom: 'Idiom',
-        phoneme: 'Phoneme',
-        'minimal-pair': 'Minimal pair',
-        stress: 'Stress',
-        linking: 'Linking',
-      },
-      partsOfSpeech: {
-        Noun: 'Noun',
-        Pronoun: 'Pronoun',
-        Verb: 'Verb',
-        Adjective: 'Adjective',
-        Adverb: 'Adverb',
-        Preposition: 'Preposition',
-        Conjunction: 'Conjunction',
-        Interjection: 'Interjection',
+    vocabulary: {
+      title: 'Vocabulary bank',
+      subtitle: 'Every word and phrase you teach, combined across students and synced to your account.',
+      composerTitle: 'Vocabulary taught',
+      composerHint: 'Type a word and meaning — past entries autocomplete automatically.',
+      placeholder: 'e.g. resilient = able to recover quickly',
+      termPlaceholder: 'Word / phrase',
+      meaningPlaceholder: 'Meaning',
+      examplePlaceholder: 'Example sentence (optional)',
+      addItem: 'Add word',
+      removeItem: 'Remove',
+      suggestionsTitle: 'From your vocabulary bank',
+      suggestionsHint: 'Autocomplete from words you already taught',
+      noSuggestions: 'No matching words in your bank yet.',
+      alreadyTaughtOthers: 'Already taught to other students',
+      taughtTo: 'Taught to',
+      noStudents: 'Not attached to a student yet',
+      detachStudent: 'Detach',
+      attachToStudent: 'Attach to this student',
+      savedNote: 'Vocabulary is added to the combined bank when you save the session.',
+      manager: {
+        addEntry: 'Add word',
+        editEntry: 'Edit',
+        deleteEntry: 'Delete',
+        saveEntry: 'Save word',
+        saving: 'Saving…',
+        saved: 'Saved',
+        saveError: 'Could not save this word.',
+        cancel: 'Cancel',
+        searchPlaceholder: 'Search words, meanings or examples…',
+        filterStudent: 'Student',
+        filterAllStudents: 'All students',
+        empty: 'No matching words found.',
+        deleteConfirm: 'Delete this word from the bank?',
+        entryCount: (count) => `${count} word${count === 1 ? '' : 's'}`,
+        exportPng: 'Export PNG',
+        exportPdf: 'Export PDF',
+        exportError: 'Could not export the vocabulary bank.',
+        exporting: 'Exporting…',
+        exportTitle: 'Vocabulary Bank',
+        exportedOn: 'Exported',
+        detachStudent: 'Detach',
+        sessionCount: (count) => `${count} session${count === 1 ? '' : 's'}`,
+        fields: {
+          term: 'Word / phrase',
+          meaning: 'Meaning',
+          example: 'Example sentence',
+        },
       },
     },
   },

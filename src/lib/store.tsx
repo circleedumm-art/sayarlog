@@ -27,29 +27,22 @@ import {
   type QuerySnapshot,
 } from 'firebase/firestore'
 import {
-  CEFR_LEVELS,
   DEFAULT_SCHOOL_TAG,
-  GRAMMAR_PARTS_OF_SPEECH,
-  LEXICAL_ENTRY_KINDS,
-  PRONUNCIATION_ENTRY_KINDS,
   SKILLS,
-  type BankEntry,
-  type BankEntryDraft,
   type ColorMode,
   type CustomDiagnosticCheck,
   type ExamRecord,
-  type GrammarBankEntry,
   type HomeworkRecord,
-  type KnowledgeBankKind,
-  type LexicalBankEntry,
   type NewSessionInput,
   type NewStudentInput,
-  type PronunciationBankEntry,
   type School,
   type SessionLog,
+  type SessionVocabItem,
   type Skill,
   type Student,
   type ThemeId,
+  type VocabEntry,
+  type VocabEntryInput,
 } from '../types'
 import { createSeedData } from '../data/seed'
 import { MY_COPY } from './copy/my'
@@ -74,11 +67,13 @@ import {
 } from './firebase'
 import { migrateData, type MigratableData } from './migrate'
 import { compact, newId, todayInputValue } from './utils'
+import { dedupeVocabEntries, normalizeVocabKey } from './vocab'
 import { isAttendanceOnly, sortSessionsDesc } from './progress'
 import {
   filterTombstonedItems,
   mergeTimestampedItems,
   mergeTombstonedItems,
+  mergeTombstones,
   mergeVersionedRecords,
   nextIsoTimestamp,
 } from './syncMerge'
@@ -159,9 +154,7 @@ interface LocalData {
   students: Student[]
   sessions: SessionLog[]
   customDiagnostics: CustomDiagnosticCheck[]
-  lexicalBank: LexicalBankEntry[]
-  pronunciationBank: PronunciationBankEntry[]
-  grammarBank: GrammarBankEntry[]
+  vocabBank: VocabEntry[]
 }
 
 
@@ -217,36 +210,54 @@ function normalizeCustomDiagnostics(value: unknown): CustomDiagnosticCheck[] {
   return records
 }
 
-function parseStringArray(value: unknown, limit = 30): string[] | undefined {
-  if (!Array.isArray(value)) return undefined
-  const items = value
-    .map((entry) => (typeof entry === 'string' ? entry.trim().slice(0, 240) : ''))
-    .filter(Boolean)
-    .slice(0, limit)
-  return items.length > 0 ? items : undefined
-}
-
-function normalizeBankEntries(value: unknown, bank: KnowledgeBankKind): BankEntry[] {
+function normalizeVocabEntries(value: unknown): VocabEntry[] {
   if (!Array.isArray(value)) return []
   const seen = new Set<string>()
-  const records: BankEntry[] = []
+  const records: VocabEntry[] = []
   value.forEach((raw) => {
     if (!raw || typeof raw !== 'object') return
     const entry = raw as Record<string, unknown>
     const id = typeof entry.id === 'string' ? entry.id.trim() : ''
-    if (!id || seen.has(id)) return
-    const cefr =
-      typeof entry.cefr === 'string' && (CEFR_LEVELS as readonly string[]).includes(entry.cefr)
-        ? (entry.cefr as LexicalBankEntry['cefr'])
-        : 'A1.1'
-    const base = {
+    const term =
+      typeof entry.term === 'string'
+        ? entry.term.replace(/\s+/g, ' ').trim().slice(0, 240)
+        : ''
+    const meaning = typeof entry.meaning === 'string' ? entry.meaning.trim().slice(0, 600) : ''
+    if (!id || seen.has(id) || !term) return
+    seen.add(id)
+    const normalizedKey =
+      typeof entry.normalizedKey === 'string' && entry.normalizedKey.trim()
+        ? entry.normalizedKey.trim()
+        : normalizeVocabKey(term)
+    const studentIds = Array.isArray(entry.studentIds)
+      ? [
+          ...new Set(
+            entry.studentIds
+              .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+              .map((item) => item.trim()),
+          ),
+        ]
+      : []
+    const sessionIds = Array.isArray(entry.sessionIds)
+      ? [
+          ...new Set(
+            entry.sessionIds
+              .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+              .map((item) => item.trim()),
+          ),
+        ]
+      : []
+    records.push({
       id,
-      cefr,
-      ...(typeof entry.notes === 'string' && entry.notes.trim()
-        ? { notes: entry.notes.trim().slice(0, 1200) }
+      term,
+      meaning,
+      normalizedKey,
+      studentIds,
+      ...(sessionIds.length > 0 ? { sessionIds } : {}),
+      ...(typeof entry.example === 'string' && entry.example.trim()
+        ? { example: entry.example.trim().slice(0, 600) }
         : {}),
       ...(entry.deleted === true ? { deleted: true } : {}),
-      ...(entry.builtIn === true ? { builtIn: true } : {}),
       ...(typeof entry.createdAt === 'string' && entry.createdAt
         ? { createdAt: entry.createdAt }
         : {}),
@@ -256,84 +267,19 @@ function normalizeBankEntries(value: unknown, bank: KnowledgeBankKind): BankEntr
       ...(typeof entry.ownerId === 'string' && entry.ownerId
         ? { ownerId: entry.ownerId }
         : {}),
-    }
-    if (bank === 'lexical') {
-      const term = typeof entry.term === 'string' ? entry.term.trim().slice(0, 240) : ''
-      const meaning = typeof entry.meaning === 'string' ? entry.meaning.trim().slice(0, 600) : ''
-      if (!term || !meaning) return
-      seen.add(id)
-      records.push({
-        ...base,
-        bank: 'lexical',
-        kind: (LEXICAL_ENTRY_KINDS as readonly string[]).includes(entry.kind as string)
-          ? (entry.kind as LexicalBankEntry['kind'])
-          : 'vocabulary',
-        term,
-        meaning,
-        ...(typeof entry.example === 'string' && entry.example.trim()
-          ? { example: entry.example.trim().slice(0, 600) }
-          : {}),
-        ...(typeof entry.skill === 'string' && SKILLS.includes(entry.skill as Skill)
-          ? { skill: entry.skill as Skill }
-          : {}),
-      } satisfies LexicalBankEntry)
-      return
-    }
-    if (bank === 'pronunciation') {
-      const title = typeof entry.title === 'string' ? entry.title.trim().slice(0, 240) : ''
-      const targetSound =
-        typeof entry.targetSound === 'string' ? entry.targetSound.trim().slice(0, 240) : ''
-      if (!title || !targetSound) return
-      seen.add(id)
-      const minimalPairs = parseStringArray(entry.minimalPairs)
-      const examplePhrases = parseStringArray(entry.examplePhrases)
-      records.push({
-        ...base,
-        bank: 'pronunciation',
-        kind: (PRONUNCIATION_ENTRY_KINDS as readonly string[]).includes(entry.kind as string)
-          ? (entry.kind as PronunciationBankEntry['kind'])
-          : 'phoneme',
-        title,
-        targetSound,
-        ...(minimalPairs ? { minimalPairs } : {}),
-        ...(examplePhrases ? { examplePhrases } : {}),
-      } satisfies PronunciationBankEntry)
-      return
-    }
-    const title = typeof entry.title === 'string' ? entry.title.trim().slice(0, 240) : ''
-    const explanation =
-      typeof entry.explanation === 'string' ? entry.explanation.trim().slice(0, 1200) : ''
-    if (!title || !explanation) return
-    const examples = parseStringArray(entry.examples) ?? []
-    seen.add(id)
-    records.push({
-      ...base,
-      bank: 'grammar',
-      pos: (GRAMMAR_PARTS_OF_SPEECH as readonly string[]).includes(entry.pos as string)
-        ? (entry.pos as GrammarBankEntry['pos'])
-        : 'Noun',
-      title,
-      explanation,
-      examples,
-    } satisfies GrammarBankEntry)
+    })
   })
   return records
 }
 
 function parseRawLocal(): Partial<
-  Record<
-    keyof MigratableData | 'customDiagnostics' | 'lexicalBank' | 'pronunciationBank' | 'grammarBank',
-    unknown
-  >
+  Record<keyof MigratableData | 'customDiagnostics' | 'vocabBank', unknown>
 > | null {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY)
     if (!raw) return null
     const parsed = JSON.parse(raw) as Partial<
-      Record<
-        keyof MigratableData | 'customDiagnostics' | 'lexicalBank' | 'pronunciationBank' | 'grammarBank',
-        unknown
-      >
+      Record<keyof MigratableData | 'customDiagnostics' | 'vocabBank', unknown>
     > | null
     return parsed && typeof parsed === 'object' ? parsed : null
   } catch (error) {
@@ -360,23 +306,24 @@ function loadStoredGuestData(): LocalData | null {
     return {
       ...migrated,
       customDiagnostics: normalizeCustomDiagnostics(parsed.customDiagnostics),
-      lexicalBank: normalizeBankEntries(parsed.lexicalBank, 'lexical') as LexicalBankEntry[],
-      pronunciationBank: normalizeBankEntries(
-        parsed.pronunciationBank,
-        'pronunciation',
-      ) as PronunciationBankEntry[],
-      grammarBank: normalizeBankEntries(parsed.grammarBank, 'grammar') as GrammarBankEntry[],
+      vocabBank: normalizeVocabEntries(parsed.vocabBank),
     }
   }
   return null
 }
 
-function emptyBanks(): Pick<LocalData, 'lexicalBank' | 'pronunciationBank' | 'grammarBank'> {
-  return { lexicalBank: [], pronunciationBank: [], grammarBank: [] }
+function emptyVocabBank(): Pick<LocalData, 'vocabBank'> {
+  return { vocabBank: [] }
 }
 
 function loadLocalData(): LocalData {
-  return loadStoredGuestData() ?? { ...createSeedData(), customDiagnostics: [], ...emptyBanks() }
+  return (
+    loadStoredGuestData() ?? {
+      ...createSeedData(),
+      customDiagnostics: [],
+      ...emptyVocabBank(),
+    }
+  )
 }
 
 function hasStoredGuestData(): boolean {
@@ -397,9 +344,7 @@ function saveGuestData(data: LocalData): void {
         students: data.students,
         sessions: data.sessions,
         customDiagnostics: data.customDiagnostics,
-        lexicalBank: data.lexicalBank,
-        pronunciationBank: data.pronunciationBank,
-        grammarBank: data.grammarBank,
+        vocabBank: data.vocabBank,
       }),
     )
   } catch (error) {
@@ -515,7 +460,7 @@ function dataFromMigratable(raw: MigratableData): LocalData {
     students: normalized.students.map(reconcileStudentTombstones),
     sessions: normalized.sessions,
     customDiagnostics: [],
-    ...emptyBanks(),
+    ...emptyVocabBank(),
   }
 }
 
@@ -532,8 +477,8 @@ function mergeStudents(localStudents: Student[], cloudStudents: Student[]): Stud
     const cloudVersion = cloud.updatedAt || cloud.createdAt || ''
     const base = cloudVersion >= localVersion ? cloud : local
     const homework = mergeTombstonedItems<HomeworkRecord>(
-      local.homework,
-      cloud.homework,
+      local.homework?.filter((item) => item.deleted !== true),
+      cloud.homework?.filter((item) => item.deleted !== true),
       local.homeworkTombstones,
       cloud.homeworkTombstones,
     )
@@ -572,12 +517,7 @@ function mergeLocalAndCloud(local: LocalData, cloud: LocalData): LocalData {
       local.customDiagnostics,
       cloud.customDiagnostics,
     ),
-    lexicalBank: mergeVersionedRecords<LexicalBankEntry>(local.lexicalBank, cloud.lexicalBank),
-    pronunciationBank: mergeVersionedRecords<PronunciationBankEntry>(
-      local.pronunciationBank,
-      cloud.pronunciationBank,
-    ),
-    grammarBank: mergeVersionedRecords<GrammarBankEntry>(local.grammarBank, cloud.grammarBank),
+    vocabBank: mergeVersionedRecords<VocabEntry>(local.vocabBank, cloud.vocabBank),
   }
 }
 
@@ -634,22 +574,22 @@ async function uploadDataToCloud(
     })
   }
 
-  for (const bank of ['lexicalBank', 'pronunciationBank', 'grammarBank'] as const) {
-    const records = data[bank] as unknown as Array<{ id: string } & Record<string, unknown>>
-    const keep = new Set(records.map((record) => record.id))
-    for (const id of deleteCandidates[bank] ?? []) {
-      if (!keep.has(id)) {
-        ops.push({ kind: 'delete', ref: doc(fb.db, 'users', uid, bank, id) })
-      }
-    }
-    for (const record of records) {
-      const { id, ...rest } = record
+  const keepVocab = new Set(data.vocabBank.map((record) => record.id))
+  for (const id of deleteCandidates.vocabBank ?? []) {
+    if (!keepVocab.has(id)) {
       ops.push({
-        kind: 'set',
-        ref: doc(fb.db, 'users', uid, bank, id),
-        data: { ...compact(rest), ownerId: uid },
+        kind: 'delete',
+        ref: doc(fb.db, 'users', uid, 'vocabBank', id),
       })
     }
+  }
+  for (const record of data.vocabBank) {
+    const { id, ...rest } = record
+    ops.push({
+      kind: 'set',
+      ref: doc(fb.db, 'users', uid, 'vocabBank', id),
+      data: { ...compact(rest), ownerId: uid },
+    })
   }
 
   for (let index = 0; index < ops.length; index += 400) {
@@ -668,9 +608,7 @@ function idsForCollections(data: LocalData): Record<string, string[]> {
     students: data.students.map((student) => student.id),
     sessions: data.sessions.map((session) => session.id),
     customDiagnostics: data.customDiagnostics.map((record) => record.id),
-    lexicalBank: data.lexicalBank.map((record) => record.id),
-    pronunciationBank: data.pronunciationBank.map((record) => record.id),
-    grammarBank: data.grammarBank.map((record) => record.id),
+    vocabBank: data.vocabBank.map((record) => record.id),
   }
 }
 
@@ -745,9 +683,7 @@ function prepareForCloudUpload(data: LocalData, existing: ExistingCloudIds): Loc
     students,
     sessions,
     customDiagnostics: data.customDiagnostics,
-    lexicalBank: data.lexicalBank,
-    pronunciationBank: data.pronunciationBank,
-    grammarBank: data.grammarBank,
+    vocabBank: data.vocabBank,
   }
 }
 
@@ -790,13 +726,23 @@ export interface DataContextValue {
   addCustomDiagnostic: (input: CustomDiagnosticInput) => Promise<CustomDiagnosticCheck>
   updateCustomDiagnostic: (id: string, patch: CustomDiagnosticPatch) => Promise<void>
   deleteCustomDiagnostic: (id: string) => Promise<void>
-  /** Active (non-deleted) teacher knowledge-bank entries */
-  lexicalBank: LexicalBankEntry[]
-  pronunciationBank: PronunciationBankEntry[]
-  grammarBank: GrammarBankEntry[]
-  addBankEntry: (draft: BankEntryDraft) => Promise<BankEntry>
-  updateBankEntry: (id: string, draft: Partial<BankEntryDraft>) => Promise<void>
-  deleteBankEntry: (id: string) => Promise<void>
+  /** Active (non-deleted) vocabulary entries deduped by normalizedKey */
+  vocabBank: VocabEntry[]
+  /** Add or merge a vocabulary entry deduped by normalizedKey */
+  addVocabEntry: (input: VocabEntryInput) => Promise<VocabEntry>
+  updateVocabEntry: (
+    id: string,
+    patch: Partial<Pick<VocabEntry, 'term' | 'meaning' | 'example' | 'studentIds'>>,
+  ) => Promise<void>
+  deleteVocabEntry: (id: string) => Promise<void>
+  attachVocabStudent: (id: string, studentId: string) => Promise<void>
+  detachVocabStudent: (id: string, studentId: string) => Promise<void>
+  /** Merge a session's vocabulary into the combined bank for one or more learners */
+  saveSessionVocabulary: (
+    items: SessionVocabItem[],
+    studentIds: string[],
+    sessionId?: string,
+  ) => Promise<void>
   /** Permanently remove the signed-in cloud notebook + Firebase Auth account */
   deleteAccount: () => Promise<void>
   status: DataStatus
@@ -971,10 +917,15 @@ function buildStudentWrite(
   if (ownerId) payload.ownerId = ownerId
 
   if ('homework' in patch) {
+    const incomingHomework = (patch.homework ?? []).filter((item) => item.deleted !== true)
+    const combinedTombstones = mergeTombstones(
+      existing?.homeworkTombstones,
+      patch.homeworkTombstones,
+    )
     const merged = mergeTimestampedItems<HomeworkRecord>(
       existing?.homework,
-      patch.homework,
-      existing?.homeworkTombstones,
+      incomingHomework,
+      combinedTombstones,
       now,
     )
     if (merged.items.length > 0) {
@@ -1069,11 +1020,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const [customDiagnostics, setCustomDiagnostics] = useState<CustomDiagnosticCheck[]>(
     bootLocal.customDiagnostics,
   )
-  const [lexicalBank, setLexicalBank] = useState<LexicalBankEntry[]>(bootLocal.lexicalBank)
-  const [pronunciationBank, setPronunciationBank] = useState<PronunciationBankEntry[]>(
-    bootLocal.pronunciationBank,
-  )
-  const [grammarBank, setGrammarBank] = useState<GrammarBankEntry[]>(bootLocal.grammarBank)
+  const [vocabBank, setVocabBank] = useState<VocabEntry[]>(bootLocal.vocabBank)
   const [notice, setNotice] = useState<string | null>(null)
   const [syncState, setSyncState] = useState<SyncStatus>('signed-out')
   const [syncIssue, setSyncIssue] = useState<FirebaseDiagnostic | null>(null)
@@ -1090,9 +1037,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const studentsRef = useRef<Student[]>(students)
   const sessionsRef = useRef<SessionLog[]>(sessions)
   const customDiagnosticsRef = useRef<CustomDiagnosticCheck[]>(customDiagnostics)
-  const lexicalBankRef = useRef<LexicalBankEntry[]>(lexicalBank)
-  const pronunciationBankRef = useRef<PronunciationBankEntry[]>(pronunciationBank)
-  const grammarBankRef = useRef<GrammarBankEntry[]>(grammarBank)
+  const vocabBankRef = useRef<VocabEntry[]>(vocabBank)
   const guestEngagedRef = useRef<boolean>(hasStoredGuestData())
   const cloudUidRef = useRef<string | null>(null)
   const conflictContextRef = useRef<{
@@ -1116,14 +1061,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     customDiagnosticsRef.current = customDiagnostics
   }, [customDiagnostics])
   useEffect(() => {
-    lexicalBankRef.current = lexicalBank
-  }, [lexicalBank])
-  useEffect(() => {
-    pronunciationBankRef.current = pronunciationBank
-  }, [pronunciationBank])
-  useEffect(() => {
-    grammarBankRef.current = grammarBank
-  }, [grammarBank])
+    vocabBankRef.current = vocabBank
+  }, [vocabBank])
 
   const markGuestTouched = useCallback(() => {
     if (backendRef.current === 'local') guestEngagedRef.current = true
@@ -1256,9 +1195,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         setStudents(local.students)
         setSessions(local.sessions)
         setCustomDiagnostics(local.customDiagnostics)
-        setLexicalBank(local.lexicalBank)
-        setPronunciationBank(local.pronunciationBank)
-        setGrammarBank(local.grammarBank)
+        setVocabBank(local.vocabBank)
         backendRef.current = 'local'
         setBackend('local')
       }
@@ -1280,9 +1217,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setStudents(local.students)
     setSessions(local.sessions)
     setCustomDiagnostics(local.customDiagnostics)
-    setLexicalBank(local.lexicalBank)
-    setPronunciationBank(local.pronunciationBank)
-    setGrammarBank(local.grammarBank)
+    setVocabBank(local.vocabBank)
     setCloudProfile(null)
     setNeedsProfile(false)
     setSyncState('signed-out')
@@ -1301,9 +1236,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       students,
       sessions,
       customDiagnostics,
-      lexicalBank,
-      pronunciationBank,
-      grammarBank,
+      vocabBank,
     })
   }, [
     backend,
@@ -1312,9 +1245,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     students,
     sessions,
     customDiagnostics,
-    lexicalBank,
-    pronunciationBank,
-    grammarBank,
+    vocabBank,
   ])
 
   /* ---------------------------- online / offline --------------------------- */
@@ -1388,15 +1319,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const latest: MigratableData = { groups: [], students: [], sessions: [] }
     let latestCustom: CustomDiagnosticCheck[] = []
     let customLoaded = false
-    let latestLexical: LexicalBankEntry[] = []
-    let latestPronunciation: PronunciationBankEntry[] = []
-    let latestGrammar: GrammarBankEntry[] = []
-    const banksLoaded = { lexical: false, pronunciation: false, grammar: false }
-    const bankNet = {
-      lexical: { fromCache: false, pending: false },
-      pronunciation: { fromCache: false, pending: false },
-      grammar: { fromCache: false, pending: false },
-    }
+    let latestVocab: VocabEntry[] = []
+    let vocabLoaded = false
+    let vocabNet = { fromCache: false, pending: false }
     const loaded = { schools: false, students: false, sessions: false, user: false }
     const net: Record<CloudCollectionKey | 'user', { fromCache: boolean; pending: boolean }> = {
       schools: { fromCache: false, pending: false },
@@ -1413,9 +1338,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             students: studentsRef.current,
             sessions: sessionsRef.current,
             customDiagnostics: customDiagnosticsRef.current,
-            lexicalBank: lexicalBankRef.current,
-            pronunciationBank: pronunciationBankRef.current,
-            grammarBank: grammarBankRef.current,
+            vocabBank: vocabBankRef.current,
           }
         : loadLocalData()
     const guestEngagedAtStart = guestEngagedRef.current
@@ -1423,9 +1346,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const getCloudData = (): LocalData => ({
       ...dataFromMigratable(latest),
       customDiagnostics: latestCustom,
-      lexicalBank: latestLexical,
-      pronunciationBank: latestPronunciation,
-      grammarBank: latestGrammar,
+      vocabBank: latestVocab,
     })
 
     const applyData = (data: LocalData) => {
@@ -1433,9 +1354,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setStudents(data.students)
       setSessions(data.sessions)
       setCustomDiagnostics(data.customDiagnostics)
-      setLexicalBank(data.lexicalBank)
-      setPronunciationBank(data.pronunciationBank)
-      setGrammarBank(data.grammarBank)
+      setVocabBank(data.vocabBank)
     }
     const applyCloud = () => applyData(getCloudData())
 
@@ -1461,27 +1380,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
         loaded.sessions &&
         loaded.user &&
         customLoaded &&
-        banksLoaded.lexical &&
-        banksLoaded.pronunciation &&
-        banksLoaded.grammar
+        vocabLoaded
       const anyFromCache =
         net.schools.fromCache ||
         net.students.fromCache ||
         net.sessions.fromCache ||
         net.user.fromCache ||
         customNet.fromCache ||
-        bankNet.lexical.fromCache ||
-        bankNet.pronunciation.fromCache ||
-        bankNet.grammar.fromCache
+        vocabNet.fromCache
       const anyPending =
         net.schools.pending ||
         net.students.pending ||
         net.sessions.pending ||
         net.user.pending ||
         customNet.pending ||
-        bankNet.lexical.pending ||
-        bankNet.pronunciation.pending ||
-        bankNet.grammar.pending
+        vocabNet.pending
       if (!allLoaded) {
         setSyncState('syncing')
         return
@@ -1580,9 +1493,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         !loaded.students ||
         !loaded.sessions ||
         !customLoaded ||
-        !banksLoaded.lexical ||
-        !banksLoaded.pronunciation ||
-        !banksLoaded.grammar
+        !vocabLoaded
       ) return
 
       const serverConfirmed =
@@ -1590,9 +1501,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         !net.students.fromCache &&
         !net.sessions.fromCache &&
         !customNet.fromCache &&
-        !bankNet.lexical.fromCache &&
-        !bankNet.pronunciation.fromCache &&
-        !bankNet.grammar.fromCache
+        !vocabNet.fromCache
 
       if (!serverConfirmed) {
         // Offline cache is still safe to display for an already-synced account.
@@ -1615,23 +1524,19 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const cloudEmpty =
         totalCount(cloudCounts) === 0 &&
         cloudData.customDiagnostics.filter((entry) => !entry.deleted).length === 0 &&
-        cloudData.lexicalBank.filter((entry) => !entry.deleted).length === 0 &&
-        cloudData.pronunciationBank.filter((entry) => !entry.deleted).length === 0 &&
-        cloudData.grammarBank.filter((entry) => !entry.deleted).length === 0
+        cloudData.vocabBank.filter((entry) => !entry.deleted).length === 0
       const localEmpty =
         totalCount(localCounts) === 0 &&
         (guestEngagedAtStart
           ? guestData.customDiagnostics.filter((entry) => !entry.deleted).length === 0 &&
-            guestData.lexicalBank.filter((entry) => !entry.deleted).length === 0 &&
-            guestData.pronunciationBank.filter((entry) => !entry.deleted).length === 0 &&
-            guestData.grammarBank.filter((entry) => !entry.deleted).length === 0
+            guestData.vocabBank.filter((entry) => !entry.deleted).length === 0
           : true)
 
       if (localEmpty) {
         if (cloudEmpty) {
           const source: LocalData = guestEngagedAtStart
             ? guestData
-            : { ...createSeedData(), customDiagnostics: [], ...emptyBanks() }
+            : { ...createSeedData(), customDiagnostics: [], ...emptyVocabBank() }
           void performUpload(source, {}).catch((error) => failSync(error))
           return
         }
@@ -1700,7 +1605,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             pending: snapshot.metadata.hasPendingWrites,
           }
           if (dataChanged) read(snapshot)
-          if (loaded.schools && loaded.students && loaded.sessions && customLoaded && banksLoaded.lexical && banksLoaded.pronunciation && banksLoaded.grammar) {
+          if (loaded.schools && loaded.students && loaded.sessions && customLoaded && vocabLoaded) {
             setStatus('ready')
           }
           if (conflictOpen) {
@@ -1717,9 +1622,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             loaded.students &&
             loaded.sessions &&
             customLoaded &&
-            banksLoaded.lexical &&
-            banksLoaded.pronunciation &&
-            banksLoaded.grammar
+            vocabLoaded
           ) {
             applyCloud()
           }
@@ -1766,7 +1669,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             id: entry.id,
           })) as unknown as CustomDiagnosticCheck[]
         }
-        if (loaded.schools && loaded.students && loaded.sessions && customLoaded && banksLoaded.lexical && banksLoaded.pronunciation && banksLoaded.grammar) {
+        if (loaded.schools && loaded.students && loaded.sessions && customLoaded && vocabLoaded) {
           setStatus('ready')
         }
         maybeInitialDecision()
@@ -1778,9 +1681,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           loaded.students &&
           loaded.sessions &&
           customLoaded &&
-          banksLoaded.lexical &&
-          banksLoaded.pronunciation &&
-          banksLoaded.grammar
+          vocabLoaded
         ) {
           applyCloud()
         }
@@ -1790,74 +1691,52 @@ export function DataProvider({ children }: { children: ReactNode }) {
     )
     unsubscribers.push(customUnsubscribe)
 
-    const subscribeBank = <K extends KnowledgeBankKind>(
-      bank: K,
-      apply: (records: BankEntry[]) => void,
-    ) => {
-      const unsubscribe = onSnapshot(
-        collection(activeFb.db, 'users', uid, `${bank}Bank`),
-        { includeMetadataChanges: true },
-        (snapshot) => {
-          if (cancelled) return
-          const dataChanged = !banksLoaded[bank] || snapshot.docChanges().length > 0
-          banksLoaded[bank] = true
-          bankNet[bank] = {
-            fromCache: snapshot.metadata.fromCache,
-            pending: snapshot.metadata.hasPendingWrites,
-          }
-          if (dataChanged) {
-            apply(
-              snapshot.docs.map((entry) => ({
-                ...(entry.data() as Record<string, unknown>),
-                id: entry.id,
-              })) as unknown as BankEntry[],
-            )
-          }
-          if (
-            loaded.schools &&
-            loaded.students &&
-            loaded.sessions &&
-            customLoaded &&
-            banksLoaded.lexical &&
-            banksLoaded.pronunciation &&
-            banksLoaded.grammar
-          ) {
-            setStatus('ready')
-          }
-          maybeInitialDecision()
-          if (
-            resolved &&
-            !applying &&
-            !conflictOpen &&
-            loaded.schools &&
-            loaded.students &&
-            loaded.sessions &&
-            customLoaded &&
-            banksLoaded.lexical &&
-            banksLoaded.pronunciation &&
-            banksLoaded.grammar
-          ) {
-            applyCloud()
-          }
-          refreshSyncState()
-        },
-        (error) => handleSnapshotError(error),
-      )
-      unsubscribers.push(unsubscribe)
-    }
-
-    subscribeBank('lexical', (records) => {
-      latestLexical = normalizeBankEntries(records, 'lexical') as LexicalBankEntry[]
-    })
-    subscribeBank('pronunciation', (records) => {
-      latestPronunciation = normalizeBankEntries(
-        records,
-        'pronunciation',
-      ) as PronunciationBankEntry[]
-    })
-    subscribeBank('grammar', (records) => {
-      latestGrammar = normalizeBankEntries(records, 'grammar') as GrammarBankEntry[]
-    })
+    const vocabUnsubscribe = onSnapshot(
+      collection(activeFb.db, 'users', uid, 'vocabBank'),
+      { includeMetadataChanges: true },
+      (snapshot) => {
+        if (cancelled) return
+        const dataChanged = !vocabLoaded || snapshot.docChanges().length > 0
+        vocabLoaded = true
+        vocabNet = {
+          fromCache: snapshot.metadata.fromCache,
+          pending: snapshot.metadata.hasPendingWrites,
+        }
+        if (dataChanged) {
+          latestVocab = normalizeVocabEntries(
+            snapshot.docs.map((entry) => ({
+              ...(entry.data() as Record<string, unknown>),
+              id: entry.id,
+            })),
+          )
+        }
+        if (
+          loaded.schools &&
+          loaded.students &&
+          loaded.sessions &&
+          customLoaded &&
+          vocabLoaded
+        ) {
+          setStatus('ready')
+        }
+        maybeInitialDecision()
+        if (
+          resolved &&
+          !applying &&
+          !conflictOpen &&
+          loaded.schools &&
+          loaded.students &&
+          loaded.sessions &&
+          customLoaded &&
+          vocabLoaded
+        ) {
+          applyCloud()
+        }
+        refreshSyncState()
+      },
+      (error) => handleSnapshotError(error),
+    )
+    unsubscribers.push(vocabUnsubscribe)
 
     const userUnsubscribe = onSnapshot(
       doc(activeFb.db, 'users', uid),
@@ -2048,138 +1927,205 @@ export function DataProvider({ children }: { children: ReactNode }) {
     [markGuestTouched],
   )
 
-  /* --------------------------- Knowledge banks ---------------------------- */
-  const addBankEntry = useCallback(
-    async (draft: BankEntryDraft): Promise<BankEntry> => {
+  /* --------------------------- Vocabulary bank ---------------------------- */
+  const commitVocab = useCallback((next: VocabEntry[]) => {
+    vocabBankRef.current = next
+    setVocabBank(next)
+  }, [])
+
+  const writeVocabCloud = useCallback(async (record: VocabEntry) => {
+    if (backendRef.current !== 'cloud') return
+    const fb = getFirebase()
+    if (!fb) throw new Error('Firebase is not configured.')
+    const uid = fb.auth.currentUser?.uid
+    if (!uid) throw new Error('Not signed in.')
+    const { id, ...data } = record
+    await setDoc(
+      doc(fb.db, 'users', uid, 'vocabBank', id),
+      withOwnerId(fb, compact(data) as Record<string, unknown>),
+      { merge: true },
+    )
+  }, [])
+
+  const addVocabEntry = useCallback(
+    async (input: VocabEntryInput): Promise<VocabEntry> => {
       markGuestTouched()
-      const bank = (draft as { bank: KnowledgeBankKind }).bank
+      const term = input.term.replace(/\s+/g, ' ').trim().slice(0, 240)
+      const meaning = input.meaning.trim().slice(0, 600)
+      if (!term) throw new Error('Add a word or phrase first.')
+      const normalizedKey = normalizeVocabKey(term)
       const now = new Date().toISOString()
-      const raw = { ...draft, id: newId(), createdAt: now, updatedAt: now } as BankEntry
-      const record = normalizeBankEntries([raw], bank)[0]
-      if (!record) throw new Error('Please complete the required bank fields.')
-      const apply = (updater: (previous: BankEntry[]) => BankEntry[]) => {
-        if (bank === 'lexical') {
-          setLexicalBank((previous) => updater(previous) as LexicalBankEntry[])
-        } else if (bank === 'pronunciation') {
-          setPronunciationBank((previous) => updater(previous) as PronunciationBankEntry[])
-        } else {
-          setGrammarBank((previous) => updater(previous) as GrammarBankEntry[])
+      const incomingStudents = [...new Set((input.studentIds ?? []).filter(Boolean))]
+      const incomingSessions = [...new Set((input.sessionIds ?? []).filter(Boolean))]
+      const active = vocabBankRef.current
+      const duplicate = active.find(
+        (entry) =>
+          entry.deleted !== true &&
+          (entry.normalizedKey || normalizeVocabKey(entry.term)) === normalizedKey,
+      )
+      if (duplicate) {
+        const record: VocabEntry = {
+          ...duplicate,
+          term: term || duplicate.term,
+          meaning: meaning || duplicate.meaning,
+          normalizedKey,
+          ...(input.example?.trim()
+            ? { example: input.example.trim().slice(0, 600) }
+            : {}),
+          studentIds: [...new Set([...(duplicate.studentIds ?? []), ...incomingStudents])],
+          ...(incomingSessions.length > 0 || (duplicate.sessionIds?.length ?? 0) > 0
+            ? {
+                sessionIds: [
+                  ...new Set([...(duplicate.sessionIds ?? []), ...incomingSessions]),
+                ],
+              }
+            : {}),
+          updatedAt: nextIsoTimestamp(duplicate.updatedAt ?? duplicate.createdAt ?? now),
         }
-      }
-      apply((previous) => [...previous.filter((entry) => entry.id !== record.id), record])
-      if (backendRef.current === 'cloud') {
+        const previous = active
+        commitVocab([...active.filter((entry) => entry.id !== duplicate.id), record])
         try {
-          const fb = getFirebase()
-          if (!fb) throw new Error('Firebase is not configured.')
-          const uid = fb.auth.currentUser?.uid
-          if (!uid) throw new Error('Not signed in.')
-          const { id, ...data } = record
-          await setDoc(
-            doc(fb.db, 'users', uid, `${bank}Bank`, id),
-            withOwnerId(fb, compact(data) as Record<string, unknown>),
-          )
+          await writeVocabCloud(record)
         } catch (error) {
-          apply((previous) => previous.filter((entry) => entry.id !== record.id))
+          commitVocab(previous)
           throw error
         }
+        return record
+      }
+      const record: VocabEntry = {
+        id: newId(),
+        term,
+        meaning,
+        normalizedKey,
+        ...(input.example?.trim() ? { example: input.example.trim().slice(0, 600) } : {}),
+        studentIds: incomingStudents,
+        ...(incomingSessions.length > 0 ? { sessionIds: incomingSessions } : {}),
+        createdAt: now,
+        updatedAt: now,
+      }
+      const previous = active
+      commitVocab([...active.filter((entry) => entry.id !== record.id), record])
+      try {
+        await writeVocabCloud(record)
+      } catch (error) {
+        commitVocab(previous)
+        throw error
       }
       return record
     },
-    [markGuestTouched],
+    [commitVocab, markGuestTouched, writeVocabCloud],
   )
 
-  const updateBankEntry = useCallback(
-    async (id: string, patch: Partial<BankEntryDraft>): Promise<void> => {
+  const updateVocabEntry = useCallback(
+    async (
+      id: string,
+      patch: Partial<Pick<VocabEntry, 'term' | 'meaning' | 'example' | 'studentIds'>>,
+    ): Promise<void> => {
       markGuestTouched()
-      const all = [
-        ...lexicalBankRef.current,
-        ...pronunciationBankRef.current,
-        ...grammarBankRef.current,
-      ]
-      const existing = all.find((entry) => entry.id === id)
-      if (!existing) throw new Error('That bank entry no longer exists.')
-      const bank = existing.bank
-      const now = new Date().toISOString()
-      const nextRaw = {
+      const previous = vocabBankRef.current
+      const existing = previous.find((entry) => entry.id === id)
+      if (!existing) throw new Error('That vocabulary entry no longer exists.')
+      const term =
+        patch.term !== undefined
+          ? patch.term.replace(/\s+/g, ' ').trim().slice(0, 240)
+          : existing.term
+      if (!term) throw new Error('Add a word or phrase first.')
+      const next: VocabEntry = {
         ...existing,
-        ...(patch as Record<string, unknown>),
-        id,
-        updatedAt: now,
-      } as BankEntry
-      const next = normalizeBankEntries([nextRaw], bank)[0]
-      if (!next) throw new Error('Please complete the required bank fields.')
-      const apply = (updater: (previous: BankEntry[]) => BankEntry[]) => {
-        if (bank === 'lexical') {
-          setLexicalBank((previous) => updater(previous) as LexicalBankEntry[])
-        } else if (bank === 'pronunciation') {
-          setPronunciationBank((previous) => updater(previous) as PronunciationBankEntry[])
-        } else {
-          setGrammarBank((previous) => updater(previous) as GrammarBankEntry[])
-        }
+        term,
+        meaning:
+          patch.meaning !== undefined ? patch.meaning.trim().slice(0, 600) : existing.meaning,
+        normalizedKey: normalizeVocabKey(term),
+        updatedAt: nextIsoTimestamp(
+          existing.updatedAt ?? existing.createdAt ?? new Date().toISOString(),
+        ),
       }
-      apply((previous) => previous.map((entry) => (entry.id === id ? next : entry)))
-      if (backendRef.current === 'cloud') {
-        try {
-          const fb = getFirebase()
-          if (!fb) throw new Error('Firebase is not configured.')
-          const uid = fb.auth.currentUser?.uid
-          if (!uid) throw new Error('Not signed in.')
-          const { id: recordId, ...data } = next
-          await setDoc(
-            doc(fb.db, 'users', uid, `${bank}Bank`, recordId),
-            withOwnerId(fb, compact(data) as Record<string, unknown>),
-            { merge: true },
-          )
-        } catch (error) {
-          apply((previous) => previous.map((entry) => (entry.id === id ? existing : entry)))
-          throw error
-        }
+      if (patch.example !== undefined) {
+        const example = patch.example.trim().slice(0, 600)
+        if (example) next.example = example
+        else delete next.example
+      }
+      if (patch.studentIds !== undefined) {
+        next.studentIds = [...new Set(patch.studentIds.filter(Boolean))]
+      }
+      commitVocab(previous.map((entry) => (entry.id === id ? next : entry)))
+      try {
+        await writeVocabCloud(next)
+      } catch (error) {
+        commitVocab(previous)
+        throw error
       }
     },
-    [markGuestTouched],
+    [commitVocab, markGuestTouched, writeVocabCloud],
   )
 
-  const deleteBankEntry = useCallback(
+  const deleteVocabEntry = useCallback(
     async (id: string): Promise<void> => {
       markGuestTouched()
-      const all = [
-        ...lexicalBankRef.current,
-        ...pronunciationBankRef.current,
-        ...grammarBankRef.current,
-      ]
-      const existing = all.find((entry) => entry.id === id)
+      const previous = vocabBankRef.current
+      const existing = previous.find((entry) => entry.id === id)
       if (!existing) return
-      const bank = existing.bank
-      const next = { ...existing, deleted: true, updatedAt: new Date().toISOString() } as BankEntry
-      const apply = (updater: (previous: BankEntry[]) => BankEntry[]) => {
-        if (bank === 'lexical') {
-          setLexicalBank((previous) => updater(previous) as LexicalBankEntry[])
-        } else if (bank === 'pronunciation') {
-          setPronunciationBank((previous) => updater(previous) as PronunciationBankEntry[])
-        } else {
-          setGrammarBank((previous) => updater(previous) as GrammarBankEntry[])
-        }
+      const next: VocabEntry = {
+        ...existing,
+        deleted: true,
+        updatedAt: nextIsoTimestamp(
+          existing.updatedAt ?? existing.createdAt ?? new Date().toISOString(),
+        ),
       }
-      apply((previous) => previous.map((entry) => (entry.id === id ? next : entry)))
-      if (backendRef.current === 'cloud') {
-        try {
-          const fb = getFirebase()
-          if (!fb) throw new Error('Firebase is not configured.')
-          const uid = fb.auth.currentUser?.uid
-          if (!uid) throw new Error('Not signed in.')
-          const { id: recordId, ...data } = next
-          await setDoc(
-            doc(fb.db, 'users', uid, `${bank}Bank`, recordId),
-            withOwnerId(fb, compact(data) as Record<string, unknown>),
-            { merge: true },
-          )
-        } catch (error) {
-          apply((previous) => previous.map((entry) => (entry.id === id ? existing : entry)))
-          throw error
-        }
+      commitVocab(previous.map((entry) => (entry.id === id ? next : entry)))
+      try {
+        await writeVocabCloud(next)
+      } catch (error) {
+        commitVocab(previous)
+        throw error
       }
     },
-    [markGuestTouched],
+    [commitVocab, markGuestTouched, writeVocabCloud],
+  )
+
+  const attachVocabStudent = useCallback(
+    async (id: string, studentId: string): Promise<void> => {
+      const existing = vocabBankRef.current.find((entry) => entry.id === id)
+      if (!existing) return
+      if ((existing.studentIds ?? []).includes(studentId)) return
+      await updateVocabEntry(id, {
+        studentIds: [...(existing.studentIds ?? []), studentId],
+      })
+    },
+    [updateVocabEntry],
+  )
+
+  const detachVocabStudent = useCallback(
+    async (id: string, studentId: string): Promise<void> => {
+      const existing = vocabBankRef.current.find((entry) => entry.id === id)
+      if (!existing) return
+      if (!(existing.studentIds ?? []).includes(studentId)) return
+      await updateVocabEntry(id, {
+        studentIds: (existing.studentIds ?? []).filter((entry) => entry !== studentId),
+      })
+    },
+    [updateVocabEntry],
+  )
+
+  const saveSessionVocabulary = useCallback(
+    async (
+      items: SessionVocabItem[],
+      studentIds: string[],
+      sessionId?: string,
+    ): Promise<void> => {
+      for (const item of items) {
+        const term = item.term.replace(/\s+/g, ' ').trim()
+        if (!term) continue
+        await addVocabEntry({
+          term,
+          meaning: item.meaning.trim(),
+          ...(item.example?.trim() ? { example: item.example.trim() } : {}),
+          studentIds,
+          ...(sessionId ? { sessionIds: [sessionId] } : {}),
+        })
+      }
+    },
+    [addVocabEntry],
   )
 
   const createCloudProfile = useCallback(
@@ -2448,6 +2394,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         'nextLessonTopic',
         'notes',
         'homeworkNote',
+        'linkedHomeworkId',
+        'isExam',
+        'examTitle',
         'nextClassCue',
         'selectedSubskills',
         'flaggedDiagnosticIds',
@@ -2456,6 +2405,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         'pinnedChecks',
         'emotion',
         'previousHomeworkFeedback',
+        'vocabulary',
         'reflection',
         'topicBlocks',
         'skillNotes',
@@ -2781,7 +2731,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const resetSampleData = useCallback(async (): Promise<void> => {
     markGuestTouched()
-    const seed: LocalData = { ...createSeedData(), customDiagnostics: [], ...emptyBanks() }
+    const seed: LocalData = { ...createSeedData(), customDiagnostics: [], ...emptyVocabBank() }
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
       if (!fb) throw new Error('Firebase is not configured.')
@@ -2810,18 +2760,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setSchools(prepared.schools)
       setStudents(prepared.students)
       setSessions(prepared.sessions)
-      setLexicalBank(prepared.lexicalBank)
-      setPronunciationBank(prepared.pronunciationBank)
-      setGrammarBank(prepared.grammarBank)
+      commitVocab(prepared.vocabBank)
       return
     }
     setSchools(seed.schools)
     setStudents(seed.students)
     setSessions(seed.sessions)
-    setLexicalBank(seed.lexicalBank)
-    setPronunciationBank(seed.pronunciationBank)
-    setGrammarBank(seed.grammarBank)
-  }, [markGuestTouched])
+    commitVocab(seed.vocabBank)
+  }, [commitVocab, markGuestTouched])
 
   /** Delete every document in a Firestore collection in safe 400-op batches. */
   const clearCloudCollection = useCallback(
@@ -2859,17 +2805,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
               failedCollections.push(name)
             }
           }
-          for (const nestedName of [
-            'customDiagnostics',
-            'lexicalBank',
-            'pronunciationBank',
-            'grammarBank',
-          ]) {
+          for (const nestedName of ['customDiagnostics', 'vocabBank']) {
             try {
               const nested = await getDocs(collection(fb.db, 'users', uid, nestedName))
-              if (!nested.empty) {
+              for (let index = 0; index < nested.docs.length; index += 400) {
                 const batch = writeBatch(fb.db)
-                nested.docs.slice(0, 400).forEach((entry) => batch.delete(entry.ref))
+                nested.docs.slice(index, index + 400).forEach((entry) => batch.delete(entry.ref))
                 await batch.commit()
               }
             } catch (error) {
@@ -2894,12 +2835,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setStudents([])
     setSessions([])
     setCustomDiagnostics([])
-    setLexicalBank([])
-    setPronunciationBank([])
-    setGrammarBank([])
+    commitVocab([])
 
     return { cloudSynced: failedCollections.length === 0, failedCollections }
-  }, [clearCloudCollection])
+  }, [clearCloudCollection, commitVocab])
 
   const deleteAccount = useCallback(async (): Promise<void> => {
     const uid = authUser?.uid
@@ -2909,12 +2848,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     for (const name of [SCHOOLS_COLLECTION, 'students', 'sessions']) {
       await clearCloudCollection(fb, name, uid)
     }
-    for (const nestedName of [
-      'customDiagnostics',
-      'lexicalBank',
-      'pronunciationBank',
-      'grammarBank',
-    ]) {
+    for (const nestedName of ['customDiagnostics', 'vocabBank']) {
       const nested = await getDocs(collection(fb.db, 'users', uid, nestedName))
       for (let index = 0; index < nested.docs.length; index += 400) {
         const batch = writeBatch(fb.db)
@@ -2939,10 +2873,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setStudents([])
     setSessions([])
     setCustomDiagnostics([])
-    setLexicalBank([])
-    setPronunciationBank([])
-    setGrammarBank([])
-  }, [authUser, clearCloudCollection])
+    commitVocab([])
+  }, [authUser, clearCloudCollection, commitVocab])
 
   const dismissNotice = useCallback(() => setNotice(null), [])
 
@@ -3033,9 +2965,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       students: studentsRef.current,
       sessions: sessionsRef.current,
       customDiagnostics: customDiagnosticsRef.current.filter((entry) => !entry.deleted),
-      lexicalBank: lexicalBankRef.current.filter((entry) => !entry.deleted),
-      pronunciationBank: pronunciationBankRef.current.filter((entry) => !entry.deleted),
-      grammarBank: grammarBankRef.current.filter((entry) => !entry.deleted),
+      vocabBank: dedupeVocabEntries(vocabBankRef.current),
     }
     try {
       const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' })
@@ -3063,12 +2993,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addCustomDiagnostic,
       updateCustomDiagnostic,
       deleteCustomDiagnostic,
-      lexicalBank: lexicalBank.filter((entry) => !entry.deleted),
-      pronunciationBank: pronunciationBank.filter((entry) => !entry.deleted),
-      grammarBank: grammarBank.filter((entry) => !entry.deleted),
-      addBankEntry,
-      updateBankEntry,
-      deleteBankEntry,
+      vocabBank: dedupeVocabEntries(vocabBank),
+      addVocabEntry,
+      updateVocabEntry,
+      deleteVocabEntry,
+      attachVocabStudent,
+      detachVocabStudent,
+      saveSessionVocabulary,
       deleteAccount,
       status,
       backend,
@@ -3116,12 +3047,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       addCustomDiagnostic,
       updateCustomDiagnostic,
       deleteCustomDiagnostic,
-      lexicalBank,
-      pronunciationBank,
-      grammarBank,
-      addBankEntry,
-      updateBankEntry,
-      deleteBankEntry,
+      vocabBank,
+      addVocabEntry,
+      updateVocabEntry,
+      deleteVocabEntry,
+      attachVocabStudent,
+      detachVocabStudent,
+      saveSessionVocabulary,
       deleteAccount,
       status,
       backend,
