@@ -34,6 +34,7 @@ import {
   Sparkles,
   Trash2,
   Undo2,
+  Upload,
   Users,
   X,
 } from 'lucide-react'
@@ -55,6 +56,8 @@ import {
   type HomeworkRecord,
   type PinnedCheck,
   type PreviousHomeworkFeedback,
+  type SayarCheckPayload,
+  type SayarCheckSubmission,
   type SessionEmotion,
   type SessionLog,
   type SessionTopicBlock,
@@ -128,6 +131,14 @@ import {
 } from '../lib/progress'
 import { normalizeSafeUrl } from '../lib/safeUrl'
 import { nextIsoTimestamp } from '../lib/syncMerge'
+import {
+  buildStudentExamLink,
+  formatSkillBreakdownSummary,
+  isSayarCheckEnabled,
+  sayarCheckSourceTag,
+} from '../services/sayarcheckBridge'
+import { SayarCheckImportDialog } from '../components/SayarCheckImportDialog'
+import { SayarCheckLinkGenerator } from '../components/SayarCheckLinkGenerator'
 import {
   classNames,
   formatDate,
@@ -583,7 +594,8 @@ export function LogSessionPage() {
     updateCustomDiagnostic,
     deleteCustomDiagnostic,
   } = useData()
-  const { chime, motionEnabled, schoolTags } = usePreferences()
+  const { chime, motionEnabled, schoolTags, sayarCheck } = usePreferences()
+  const sayarCheckEnabled = isSayarCheckEnabled(sayarCheck)
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -635,6 +647,8 @@ export function LogSessionPage() {
   const [examFeedback, setExamFeedback] = useState('')
   const [examErrorNotes, setExamErrorNotes] = useState('')
   const [examLink, setExamLink] = useState('')
+  const [examSource, setExamSource] = useState('')
+  const [sayarCheckImportOpen, setSayarCheckImportOpen] = useState(false)
   const [slidesLink, setSlidesLink] = useState('')
   const [nextClassCue, setNextClassCue] = useState('')
   const homeworkSectionRef = useRef<HTMLDivElement>(null)
@@ -743,6 +757,7 @@ export function LogSessionPage() {
       setExamFeedback('')
       setExamErrorNotes('')
       setExamLink('')
+      setExamSource('')
       setSlidesLink('')
       setNextClassCue('')
       setFlaggedErrors([])
@@ -858,6 +873,7 @@ export function LogSessionPage() {
       setExamFeedback('')
       setExamErrorNotes('')
       setExamLink('')
+      setExamSource('')
       setSlidesLink('')
       setNextClassCue('')
       setFlaggedErrors([])
@@ -953,6 +969,21 @@ export function LogSessionPage() {
     setVocabulary(source.vocabulary ?? editingSession.vocabulary ?? [])
     setIsExam(source.isExam === true || editingSession.isExam === true)
     setExamTitle(source.examTitle ?? editingSession.examTitle ?? '')
+    setExamScore(
+      editingSession.examScore !== undefined ? String(editingSession.examScore) : '',
+    )
+    setExamMaxScore(
+      editingSession.examMaxScore !== undefined ? String(editingSession.examMaxScore) : '',
+    )
+    setExamPercentage(
+      editingSession.examPercentage !== undefined
+        ? String(editingSession.examPercentage)
+        : '',
+    )
+    setExamFeedback(editingSession.examFeedback ?? '')
+    setExamErrorNotes(editingSession.examErrorNotes ?? '')
+    setExamLink(editingSession.examLink ?? '')
+    setExamSource(editingSession.examSource ?? '')
     setNextClassCue(source.nextClassCue)
     setFlaggedErrors(source.flaggedErrors)
     setCheckedDiagnosticIds(source.checkedDiagnosticIds)
@@ -1063,6 +1094,13 @@ export function LogSessionPage() {
       setVocabulary([])
       setIsExam(false)
       setExamTitle('')
+      setExamScore('')
+      setExamMaxScore('')
+      setExamPercentage('')
+      setExamFeedback('')
+      setExamErrorNotes('')
+      setExamLink('')
+      setExamSource('')
       setAttendance('present')
     }
   }
@@ -1935,6 +1973,7 @@ export function LogSessionPage() {
         examFeedback: isExam && examFeedback.trim() ? examFeedback.trim() : undefined,
         examErrorNotes: isExam && examErrorNotes.trim() ? examErrorNotes.trim() : undefined,
         examLink: isExam && examLink.trim() ? examLink.trim() : undefined,
+        examSource: isExam && examSource.trim() ? examSource.trim() : undefined,
         nextClassCue: nextClassCue.trim() || undefined,
         flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
         emotion,
@@ -2153,6 +2192,21 @@ export function LogSessionPage() {
           vocabulary: classVocabulary.length > 0 ? classVocabulary : undefined,
           ...(isExam ? { isExam: true } : {}),
           ...(isExam && examTitle.trim() ? { examTitle: examTitle.trim().slice(0, 160) } : {}),
+          ...(isExam && examScore.trim() !== '' && Number.isFinite(Number(examScore))
+            ? { examScore: Number(examScore) }
+            : {}),
+          ...(isExam && examMaxScore.trim() !== '' && Number.isFinite(Number(examMaxScore))
+            ? { examMaxScore: Number(examMaxScore) }
+            : {}),
+          ...(isExam && examPercentage.trim() !== '' && Number.isFinite(Number(examPercentage))
+            ? { examPercentage: Number(examPercentage) }
+            : {}),
+          ...(isExam && examFeedback.trim() ? { examFeedback: examFeedback.trim() } : {}),
+          ...(isExam && examErrorNotes.trim()
+            ? { examErrorNotes: examErrorNotes.trim() }
+            : {}),
+          ...(isExam && examLink.trim() ? { examLink: examLink.trim() } : {}),
+          ...(isExam && examSource.trim() ? { examSource: examSource.trim() } : {}),
           nextClassCue: nextClassCue.trim() || undefined,
           flaggedErrors: scored && flaggedErrors.length > 0 ? flaggedErrors : undefined,
           emotion,
@@ -2248,6 +2302,21 @@ export function LogSessionPage() {
       setVocabulary(sourceState.vocabulary ?? editingSession.vocabulary ?? [])
       setIsExam(sourceState.isExam === true || editingSession.isExam === true)
       setExamTitle(sourceState.examTitle ?? editingSession.examTitle ?? '')
+      setExamScore(
+        editingSession.examScore !== undefined ? String(editingSession.examScore) : '',
+      )
+      setExamMaxScore(
+        editingSession.examMaxScore !== undefined ? String(editingSession.examMaxScore) : '',
+      )
+      setExamPercentage(
+        editingSession.examPercentage !== undefined
+          ? String(editingSession.examPercentage)
+          : '',
+      )
+      setExamFeedback(editingSession.examFeedback ?? '')
+      setExamErrorNotes(editingSession.examErrorNotes ?? '')
+      setExamLink(editingSession.examLink ?? '')
+      setExamSource(editingSession.examSource ?? '')
       setNextClassCue(sourceState.nextClassCue)
       setFlaggedErrors(sourceState.flaggedErrors)
       setCheckedDiagnosticIds(sourceState.checkedDiagnosticIds)
@@ -2297,6 +2366,13 @@ export function LogSessionPage() {
     setVocabulary([])
     setIsExam(false)
     setExamTitle('')
+    setExamScore('')
+    setExamMaxScore('')
+    setExamPercentage('')
+    setExamFeedback('')
+    setExamErrorNotes('')
+    setExamLink('')
+    setExamSource('')
     setNextClassCue('')
     setFlaggedErrors([])
     setCheckedDiagnosticIds([])
@@ -2596,6 +2672,38 @@ export function LogSessionPage() {
           : suggestion
             ? `Suggested next topic: “${suggestion.topic}”.`
             : 'Rate sub-skills as you go — readiness updates live in the preview.'
+
+  const applySayarCheckSubmission = (
+    payload: SayarCheckPayload,
+    submission: SayarCheckSubmission,
+    student: Student,
+  ) => {
+    setIsExam(true)
+    setExamTitle((submission.title || payload.title || '').slice(0, 160))
+    setExamScore(String(submission.score))
+    setExamMaxScore(
+      submission.totalPossibleScore > 0 ? String(submission.totalPossibleScore) : '',
+    )
+    setExamPercentage(String(submission.percentage))
+    const breakdown = formatSkillBreakdownSummary(submission.skillBreakdown)
+    const feedbackParts = [
+      breakdown ? `Skill breakdown: ${breakdown}` : '',
+      submission.status === 'pending_review'
+        ? 'Pending teacher review'
+        : 'Graded via SayarCheck',
+    ].filter(Boolean)
+    setExamFeedback(feedbackParts.join(' · '))
+    setExamErrorNotes('')
+    const link =
+      buildStudentExamLink(
+        sayarCheck.baseUrl,
+        payload.shareCode || payload.shareUrl,
+        student.id,
+      ) || payload.shareUrl
+    if (link) setExamLink(link)
+    setExamSource(sayarCheckSourceTag(submission.examId || payload.examId))
+    chime('check')
+  }
 
   return (
     <motion.div
@@ -3606,6 +3714,41 @@ export function LogSessionPage() {
               </div>
               {isExam ? (
                 <div className="mt-3 space-y-3">
+                  {sayarCheckEnabled ? (
+                    <div className="rounded-2xl border border-line bg-glass px-3.5 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="eyebrow flex items-center gap-1.5">
+                            <GraduationCap size={12} aria-hidden="true" />
+                            SayarCheck
+                          </p>
+                          <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
+                            {mode === 'individual' && selectedStudent
+                              ? `Generate a personal exam link for ${selectedStudent.name} or import scores from a SayarCheck JSON export.`
+                              : 'Import scores from a SayarCheck JSON export.'}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {mode === 'individual' && selectedStudent ? (
+                            <SayarCheckLinkGenerator
+                              student={selectedStudent}
+                              buttonLabel="Generate Exam Link"
+                              className="px-3 py-1.5 text-[12px]"
+                              onApplyLink={(link) => setExamLink(link)}
+                            />
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => setSayarCheckImportOpen(true)}
+                            className="btn btn-soft px-3 py-1.5 text-[12px]"
+                          >
+                            <Upload size={13} aria-hidden="true" />
+                            Import scores
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : null}
                   <Field
                     label={FEATURE_COPY.en.exam.examTitleLabel}
                     htmlFor="session-exam-title"
@@ -5052,6 +5195,17 @@ export function LogSessionPage() {
       </AnimatePresence>
       </>
       )}
+
+      {sayarCheckEnabled ? (
+        <SayarCheckImportDialog
+          open={sayarCheckImportOpen}
+          onClose={() => setSayarCheckImportOpen(false)}
+          focusStudentId={
+            mode === 'individual' && selectedStudent ? selectedStudent.id : undefined
+          }
+          onApplyToSession={applySayarCheckSubmission}
+        />
+      ) : null}
     </motion.div>
   )
 }

@@ -148,6 +148,53 @@ export interface HomeworkRecord {
   updatedAt?: string
 }
 
+/* ------------------------- SayarCheck integration ------------------------ */
+
+/** Optional Connected Apps → SayarCheck settings, stored locally and synced with the profile. */
+export interface SayarCheckConfig {
+  enabled: boolean
+  /** Portal base URL, e.g. https://sayar-check.vercel.app */
+  baseUrl: string
+  /** SayarCheck sync key (`sck_live_…`) */
+  syncKey: string
+  /** ISO timestamp of the last score import */
+  lastImportedAt?: string
+}
+
+export interface SayarCheckSkillStat {
+  earned: number
+  total: number
+}
+
+export type SayarCheckStatus = 'graded' | 'pending_review'
+
+/** One normalized submission record from a SayarCheck export. */
+export interface SayarCheckSubmission {
+  examId: string
+  shareCode: string
+  shareUrl: string
+  title: string
+  mode: string
+  studentRef: string | null
+  studentName: string
+  score: number
+  totalPossibleScore: number
+  percentage: number
+  skillBreakdown: Record<string, SayarCheckSkillStat>
+  status: SayarCheckStatus
+  submittedAt: string
+}
+
+/** Normalized full export payload (or a single submission wrapped as one result). */
+export interface SayarCheckPayload {
+  examId: string
+  shareCode: string
+  shareUrl: string
+  title: string
+  mode: string
+  submissions: SayarCheckSubmission[]
+}
+
 /* -------------------- exam / quiz score tracker ------------------------- */
 
 export interface ExamRecord {
@@ -166,6 +213,12 @@ export interface ExamRecord {
   cefrTag: CEFRLevel
   feedback?: string
   errorNotes?: string
+  /** Import source tag, e.g. `sayarcheck:${examId}` */
+  source?: string
+  /** Stable key (`examId::studentRef::submittedAt`) used to dedupe imports */
+  sourceSubmissionKey?: string
+  /** Per-skill earned/total breakdown when imported from SayarCheck */
+  skillBreakdown?: Record<string, SayarCheckSkillStat>
   createdAt: string
   updatedAt?: string
 }
@@ -456,6 +509,8 @@ export interface SessionLog {
   examErrorNotes?: string
   /** Optional exam link (when isExam is true) */
   examLink?: string
+  /** Import source tag, e.g. `sayarcheck:${examId}` */
+  examSource?: string
   nextClassCue?: string
   /** L1 interference / error tags flagged by the teacher (internal by default) */
   flaggedErrors?: string[]

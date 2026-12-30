@@ -280,6 +280,12 @@ function parseExams(value: unknown): ExamRecord[] | undefined {
       'errorNotes',
       asString(raw.errorNotes) ?? asString(raw.errorNote) ?? asString(raw.errors),
     )
+    setOptionalString(record, 'source', asString(raw.source))
+    setOptionalString(
+      record,
+      'sourceSubmissionKey',
+      asString(raw.sourceSubmissionKey),
+    )
     setOptionalString(record, 'updatedAt', asString(raw.updatedAt))
     items.push(record)
   })
@@ -756,6 +762,7 @@ export function normalizeSession(
       ? raw.examTitle.trim().slice(0, 160)
       : undefined,
   )
+  setOptionalString(session, 'examSource', asString(raw.examSource))
   const vocabulary = parseSessionVocabulary(raw.vocabulary)
   if (vocabulary) session.vocabulary = vocabulary
   else delete session.vocabulary

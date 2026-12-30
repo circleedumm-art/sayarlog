@@ -97,6 +97,7 @@ import { AttendancePill, AttendanceSummaryChips } from '../components/Attendance
 import { Avatar } from '../components/Avatar'
 import { ExamTracker } from '../components/ExamTracker'
 import { HomeworkTracker } from '../components/HomeworkTracker'
+import { SayarCheckLinkGenerator } from '../components/SayarCheckLinkGenerator'
 import { ReportCard, type ReportHomeworkItem } from '../components/ReportCards'
 import { StudentProfileEditDialog } from '../components/StudentProfileEditDialog'
 import { EmptyState } from '../components/EmptyState'
@@ -1384,6 +1385,10 @@ export function StudentProfilePage() {
                 <Download size={15} aria-hidden="true" />
                 Export PNG
               </button>
+              <SayarCheckLinkGenerator
+                student={student}
+                className="flex-1 px-3.5 py-2 text-[12.5px] sm:flex-none"
+              />
               <Link to={`/log?student=${student.id}`} className="btn btn-primary flex-1 sm:flex-none">
                 <Plus size={16} aria-hidden="true" />
                 Log session

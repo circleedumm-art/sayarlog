@@ -186,6 +186,7 @@ export function ExamTracker({
     }
     const now = new Date().toISOString()
     const existing = exams ?? []
+    const previousRecord = existing.find((item) => item.id === editingId)
     const record: ExamRecord = {
       id: editingId ?? makeId(),
       name: trimmedName.slice(0, 160),
@@ -193,12 +194,19 @@ export function ExamTracker({
       skillOrScope: skillOrScope.trim().slice(0, 80) || 'General',
       percentage: Math.max(0, Math.min(100, percentage)),
       cefrTag,
-      createdAt: existing.find((item) => item.id === editingId)?.createdAt ?? now,
+      createdAt: previousRecord?.createdAt ?? now,
       updatedAt: now,
       ...(scoreNum !== undefined ? { score: scoreNum } : {}),
       ...(maxNum !== undefined ? { maxScore: maxNum } : {}),
       ...(feedback.trim() ? { feedback: feedback.trim().slice(0, 800) } : {}),
       ...(errorNotes.trim() ? { errorNotes: errorNotes.trim().slice(0, 800) } : {}),
+      ...(previousRecord?.source ? { source: previousRecord.source } : {}),
+      ...(previousRecord?.sourceSubmissionKey
+        ? { sourceSubmissionKey: previousRecord.sourceSubmissionKey }
+        : {}),
+      ...(previousRecord?.skillBreakdown
+        ? { skillBreakdown: previousRecord.skillBreakdown }
+        : {}),
     }
     const next = editingId
       ? existing.map((item) => (item.id === editingId ? record : item))
@@ -630,6 +638,14 @@ export function ExamTracker({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <p className="text-[13px] font-medium text-ink">{exam.name}</p>
                       <span className="chip px-2 py-0.5 text-[10px]">{exam.cefrTag}</span>
+                      {exam.source?.startsWith('sayarcheck:') ? (
+                        <span
+                          title={exam.source}
+                          className="chip px-2 py-0.5 text-[10px] font-medium"
+                        >
+                          SayarCheck
+                        </span>
+                      ) : null}
                       <span
                         className={classNames(
                           'chip px-2 py-0.5 text-[10px] font-medium',

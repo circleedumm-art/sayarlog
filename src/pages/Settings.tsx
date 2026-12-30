@@ -73,6 +73,7 @@ import { SkillPill } from '../components/SkillPill'
 import { SegmentedControl } from '../components/SegmentedControl'
 import { SourceBadge } from '../components/SourceBadge'
 import { SyncStatusBadge } from '../components/SyncStatusBadge'
+import { SayarCheckSettingsCard } from '../components/SayarCheckSettingsCard'
 
 const APP_VERSION = '1.0.0'
 
@@ -144,6 +145,7 @@ const THEME_CHOICES: Array<{
 const NAV_LINKS: Array<{ href: string; label: string }> = [
   { href: '#category-appearance', label: 'Appearance & Festivals' },
   { href: '#category-language', label: 'Language & Accessibility' },
+  { href: '#category-connected', label: 'Connected Apps' },
   { href: '#category-data', label: 'Data & Account' },
 ]
 
@@ -2258,14 +2260,37 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
         </div>
       </section>
 
-      {/* Category 4 · Data & Account */}
+      {/* Connected Apps */}
+      <section
+        id="category-connected"
+        aria-labelledby="category-connected-heading"
+        className="settings-category space-y-4"
+      >
+        <div>
+          <p className="eyebrow">Category 04 · Connected Apps</p>
+          <h2
+            id="category-connected-heading"
+            className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"
+          >
+            Connected Apps
+          </h2>
+          <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
+            Connect optional teaching tools without changing how SayarLog works. Everything here
+            stays off until you enable it.
+          </p>
+        </div>
+
+        <SayarCheckSettingsCard />
+      </section>
+
+      {/* Category 5 · Data & Account */}
       <section
         id="category-data"
         aria-labelledby="category-data-heading"
         className="settings-category space-y-4"
       >
         <div>
-          <p className="eyebrow">Category 04</p>
+          <p className="eyebrow">Category 05</p>
           <h2
             id="category-data-heading"
             className="section-heading mt-1 font-display text-[24px] font-medium leading-tight text-ink"

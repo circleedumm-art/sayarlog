@@ -10,7 +10,8 @@ import { TopBar } from './components/TopBar'
 import { PreferencesProvider, usePreferences } from './lib/preferences'
 import { DataProvider, useData } from './lib/store'
 import { ThemeProvider, useTheme } from './lib/theme'
-import type { ColorMode, ThemeId } from './types'
+import type { ColorMode, SayarCheckConfig, ThemeId } from './types'
+import { DEFAULT_SAYARCHECK_BASE_URL } from './services/sayarcheckBridge'
 import { AccountPage } from './pages/Account'
 import { CalendarPage } from './pages/Calendar'
 import { DashboardPage } from './pages/Dashboard'
@@ -160,6 +161,90 @@ function AppearanceCloudSync() {
   return null
 }
 
+function sameSayarCheckConfig(
+  a: SayarCheckConfig | undefined,
+  b: SayarCheckConfig | undefined,
+): boolean {
+  if (!a && !b) return true
+  if (!a || !b) return false
+  return (
+    a.enabled === b.enabled &&
+    a.baseUrl === b.baseUrl &&
+    a.syncKey === b.syncKey &&
+    (a.lastImportedAt ?? '') === (b.lastImportedAt ?? '')
+  )
+}
+
+function isDefaultSayarCheckConfig(config: SayarCheckConfig): boolean {
+  return (
+    !config.enabled &&
+    !config.syncKey &&
+    !config.lastImportedAt &&
+    config.baseUrl === DEFAULT_SAYARCHECK_BASE_URL
+  )
+}
+
+/**
+ * Mirrors the optional SayarCheck integration config into the signed-in
+ * Firestore profile and restores it on another device. Local preferences stay
+ * instant and guest mode never waits for the cloud.
+ */
+function SayarCheckCloudSync() {
+  const { authUser, backend, cloudProfile, updateCloudProfile } = useData()
+  const { sayarCheck, setSayarCheckConfig } = usePreferences()
+  const hydratedUidRef = useRef<string | null>(null)
+  const previousUidRef = useRef<string | null>(null)
+  const applyingCloudRef = useRef(false)
+  const lastSeenRef = useRef(JSON.stringify(sayarCheck))
+  const localOverrideRef = useRef(false)
+
+  useEffect(() => {
+    const serialized = JSON.stringify(sayarCheck)
+    if (applyingCloudRef.current) {
+      applyingCloudRef.current = false
+      lastSeenRef.current = serialized
+      return
+    }
+    if (serialized !== lastSeenRef.current) localOverrideRef.current = true
+    lastSeenRef.current = serialized
+  }, [sayarCheck])
+
+  useEffect(() => {
+    const nextUid = authUser?.uid ?? null
+    if (previousUidRef.current && nextUid !== previousUidRef.current) {
+      localOverrideRef.current = false
+    }
+    previousUidRef.current = nextUid
+    if (!authUser || backend !== 'cloud') {
+      hydratedUidRef.current = null
+    }
+  }, [authUser, backend])
+
+  useEffect(() => {
+    if (!authUser || backend !== 'cloud' || !cloudProfile) return
+    if (hydratedUidRef.current === authUser.uid) return
+    hydratedUidRef.current = authUser.uid
+    const cloud = cloudProfile.sayarCheck
+    if (!cloud) return
+    if (isDefaultSayarCheckConfig(sayarCheck) && !sameSayarCheckConfig(cloud, sayarCheck)) {
+      applyingCloudRef.current = true
+      setSayarCheckConfig(cloud)
+    }
+  }, [authUser, backend, cloudProfile, sayarCheck, setSayarCheckConfig])
+
+  useEffect(() => {
+    if (!authUser || backend !== 'cloud' || !cloudProfile) return
+    if (hydratedUidRef.current !== authUser.uid) return
+    if (applyingCloudRef.current) return
+    if (sameSayarCheckConfig(cloudProfile.sayarCheck, sayarCheck)) return
+    void updateCloudProfile({ sayarCheck }).catch((error) => {
+      console.warn('SayarLog: could not sync SayarCheck settings to the cloud profile.', error)
+    })
+  }, [authUser, backend, cloudProfile, sayarCheck, updateCloudProfile])
+
+  return null
+}
+
 function MotionBoundary({ children }: { children: ReactNode }) {
   const { motionEnabled } = usePreferences()
   return (
@@ -175,6 +260,7 @@ export default function App() {
           <MotionBoundary>
             <DataProvider>
               <AppearanceCloudSync />
+              <SayarCheckCloudSync />
               <BrowserRouter>
                 <AppShell />
               </BrowserRouter>

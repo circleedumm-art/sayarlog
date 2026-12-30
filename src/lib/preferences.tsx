@@ -16,9 +16,11 @@ import {
   type Density,
   type FestivalPreference,
   type MotionPreference,
+  type SayarCheckConfig,
   type SchoolTag,
   type ThemeId,
 } from '../types'
+import { normalizeSayarCheckConfig } from '../services/sayarcheckBridge'
 
 const STORAGE_KEY = 'sayarlog:prefs:v1'
 
@@ -40,6 +42,8 @@ export interface Preferences {
   schoolTags: SchoolTag[]
   /** Seasonal festival overlay: auto by date, off, or preview/override a festival */
   festivalMode: FestivalPreference
+  /** Optional Connected Apps → SayarCheck configuration */
+  sayarCheck: SayarCheckConfig
 }
 
 export const DEFAULT_TEACHER_NAME = 'Sayar Peter'
@@ -55,6 +59,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   teacherName: DEFAULT_TEACHER_NAME,
   schoolTags: [...DEFAULT_SCHOOL_TAGS],
   festivalMode: 'auto',
+  sayarCheck: normalizeSayarCheckConfig(undefined),
 }
 
 const DEFAULT_MYANMAR_STACK =
@@ -149,6 +154,7 @@ function readPreferences(): Preferences {
       teacherName: cleanTeacherName(parsed.teacherName),
       schoolTags: cleanSchoolTags(parsed.schoolTags),
       festivalMode: cleanFestivalMode(parsed.festivalMode),
+      sayarCheck: normalizeSayarCheckConfig(parsed.sayarCheck),
     }
   } catch {
     return fallback
@@ -231,6 +237,7 @@ export interface PreferencesContextValue extends Preferences {
   setTeacherName: (name: string) => void
   setSchoolTags: (tags: SchoolTag[]) => void
   setFestivalMode: (mode: FestivalPreference) => void
+  setSayarCheckConfig: (patch: Partial<SayarCheckConfig>) => void
   /** Play a confirmation chime when sound effects are enabled */
   chime: (name: SoundName) => void
 }
@@ -293,6 +300,13 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     setPreferences((current) => ({ ...current, ...patch }))
   }, [])
 
+  const setSayarCheckConfig = useCallback((patch: Partial<SayarCheckConfig>) => {
+    setPreferences((current) => ({
+      ...current,
+      sayarCheck: normalizeSayarCheckConfig({ ...current.sayarCheck, ...patch }),
+    }))
+  }, [])
+
   const chime = useCallback(
     (name: SoundName) => {
       if (preferences.sound) playChime(name)
@@ -317,9 +331,10 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setTeacherName: (name) => update({ teacherName: cleanTeacherName(name) }),
       setSchoolTags: (tags) => update({ schoolTags: cleanSchoolTags(tags) }),
       setFestivalMode: (festivalMode) => update({ festivalMode: cleanFestivalMode(festivalMode) }),
+      setSayarCheckConfig,
       chime,
     }),
-    [preferences, motionEnabled, systemReducedMotion, update, chime],
+    [preferences, motionEnabled, systemReducedMotion, update, setSayarCheckConfig, chime],
   )
 
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>

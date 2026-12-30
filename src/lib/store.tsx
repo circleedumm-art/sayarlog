@@ -35,6 +35,7 @@ import {
   type HomeworkRecord,
   type NewSessionInput,
   type NewStudentInput,
+  type SayarCheckConfig,
   type School,
   type SessionLog,
   type SessionVocabItem,
@@ -45,6 +46,7 @@ import {
   type VocabEntryInput,
 } from '../types'
 import { createSeedData } from '../data/seed'
+import { normalizeSayarCheckConfig } from '../services/sayarcheckBridge'
 import { MY_COPY } from './copy/my'
 import {
   buildSkillPercentages,
@@ -95,6 +97,8 @@ export interface CloudProfile {
   theme?: ThemeId
   /** Light/dark preference, mirrored from local preferences */
   colorMode?: ColorMode
+  /** Optional Connected Apps → SayarCheck configuration */
+  sayarCheck?: SayarCheckConfig
   updatedAt?: string
 }
 
@@ -105,6 +109,7 @@ export interface ProfileInput {
   defaultLanguage?: DefaultLanguage
   theme?: ThemeId
   colorMode?: ColorMode
+  sayarCheck?: SayarCheckConfig
 }
 
 export interface AuthUserSummary {
@@ -427,6 +432,11 @@ function normalizeProfile(
   const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined
   const theme = normalizeThemeId(raw?.theme)
   const colorMode = normalizeColorMode(raw?.colorMode)
+  const rawSayarCheck = raw?.sayarCheck
+  const sayarCheck =
+    rawSayarCheck && typeof rawSayarCheck === 'object'
+      ? normalizeSayarCheckConfig(rawSayarCheck)
+      : undefined
   return {
     displayName,
     email,
@@ -435,8 +445,23 @@ function normalizeProfile(
     defaultLanguage: normalizeDefaultLanguage(raw?.defaultLanguage),
     ...(theme ? { theme } : {}),
     ...(colorMode ? { colorMode } : {}),
+    ...(sayarCheck ? { sayarCheck } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   }
+}
+
+function sameSayarCheckConfig(
+  a: SayarCheckConfig | undefined,
+  b: SayarCheckConfig | undefined,
+): boolean {
+  if (!a && !b) return true
+  if (!a || !b) return false
+  return (
+    a.enabled === b.enabled &&
+    a.baseUrl === b.baseUrl &&
+    a.syncKey === b.syncKey &&
+    (a.lastImportedAt ?? '') === (b.lastImportedAt ?? '')
+  )
 }
 
 function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<string, unknown> {
@@ -448,6 +473,7 @@ function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<
     defaultLanguage: profile.defaultLanguage,
     theme: profile.theme,
     colorMode: profile.colorMode,
+    sayarCheck: profile.sayarCheck,
     updatedAt: profile.updatedAt,
     createdAt,
   })
@@ -1763,7 +1789,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
               previous.initials === next.initials &&
               previous.defaultLanguage === next.defaultLanguage &&
               previous.theme === next.theme &&
-              previous.colorMode === next.colorMode
+              previous.colorMode === next.colorMode &&
+              sameSayarCheckConfig(previous.sayarCheck, next.sayarCheck)
             ) {
               return previous
             }
@@ -2147,6 +2174,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
         ...(normalizeColorMode(input.colorMode)
           ? { colorMode: normalizeColorMode(input.colorMode) }
           : {}),
+        ...(input.sayarCheck
+          ? { sayarCheck: normalizeSayarCheckConfig(input.sayarCheck) }
+          : {}),
         updatedAt: now,
       }
       const payload = { ...profileForFirestore(profile), createdAt: now }
@@ -2206,6 +2236,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
           ? {
               colorMode:
                 'colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode,
+            }
+          : {}),
+        ...(('sayarCheck' in patch ? patch.sayarCheck : base.sayarCheck)
+          ? {
+              sayarCheck: normalizeSayarCheckConfig(
+                'sayarCheck' in patch ? patch.sayarCheck : base.sayarCheck,
+              ),
             }
           : {}),
         updatedAt: now,
