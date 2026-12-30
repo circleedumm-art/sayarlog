@@ -333,10 +333,14 @@ export interface PreviousHomeworkFeedback {
 
 /* ----------------------------- vocabulary bank --------------------------- */
 
-/** One vocabulary item taught in a session (term + meaning + optional example). */
+export type VocabCategory = 'vocabulary' | 'collocation' | 'idiom' | 'phrasal verb'
+
+/** One vocabulary item taught in a session (term + meaning + optional example/form/category). */
 export interface SessionVocabItem {
   term: string
   meaning: string
+  form?: string
+  category?: VocabCategory
   example?: string
 }
 

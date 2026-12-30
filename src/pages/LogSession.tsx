@@ -18,6 +18,7 @@ import {
   Clock,
   Copy,
   Download,
+  ExternalLink,
   Flag,
   GraduationCap,
   History as HistoryIcon,
@@ -125,6 +126,7 @@ import {
   skillsForSession,
   sortSessionsDesc,
 } from '../lib/progress'
+import { normalizeSafeUrl } from '../lib/safeUrl'
 import { nextIsoTimestamp } from '../lib/syncMerge'
 import {
   classNames,
@@ -2696,12 +2698,14 @@ export function LogSessionPage() {
       {/* Opening reminder (Next class cue from previous session) & Unreviewed homework jump chip */}
       {!isEditing && mode === 'individual' && selectedStudent ? (
         (() => {
-          const latestCue = sortSessionsDesc(
+          const studentSessions = sortSessionsDesc(
             sessions.filter((s) => s.studentId === selectedStudent.id),
-          ).find((s) => (s.nextClassCue ?? '').trim())?.nextClassCue?.trim()
+          )
+          const latestCue = studentSessions.find((s) => (s.nextClassCue ?? '').trim())?.nextClassCue?.trim()
+          const lastNonExam = studentSessions.find((s) => !s.isExam)
           const unreviewedCount =
             selectedStudent.homework?.filter((h) => h.status !== 'reviewed' && !h.deleted).length ?? 0
-          if (!latestCue && unreviewedCount === 0) return null
+          if (!latestCue && unreviewedCount === 0 && !lastNonExam) return null
           return (
             <div className="flex flex-wrap items-center gap-2.5">
               {latestCue ? (
@@ -2715,6 +2719,29 @@ export function LogSessionPage() {
                     <span className="text-ink-soft">{latestCue}</span>
                   </div>
                 </div>
+              ) : null}
+              {lastNonExam ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const blocks = (lastNonExam.topicBlocks ?? []).map((b, idx) => ({
+                      ...b,
+                      id: `topic_${Date.now()}_${idx}`,
+                    }))
+                    setTopicBlocks(blocks)
+                    setLessonTopic(lastNonExam.lessonTopic ?? blocks[0]?.title ?? '')
+                    setTask(lastNonExam.task ?? '')
+                    setVocabulary(lastNonExam.vocabulary ?? [])
+                    setSlidesLink(lastNonExam.slidesLink ?? '')
+                    setDate(todayInputValue())
+                    setIsExam(false)
+                    chime('check')
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-line bg-input px-3.5 py-2 text-[12px] font-medium text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
+                >
+                  <Copy size={13} aria-hidden="true" />
+                  Duplicate last session
+                </button>
               ) : null}
               {unreviewedCount > 0 ? (
                 <button
@@ -3634,16 +3661,34 @@ export function LogSessionPage() {
                       />
                     </Field>
                     <Field label="Percentage (%)" htmlFor="session-exam-pct">
-                      <input
-                        id="session-exam-pct"
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={examPercentage}
-                        onChange={(event) => setExamPercentage(event.target.value)}
-                        className="field"
-                        placeholder="e.g. 84"
-                      />
+                      <div className="flex items-center gap-2">
+                        <input
+                          id="session-exam-pct"
+                          type="number"
+                          min={0}
+                          max={100}
+                          value={examPercentage}
+                          onChange={(event) => setExamPercentage(event.target.value)}
+                          className="field"
+                          placeholder="e.g. 84"
+                        />
+                        {examPercentage.trim() !== '' && Number.isFinite(Number(examPercentage)) ? (
+                          (() => {
+                            const pct = Math.max(0, Math.min(100, Math.round(Number(examPercentage))))
+                            const band = getScoreBand(pct)
+                            return (
+                              <span
+                                className={classNames(
+                                  'shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium capitalize',
+                                  BAND_CLASS[band.key],
+                                )}
+                              >
+                                {band.label}
+                              </span>
+                            )
+                          })()
+                        ) : null}
+                      </div>
                     </Field>
                   </div>
                   <Field label="Feedback" htmlFor="session-exam-feedback" hint="Optional">
@@ -3667,15 +3712,28 @@ export function LogSessionPage() {
                     />
                   </Field>
                   <Field label="Exam link" htmlFor="session-exam-link" hint="Optional">
-                    <input
-                      id="session-exam-link"
-                      type="url"
-                      value={examLink}
-                      onChange={(event) => setExamLink(event.target.value)}
-                      className="field"
-                      placeholder="https://…"
-                      autoComplete="off"
-                    />
+                    <div className="flex items-center gap-2">
+                      <input
+                        id="session-exam-link"
+                        type="url"
+                        value={examLink}
+                        onChange={(event) => setExamLink(event.target.value)}
+                        className="field"
+                        placeholder="https://…"
+                        autoComplete="off"
+                      />
+                      {normalizeSafeUrl(examLink) ? (
+                        <a
+                          href={normalizeSafeUrl(examLink)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+                        >
+                          <ExternalLink size={13} aria-hidden="true" />
+                          Open
+                        </a>
+                      ) : null}
+                    </div>
                   </Field>
                 </div>
               ) : null}
@@ -3715,15 +3773,28 @@ export function LogSessionPage() {
               />
 
               <Field label="PowerPoint / Slides link" htmlFor="session-slides-link" hint="Optional">
-                <input
-                  id="session-slides-link"
-                  type="url"
-                  value={slidesLink}
-                  onChange={(event) => setSlidesLink(event.target.value)}
-                  className="field"
-                  placeholder="https://…"
-                  autoComplete="off"
-                />
+                <div className="flex items-center gap-2">
+                  <input
+                    id="session-slides-link"
+                    type="url"
+                    value={slidesLink}
+                    onChange={(event) => setSlidesLink(event.target.value)}
+                    className="field"
+                    placeholder="https://…"
+                    autoComplete="off"
+                  />
+                  {normalizeSafeUrl(slidesLink) ? (
+                    <a
+                      href={normalizeSafeUrl(slidesLink)!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
+                    >
+                      <ExternalLink size={13} aria-hidden="true" />
+                      Open
+                    </a>
+                  ) : null}
+                </div>
               </Field>
             </div>
             ) : null}

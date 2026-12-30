@@ -2287,7 +2287,24 @@ export function StudentProfilePage() {
                       {reportCopy.range.empty}
                     </p>
                   ) : (
-                    <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const startIdx = Math.max(0, chronologicalSessions.length - 8)
+                            setRangeFromId(chronologicalSessions[startIdx]?.id ?? '')
+                            setRangeToId(chronologicalSessions[chronologicalSessions.length - 1]?.id ?? '')
+                            setShareNote(null)
+                            setExportError(null)
+                            setRecapCopied(false)
+                          }}
+                          className="rounded-full border border-line bg-input px-3 py-1 text-[11.5px] font-medium text-ink-soft transition-colors hover:border-line-strong hover:text-ink"
+                        >
+                          Last 8 sessions
+                        </button>
+                      </div>
+                      <div className="grid gap-2.5 sm:grid-cols-2">
                       <label className="flex flex-col gap-1 text-[11.5px] font-medium text-ink-soft">
                         <span>{reportCopy.range.fromLabel}</span>
                         <select
@@ -2340,6 +2357,7 @@ export function StudentProfilePage() {
                           </span>
                         ) : null}
                       </p>
+                    </div>
                     </div>
                   )
                 ) : null}

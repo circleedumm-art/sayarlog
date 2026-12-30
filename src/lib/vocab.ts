@@ -1,4 +1,24 @@
-import type { SessionVocabItem, VocabEntry } from '../types'
+import type { SessionVocabItem, VocabCategory, VocabEntry } from '../types'
+
+const CATEGORY_ALIASES: Record<string, VocabCategory> = {
+  vocab: 'vocabulary',
+  vocabulary: 'vocabulary',
+  collocation: 'collocation',
+  collocations: 'collocation',
+  collcoation: 'collocation',
+  colloc: 'collocation',
+  idiom: 'idiom',
+  idioms: 'idiom',
+  'phrasal verb': 'phrasal verb',
+  'phrasal verbs': 'phrasal verb',
+  phrasal: 'phrasal verb',
+  phrs: 'phrasal verb',
+}
+
+export function normalizeVocabCategory(raw?: string): VocabCategory | undefined {
+  if (!raw) return undefined
+  return CATEGORY_ALIASES[raw.replace(/\s+/g, ' ').trim().toLowerCase()]
+}
 
 /** Canonical dedupe key for a vocabulary term. */
 export function normalizeVocabKey(term: string): string {
@@ -6,8 +26,9 @@ export function normalizeVocabKey(term: string): string {
 }
 
 /**
- * Parse one vocabulary line. Supports `term = meaning`, `term: meaning`,
- * `term - meaning`, `term — meaning`, tab-separated, and bullet prefixes.
+ * Parse one vocabulary line. Supports:
+ * - `word (form) meaning (category)`
+ * - `term = meaning`, `term: meaning`, `term - meaning`, `term — meaning`, tab-separated, and bullet prefixes.
  * A line with only a term is accepted with an empty meaning.
  */
 export function parseVocabLine(line: string): SessionVocabItem | null {
@@ -15,6 +36,24 @@ export function parseVocabLine(line: string): SessionVocabItem | null {
     .replace(/^\s*(?:[-*•]+|\d+[.)])\s*/, '')
     .replace(/\s+$/, '')
   if (!cleaned.trim()) return null
+
+  // Check `word (form) meaning (category)` or `word (form) meaning`
+  const parenMatch = cleaned.match(/^(.*?)\s+\(([^)]+)\)\s+(.+?)(?:\s+\(([^)]+)\))?\s*$/)
+  if (parenMatch) {
+    const term = parenMatch[1].replace(/\s+/g, ' ').trim()
+    const form = parenMatch[2].replace(/\s+/g, ' ').trim()
+    const meaning = parenMatch[3].replace(/\s+/g, ' ').trim()
+    const category = normalizeVocabCategory(parenMatch[4])
+    if (term) {
+      return {
+        term,
+        meaning,
+        ...(form ? { form } : {}),
+        ...(category ? { category } : {}),
+      }
+    }
+  }
+
   const match = cleaned.match(/^(.*?)(?:\t|\s+(?:=>|->|=|—|–|-)\s+|\s*[:=]\s*)(.*)$/)
   const term = (match ? match[1] : cleaned).replace(/\s+/g, ' ').trim()
   const meaning = (match ? match[2] : '').replace(/\s+/g, ' ').trim()
