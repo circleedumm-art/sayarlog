@@ -24,6 +24,30 @@ import { classNames } from '../lib/utils'
 type SkillFilter = 'All' | Skill
 
 export function HistoryPage() {
+  return (
+    <PageTransition className="density-stack">
+      <PageHeader
+        eyebrow={
+          <>
+            <HistoryIcon size={13} aria-hidden="true" />
+            Session history
+          </>
+        }
+        title="History"
+        subtitle="Every logged micro-assessment and class register in one place — filter by student, group, skill or date, and remove entries you no longer need."
+        actions={
+          <Link to="/log" className="btn btn-primary">
+            <NotebookPen size={15} aria-hidden="true" />
+            Log session
+          </Link>
+        }
+      />
+      <HistoryPanel />
+    </PageTransition>
+  )
+}
+
+export function HistoryPanel() {
   const { students, schools, sessions, status, deleteSession, restoreSession } = useData()
   const { chime, motionEnabled } = usePreferences()
 
@@ -130,24 +154,7 @@ export function HistoryPage() {
   }
 
   return (
-    <PageTransition className="density-stack">
-      <PageHeader
-        eyebrow={
-          <>
-            <HistoryIcon size={13} aria-hidden="true" />
-            Session history
-          </>
-        }
-        title="History"
-        subtitle="Every logged micro-assessment and class register in one place — filter by student, group, skill or date, and remove entries you no longer need."
-        actions={
-          <Link to="/log" className="btn btn-primary">
-            <NotebookPen size={15} aria-hidden="true" />
-            Log session
-          </Link>
-        }
-      />
-
+    <div className="density-stack">
       {/* Filters */}
       <section
         aria-label="History filters"
@@ -358,6 +365,6 @@ export function HistoryPage() {
           </motion.div>
         ) : null}
       </AnimatePresence>
-    </PageTransition>
+    </div>
   )
 }

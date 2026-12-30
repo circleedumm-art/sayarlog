@@ -434,10 +434,24 @@ export interface SessionLog {
   homeworkNote?: string
   /** Homework tracker item kept in sync with `homeworkNote` */
   linkedHomeworkId?: string
+  /** Optional PowerPoint / Google Slides link for this session */
+  slidesLink?: string
   /** True when this session was an exam / assessment session */
   isExam?: boolean
   /** Optional exam title for exam sessions */
   examTitle?: string
+  /** Exam score (when isExam is true) */
+  examScore?: number
+  /** Exam max score / out of (when isExam is true) */
+  examMaxScore?: number
+  /** Exam percentage 0–100 (when isExam is true) */
+  examPercentage?: number
+  /** Exam feedback (when isExam is true) */
+  examFeedback?: string
+  /** Exam error notes (when isExam is true) */
+  examErrorNotes?: string
+  /** Optional exam link (when isExam is true) */
+  examLink?: string
   nextClassCue?: string
   /** L1 interference / error tags flagged by the teacher (internal by default) */
   flaggedErrors?: string[]

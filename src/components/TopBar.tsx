@@ -2,8 +2,8 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import {
   CalendarDays,
-  History,
   LayoutDashboard,
+  ListChecks,
   PenLine,
   RefreshCw,
   Settings,
@@ -40,7 +40,7 @@ const NAV_ITEMS: NavItem[] = [
     label: 'Log session',
     shortLabel: 'Log',
     icon: PenLine,
-    isActive: (pathname) => pathname.startsWith('/log'),
+    isActive: (pathname) => pathname.startsWith('/log') || pathname.startsWith('/history'),
   },
   {
     to: '/calendar',
@@ -50,11 +50,11 @@ const NAV_ITEMS: NavItem[] = [
     isActive: (pathname) => pathname.startsWith('/calendar'),
   },
   {
-    to: '/history',
-    label: 'History',
-    shortLabel: 'History',
-    icon: History,
-    isActive: (pathname) => pathname.startsWith('/history'),
+    to: '/teaching',
+    label: 'Teaching',
+    shortLabel: 'Teaching',
+    icon: ListChecks,
+    isActive: (pathname) => pathname.startsWith('/teaching'),
   },
   {
     to: '/settings',

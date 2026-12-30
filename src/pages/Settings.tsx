@@ -143,7 +143,6 @@ const THEME_CHOICES: Array<{
 
 const NAV_LINKS: Array<{ href: string; label: string }> = [
   { href: '#category-appearance', label: 'Appearance & Festivals' },
-  { href: '#category-teaching', label: 'Teaching & Checklist' },
   { href: '#category-language', label: 'Language & Accessibility' },
   { href: '#category-data', label: 'Data & Account' },
 ]
@@ -904,7 +903,11 @@ function SchoolTagManager({
 
 /* ------------------------------- main page ------------------------------- */
 
-export function SettingsPage() {
+export function TeachingPage() {
+  return <SettingsPage section="teaching" />
+}
+
+export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 'teaching' }) {
   const location = useLocation()
   const navigate = useNavigate()
   const {
@@ -1277,28 +1280,46 @@ export function SettingsPage() {
     return <PageLoader label="Loading settings…" />
   }
 
+  const isTeachingOnly = section === 'teaching'
+
   return (
     <PageTransition className="density-stack">
-      <PageHeader
-        eyebrow={
-          <>
-            <Palette size={13} aria-hidden="true" />
-            Preferences &amp; data
-          </>
-        }
-        title="Settings"
-        subtitle="Tune appearances and festival effects, shape your teaching checklists and groups, choose language and accessibility options, and manage your data and account."
-      />
+      {isTeachingOnly ? (
+        <PageHeader
+          eyebrow={
+            <>
+              <Palette size={13} aria-hidden="true" />
+              Teaching &amp; Checklist
+            </>
+          }
+          title="Teaching & Checklist"
+          subtitle="Set report attribution, customize school tags, manage your groups and classes, and shape your mini-checklists and vocabulary bank."
+        />
+      ) : (
+        <>
+          <PageHeader
+            eyebrow={
+              <>
+                <Palette size={13} aria-hidden="true" />
+                Preferences &amp; data
+              </>
+            }
+            title="Settings"
+            subtitle="Tune appearances and festival effects, choose language and accessibility options, and manage your data and account."
+          />
 
-      <nav aria-label="Settings categories" className="settings-nav flex flex-wrap gap-2">
-        {NAV_LINKS.map((link) => (
-          <a key={link.href} href={link.href}>
-            {link.label}
-          </a>
-        ))}
-      </nav>
+          <nav aria-label="Settings categories" className="settings-nav flex flex-wrap gap-2">
+            {NAV_LINKS.map((link) => (
+              <a key={link.href} href={link.href}>
+                {link.label}
+              </a>
+            ))}
+          </nav>
+        </>
+      )}
 
       {/* Category 1 · Appearance & Festivals */}
+      {!isTeachingOnly ? (
       <section
         id="category-appearance"
         aria-labelledby="category-appearance-heading"
@@ -1672,8 +1693,10 @@ export function SettingsPage() {
         </div>
       </section>
       </section>
+      ) : null}
 
       {/* Category 2 · Teaching & Checklist */}
+      {isTeachingOnly ? (
       <section
         id="category-teaching"
         aria-labelledby="category-teaching-heading"
@@ -2056,8 +2079,11 @@ export function SettingsPage() {
       </section>
 
       </section>
+      ) : null}
 
       {/* Category 3 · Language & Accessibility */}
+      {!isTeachingOnly ? (
+      <>
       <section
         id="category-language"
         aria-labelledby="category-language-heading"
@@ -2791,6 +2817,8 @@ export function SettingsPage() {
             </div>
           </div>
         </div>
+      ) : null}
+      </>
       ) : null}
     </PageTransition>
   )

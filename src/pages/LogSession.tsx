@@ -20,6 +20,7 @@ import {
   Download,
   Flag,
   GraduationCap,
+  History as HistoryIcon,
   Languages,
   Lightbulb,
   ListChecks,
@@ -152,6 +153,7 @@ import { SourceBadge } from '../components/SourceBadge'
 import { SwipeRow } from '../components/SwipeRow'
 import { TopicBlocksEditor } from '../components/TopicBlocksEditor'
 import { VocabularyComposer } from '../components/VocabularyComposer'
+import { HistoryPanel } from './History'
 import {
   TrafficLightControl,
   TrafficLightCounts,
@@ -582,7 +584,7 @@ export function LogSessionPage() {
   const { chime, motionEnabled, schoolTags } = usePreferences()
   const navigate = useNavigate()
   const location = useLocation()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const studentParam = searchParams.get('student') ?? ''
   const schoolParam = searchParams.get('school') ?? ''
   const durationParam = searchParams.get('duration') ?? ''
@@ -625,7 +627,15 @@ export function LogSessionPage() {
   const [vocabulary, setVocabulary] = useState<SessionVocabItem[]>([])
   const [isExam, setIsExam] = useState(false)
   const [examTitle, setExamTitle] = useState('')
+  const [examScore, setExamScore] = useState('')
+  const [examMaxScore, setExamMaxScore] = useState('')
+  const [examPercentage, setExamPercentage] = useState('')
+  const [examFeedback, setExamFeedback] = useState('')
+  const [examErrorNotes, setExamErrorNotes] = useState('')
+  const [examLink, setExamLink] = useState('')
+  const [slidesLink, setSlidesLink] = useState('')
   const [nextClassCue, setNextClassCue] = useState('')
+  const homeworkSectionRef = useRef<HTMLDivElement>(null)
   const [flaggedErrors, setFlaggedErrors] = useState<string[]>([])
   const [checkedDiagnosticIds, setCheckedDiagnosticIds] = useState<string[]>([])
   const [flaggedDiagnosticIds, setFlaggedDiagnosticIds] = useState<string[]>([])
@@ -706,12 +716,13 @@ export function LogSessionPage() {
       const baseDrafts = createAllSkillDrafts(band)
       const draft = readStudentSessionDraft(student.id)
 
+      const seededTopic = (student.nextLessonTopic ?? '').trim()
       setStudentId(student.id)
       setSource(effectiveStudentSource(student, school))
       setAttendance('present')
-      setNextLessonTopic(student.nextLessonTopic ?? '')
-      setTopicBlocks([])
-      setLessonTopic('')
+      setNextLessonTopic('')
+      setTopicBlocks(seededTopic ? [{ id: `topic_${Date.now()}`, title: seededTopic, focus: '', notes: '' }] : [])
+      setLessonTopic(seededTopic)
       setEmotion(undefined)
       setPreviousHomeworkFeedback(deriveHomeworkFeedbackRows(student))
       setHomeworkSaved(false)
@@ -724,6 +735,13 @@ export function LogSessionPage() {
       setVocabulary([])
       setIsExam(false)
       setExamTitle('')
+      setExamScore('')
+      setExamMaxScore('')
+      setExamPercentage('')
+      setExamFeedback('')
+      setExamErrorNotes('')
+      setExamLink('')
+      setSlidesLink('')
       setNextClassCue('')
       setFlaggedErrors([])
       setCheckedDiagnosticIds([])
@@ -832,6 +850,13 @@ export function LogSessionPage() {
       setVocabulary([])
       setIsExam(false)
       setExamTitle('')
+      setExamScore('')
+      setExamMaxScore('')
+      setExamPercentage('')
+      setExamFeedback('')
+      setExamErrorNotes('')
+      setExamLink('')
+      setSlidesLink('')
       setNextClassCue('')
       setFlaggedErrors([])
       setCheckedDiagnosticIds([])
@@ -1896,11 +1921,18 @@ export function LogSessionPage() {
         ratings: attendanceOnly ? {} : { ...skillPercentages },
         notes: notes.trim() || undefined,
         skillNotes: attendanceOnly ? undefined : activeSkillNotes,
-        homeworkNote: homeworkNote.trim() || undefined,
+        homeworkNote: isExam ? undefined : homeworkNote.trim() || undefined,
+        slidesLink: isExam ? undefined : slidesLink.trim() || undefined,
         vocabulary:
-          cleanVocabulary(vocabulary).length > 0 ? cleanVocabulary(vocabulary) : undefined,
+          !isExam && cleanVocabulary(vocabulary).length > 0 ? cleanVocabulary(vocabulary) : undefined,
         ...(isExam ? { isExam: true } : {}),
         examTitle: isExam && examTitle.trim() ? examTitle.trim().slice(0, 160) : undefined,
+        examScore: isExam && examScore.trim() !== '' && Number.isFinite(Number(examScore)) ? Number(examScore) : undefined,
+        examMaxScore: isExam && examMaxScore.trim() !== '' && Number.isFinite(Number(examMaxScore)) ? Number(examMaxScore) : undefined,
+        examPercentage: isExam && examPercentage.trim() !== '' && Number.isFinite(Number(examPercentage)) ? Number(examPercentage) : undefined,
+        examFeedback: isExam && examFeedback.trim() ? examFeedback.trim() : undefined,
+        examErrorNotes: isExam && examErrorNotes.trim() ? examErrorNotes.trim() : undefined,
+        examLink: isExam && examLink.trim() ? examLink.trim() : undefined,
         nextClassCue: nextClassCue.trim() || undefined,
         flaggedErrors: flaggedErrors.length > 0 ? flaggedErrors : undefined,
         emotion,
@@ -2577,9 +2609,62 @@ export function LogSessionPage() {
         subtitle={
           isEditing
             ? FEATURE_COPY.en.edit.hint
-            : 'Log an individual micro-assessment or a whole group/class register with attendance, lesson topics and traffic-light checks.'
+            : 'Log an individual micro-assessment or a whole group/class register with attendance, lesson topics, and session history.'
+        }
+        actions={
+          !isEditing ? (
+            <div
+              role="tablist"
+              aria-label="Log session or view history"
+              className="inline-flex rounded-full border border-line bg-input p-1"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchParams.get('tab') !== 'history'}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams)
+                  next.delete('tab')
+                  setSearchParams(next, { replace: true })
+                }}
+                className={classNames(
+                  'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-colors',
+                  searchParams.get('tab') !== 'history'
+                    ? 'bg-[var(--accent-primary)] text-white shadow-sm'
+                    : 'text-ink-soft hover:text-ink',
+                )}
+              >
+                <NotebookPen size={14} aria-hidden="true" />
+                Log session
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={searchParams.get('tab') === 'history'}
+                onClick={() => {
+                  const next = new URLSearchParams(searchParams)
+                  next.set('tab', 'history')
+                  setSearchParams(next, { replace: true })
+                }}
+                className={classNames(
+                  'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-medium transition-colors',
+                  searchParams.get('tab') === 'history'
+                    ? 'bg-[var(--accent-primary)] text-white shadow-sm'
+                    : 'text-ink-soft hover:text-ink',
+                )}
+              >
+                <HistoryIcon size={14} aria-hidden="true" />
+                History
+              </button>
+            </div>
+          ) : undefined
         }
       />
+
+      {!isEditing && searchParams.get('tab') === 'history' ? (
+        <HistoryPanel />
+      ) : (
+      <>
 
       {isEditing ? (
         <section
@@ -2606,6 +2691,46 @@ export function LogSessionPage() {
             </span>
           </button>
         </section>
+      ) : null}
+
+      {/* Opening reminder (Next class cue from previous session) & Unreviewed homework jump chip */}
+      {!isEditing && mode === 'individual' && selectedStudent ? (
+        (() => {
+          const latestCue = sortSessionsDesc(
+            sessions.filter((s) => s.studentId === selectedStudent.id),
+          ).find((s) => (s.nextClassCue ?? '').trim())?.nextClassCue?.trim()
+          const unreviewedCount =
+            selectedStudent.homework?.filter((h) => h.status !== 'reviewed' && !h.deleted).length ?? 0
+          if (!latestCue && unreviewedCount === 0) return null
+          return (
+            <div className="flex flex-wrap items-center gap-2.5">
+              {latestCue ? (
+                <div
+                  data-tint="sage"
+                  className="flex min-w-0 flex-1 items-start gap-2 rounded-2xl border border-line bg-sage-soft/50 px-3.5 py-2.5 text-[12.5px] text-ink"
+                >
+                  <Lightbulb size={15} className="mt-0.5 shrink-0 text-[var(--accent-primary)]" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <span className="font-medium text-ink">Next class cue: </span>
+                    <span className="text-ink-soft">{latestCue}</span>
+                  </div>
+                </div>
+              ) : null}
+              {unreviewedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    homeworkSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[color-mix(in_srgb,var(--amber)_45%,var(--line))] bg-amber-soft/50 px-3.5 py-2 text-[12px] font-medium text-ink transition-colors hover:bg-amber-soft"
+                >
+                  <Clock size={13} aria-hidden="true" />
+                  Unreviewed homework ({unreviewedCount})
+                </button>
+              ) : null}
+            </div>
+          )
+        })()
       ) : null}
 
       {!noStudents ? (
@@ -3453,38 +3578,112 @@ export function LogSessionPage() {
                 </button>
               </div>
               {isExam ? (
-                <Field
-                  label={FEATURE_COPY.en.exam.examTitleLabel}
-                  htmlFor="session-exam-title"
-                  hint="Optional"
-                >
-                  <input
-                    id="session-exam-title"
-                    value={examTitle}
-                    maxLength={160}
-                    onChange={(event) => setExamTitle(event.target.value)}
-                    className="field"
-                    placeholder={FEATURE_COPY.en.exam.examTitlePlaceholder}
-                    autoComplete="off"
-                  />
-                </Field>
+                <div className="mt-3 space-y-3">
+                  <Field
+                    label={FEATURE_COPY.en.exam.examTitleLabel}
+                    htmlFor="session-exam-title"
+                    hint="Optional"
+                  >
+                    <input
+                      id="session-exam-title"
+                      value={examTitle}
+                      maxLength={160}
+                      onChange={(event) => setExamTitle(event.target.value)}
+                      className="field"
+                      placeholder={FEATURE_COPY.en.exam.examTitlePlaceholder}
+                      autoComplete="off"
+                    />
+                  </Field>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Field label="Score" htmlFor="session-exam-score">
+                      <input
+                        id="session-exam-score"
+                        type="number"
+                        step="any"
+                        value={examScore}
+                        onChange={(event) => {
+                          const val = event.target.value
+                          setExamScore(val)
+                          const s = Number(val)
+                          const m = Number(examMaxScore)
+                          if (val.trim() !== '' && Number.isFinite(s) && Number.isFinite(m) && m > 0) {
+                            setExamPercentage(String(Math.round((s / m) * 100)))
+                          }
+                        }}
+                        className="field"
+                        placeholder="e.g. 42"
+                      />
+                    </Field>
+                    <Field label="Out of" htmlFor="session-exam-max">
+                      <input
+                        id="session-exam-max"
+                        type="number"
+                        step="any"
+                        value={examMaxScore}
+                        onChange={(event) => {
+                          const val = event.target.value
+                          setExamMaxScore(val)
+                          const s = Number(examScore)
+                          const m = Number(val)
+                          if (examScore.trim() !== '' && Number.isFinite(s) && Number.isFinite(m) && m > 0) {
+                            setExamPercentage(String(Math.round((s / m) * 100)))
+                          }
+                        }}
+                        className="field"
+                        placeholder="e.g. 50"
+                      />
+                    </Field>
+                    <Field label="Percentage (%)" htmlFor="session-exam-pct">
+                      <input
+                        id="session-exam-pct"
+                        type="number"
+                        min={0}
+                        max={100}
+                        value={examPercentage}
+                        onChange={(event) => setExamPercentage(event.target.value)}
+                        className="field"
+                        placeholder="e.g. 84"
+                      />
+                    </Field>
+                  </div>
+                  <Field label="Feedback" htmlFor="session-exam-feedback" hint="Optional">
+                    <textarea
+                      id="session-exam-feedback"
+                      rows={2}
+                      value={examFeedback}
+                      onChange={(event) => setExamFeedback(event.target.value)}
+                      className="field"
+                      placeholder="Overall exam feedback for the student…"
+                    />
+                  </Field>
+                  <Field label="Error notes" htmlFor="session-exam-errors" hint="Optional">
+                    <textarea
+                      id="session-exam-errors"
+                      rows={2}
+                      value={examErrorNotes}
+                      onChange={(event) => setExamErrorNotes(event.target.value)}
+                      className="field"
+                      placeholder="Common mistakes or areas to revisit…"
+                    />
+                  </Field>
+                  <Field label="Exam link" htmlFor="session-exam-link" hint="Optional">
+                    <input
+                      id="session-exam-link"
+                      type="url"
+                      value={examLink}
+                      onChange={(event) => setExamLink(event.target.value)}
+                      className="field"
+                      placeholder="https://…"
+                      autoComplete="off"
+                    />
+                  </Field>
+                </div>
               ) : null}
             </section>
 
-            {/* Vocabulary + teaching-topic blocks + task */}
+            {/* Normal session body: Lesson topics -> Task or activity -> Vocabulary taught -> Slides link */}
+            {!isExam ? (
             <div className="space-y-4">
-              <VocabularyComposer
-                items={vocabulary}
-                onChange={setVocabulary}
-                studentIds={
-                  mode === 'class'
-                    ? classStudents.map((member) => member.id)
-                    : studentId
-                      ? [studentId]
-                      : []
-                }
-              />
-
               <TopicBlocksEditor
                 blocks={topicBlocks}
                 onChange={handleTopicBlocksChange}
@@ -3502,7 +3701,32 @@ export function LogSessionPage() {
                   autoComplete="off"
                 />
               </Field>
+
+              <VocabularyComposer
+                items={vocabulary}
+                onChange={setVocabulary}
+                studentIds={
+                  mode === 'class'
+                    ? classStudents.map((member) => member.id)
+                    : studentId
+                      ? [studentId]
+                      : []
+                }
+              />
+
+              <Field label="PowerPoint / Slides link" htmlFor="session-slides-link" hint="Optional">
+                <input
+                  id="session-slides-link"
+                  type="url"
+                  value={slidesLink}
+                  onChange={(event) => setSlidesLink(event.target.value)}
+                  className="field"
+                  placeholder="https://…"
+                  autoComplete="off"
+                />
+              </Field>
             </div>
+            ) : null}
 
             {mode === 'individual' ? (
               <div className="rounded-2xl border border-line bg-input p-4">
@@ -3888,16 +4112,18 @@ export function LogSessionPage() {
                   autoComplete="off"
                 />
               </Field>
-              <Field label="Homework note" htmlFor="session-homework" hint="Optional">
-                <input
-                  id="session-homework"
-                  value={homeworkNote}
-                  onChange={(event) => setHomeworkNote(event.target.value)}
-                  className="field"
-                  placeholder="e.g. Practise five past-tense questions."
-                  autoComplete="off"
-                />
-              </Field>
+              {!isExam ? (
+                <Field label="Homework note" htmlFor="session-homework" hint="Optional">
+                  <input
+                    id="session-homework"
+                    value={homeworkNote}
+                    onChange={(event) => setHomeworkNote(event.target.value)}
+                    className="field"
+                    placeholder="e.g. Practise five past-tense questions."
+                    autoComplete="off"
+                  />
+                </Field>
+              ) : null}
               <Field label="Next class cue" htmlFor="session-next-cue" hint="Warm-up or reminder">
                 <input
                   id="session-next-cue"
@@ -3911,18 +4137,20 @@ export function LogSessionPage() {
             </div>
 
             {mode === 'individual' && selectedStudent ? (
-              <PreviousHomeworkFeedbackSection
-                rows={previousHomeworkFeedback}
-                onChange={(rows) => {
-                  setPreviousHomeworkFeedback(rows)
-                  setHomeworkSaved(false)
-                  setHomeworkError(null)
-                }}
-                onSave={() => void handleSaveHomeworkFeedback()}
-                saving={homeworkSaving}
-                saved={homeworkSaved}
-                error={homeworkError}
-              />
+              <div ref={homeworkSectionRef}>
+                <PreviousHomeworkFeedbackSection
+                  rows={previousHomeworkFeedback}
+                  onChange={(rows) => {
+                    setPreviousHomeworkFeedback(rows)
+                    setHomeworkSaved(false)
+                    setHomeworkError(null)
+                  }}
+                  onSave={() => void handleSaveHomeworkFeedback()}
+                  saving={homeworkSaving}
+                  saved={homeworkSaved}
+                  error={homeworkError}
+                />
+              </div>
             ) : null}
 
             <section
@@ -4751,6 +4979,8 @@ export function LogSessionPage() {
           </motion.div>
         ) : null}
       </AnimatePresence>
+      </>
+      )}
     </motion.div>
   )
 }

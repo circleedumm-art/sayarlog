@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { AnimatePresence, MotionConfig } from 'framer-motion'
 import { LogoMark } from './components/Logo'
 import { BottomNav } from './components/BottomNav'
@@ -14,10 +14,9 @@ import type { ColorMode, ThemeId } from './types'
 import { AccountPage } from './pages/Account'
 import { CalendarPage } from './pages/Calendar'
 import { DashboardPage } from './pages/Dashboard'
-import { HistoryPage } from './pages/History'
 import { LogSessionPage } from './pages/LogSession'
 import { NotFoundPage } from './pages/NotFound'
-import { SettingsPage } from './pages/Settings'
+import { SettingsPage, TeachingPage } from './pages/Settings'
 import { StudentProfilePage } from './pages/StudentProfile'
 
 function AppShell() {
@@ -46,7 +45,8 @@ function AppShell() {
             <Route path="/" element={<DashboardPage />} />
             <Route path="/log" element={<LogSessionPage />} />
             <Route path="/calendar" element={<CalendarPage />} />
-            <Route path="/history" element={<HistoryPage />} />
+            <Route path="/teaching" element={<TeachingPage />} />
+            <Route path="/history" element={<Navigate to="/log?tab=history" replace />} />
             <Route path="/students/:id" element={<StudentProfilePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/account" element={<AccountPage />} />
