@@ -34,7 +34,6 @@ import {
   Sparkles,
   Trash2,
   Undo2,
-  Upload,
   Users,
   X,
 } from 'lucide-react'
@@ -52,6 +51,7 @@ import {
   type AttendanceStatus,
   type CEFRLevel,
   type ClassSource,
+  type ExamAssignment,
   type HomeworkOutcome,
   type HomeworkRecord,
   type PinnedCheck,
@@ -138,12 +138,35 @@ import {
   isSayarCheckEnabled,
   sayarCheckSourceTag,
 } from '../services/sayarcheckBridge'
+import {
+  createExamAssignment,
+  unlinkExamAssignment,
+} from '../services/examAssignments'
 import { SayarCheckImportDialog } from '../components/SayarCheckImportDialog'
-import { SayarCheckLinkGenerator } from '../components/SayarCheckLinkGenerator'
+import {
+  SayarCheckExamLinkCard,
+  type ExamLinkAttemptResult,
+} from '../components/SayarCheckExamLinkCard'
+import {
+  buildEditExamUrl,
+  buildExamCheckUrl,
+  buildExamShareUrl,
+  buildNewExamUrl,
+  buildSayarLogReturnUrl,
+  extractShareCodeOrTestId,
+  findExamAssignment,
+  matchExamTest,
+  type SayarCheckLinkContext,
+} from '../lib/examAssignments'
+import {
+  generateStudentCode,
+  normalizeStudentCode,
+} from '../lib/studentCode'
 import {
   classNames,
   formatDate,
   formatRelativeDate,
+  newId,
   todayInputValue,
 } from '../lib/utils'
 import { AttendancePill, AttendanceSelector, ATTENDANCE_META } from '../components/Attendance'
@@ -596,7 +619,14 @@ export function LogSessionPage() {
     deleteCustomDiagnostic,
   } = useData()
   const { chime, motionEnabled, schoolTags, sayarCheck } = usePreferences()
-  const { signedIn: sayarCheckSignedIn } = useSayarCheckLive()
+  const {
+    signedIn: sayarCheckSignedIn,
+    tests: sayarCheckTests,
+    testsReady: sayarCheckTestsReady,
+    assignments: examAssignments,
+    assignmentsReady: examAssignmentsReady,
+    assignmentsError: examAssignmentsError,
+  } = useSayarCheckLive()
   const sayarCheckEnabled =
     isSayarCheckEnabled(sayarCheck) ||
     (sayarCheckSignedIn && sayarCheck.autoSync !== false)
@@ -652,6 +682,8 @@ export function LogSessionPage() {
   const [examErrorNotes, setExamErrorNotes] = useState('')
   const [examLink, setExamLink] = useState('')
   const [examSource, setExamSource] = useState('')
+  // Stable id for an unsaved session that has started a SayarCheck link.
+  const [newSessionId, setNewSessionId] = useState('')
   const [sayarCheckImportOpen, setSayarCheckImportOpen] = useState(false)
   const [slidesLink, setSlidesLink] = useState('')
   const [nextClassCue, setNextClassCue] = useState('')
@@ -710,6 +742,18 @@ export function LogSessionPage() {
   )
   const selectedStudent = students.find((student) => student.id === studentId)
   const selectedSchool = selectedStudent ? schoolById.get(selectedStudent.schoolId) : undefined
+  const activeLinkSessionId = isEditing ? editSessionId : newSessionId
+  const linkedExamAssignment = useMemo(
+    () =>
+      selectedStudent
+        ? findExamAssignment(
+            examAssignments,
+            selectedStudent.id,
+            activeLinkSessionId,
+          )
+        : null,
+    [examAssignments, selectedStudent, activeLinkSessionId],
+  )
 
   const classSchool = mode === 'class' ? schoolById.get(classSchoolId) : undefined
   const classStudents = useMemo(
@@ -753,6 +797,7 @@ export function LogSessionPage() {
       setHomeworkNote('')
       setLinkedHomeworkId('')
       setVocabulary([])
+      setNewSessionId('')
       setIsExam(false)
       setExamTitle('')
       setExamScore('')
@@ -821,6 +866,7 @@ export function LogSessionPage() {
         setHomeworkNote(draft.homeworkNote)
         setLinkedHomeworkId(draft.linkedHomeworkId ?? '')
         setVocabulary(draft.vocabulary ?? [])
+        setNewSessionId(draft.sessionId ?? '')
         setIsExam(draft.isExam === true)
         setExamTitle(draft.examTitle ?? '')
         setNextClassCue(draft.nextClassCue)
@@ -869,6 +915,7 @@ export function LogSessionPage() {
       setHomeworkNote('')
       setLinkedHomeworkId('')
       setVocabulary([])
+      setNewSessionId('')
       setIsExam(false)
       setExamTitle('')
       setExamScore('')
@@ -971,6 +1018,7 @@ export function LogSessionPage() {
     setHomeworkNote(source.homeworkNote)
     setLinkedHomeworkId(source.linkedHomeworkId ?? editingSession.linkedHomeworkId ?? '')
     setVocabulary(source.vocabulary ?? editingSession.vocabulary ?? [])
+    setNewSessionId('')
     setIsExam(source.isExam === true || editingSession.isExam === true)
     setExamTitle(source.examTitle ?? editingSession.examTitle ?? '')
     setExamScore(
@@ -1096,6 +1144,7 @@ export function LogSessionPage() {
       setHomeworkNote('')
       setLinkedHomeworkId('')
       setVocabulary([])
+      setNewSessionId('')
       setIsExam(false)
       setExamTitle('')
       setExamScore('')
@@ -1766,6 +1815,7 @@ export function LogSessionPage() {
 
   const draftSnapshot = useMemo<StudentSessionDraftInput>(
     () => ({
+      ...(!isEditing && newSessionId ? { sessionId: newSessionId } : {}),
       date,
       duration,
       attendance,
@@ -1804,6 +1854,8 @@ export function LogSessionPage() {
       ...(pinnedChecks.length > 0 ? { pinnedChecks } : {}),
     }),
     [
+      isEditing,
+      newSessionId,
       date,
       duration,
       attendance,
@@ -1860,6 +1912,146 @@ export function LogSessionPage() {
     }, 350)
     return () => window.clearTimeout(timer)
   }, [mode, selectedStudent, savedRecap, saving, draftSnapshot, isEditing, editSessionId])
+
+  const resolveStudentCodeForLink = async (student: Student): Promise<string> => {
+    const existing = normalizeStudentCode(student.studentCode)
+    if (existing) return existing
+    const code = generateStudentCode(students.map((item) => item.studentCode))
+    await updateStudent(student.id, { studentCode: code })
+    return code
+  }
+
+  const ensureLinkSessionId = (student: Student): string => {
+    if (isEditing && editSessionId) return editSessionId
+    const sessionId = newSessionId || newId()
+    if (!newSessionId) setNewSessionId(sessionId)
+    if (student) {
+      // Persist synchronously before leaving for SayarCheck so a return to a
+      // previously unsaved session restores the same id and draft.
+      writeStudentSessionDraft(student.id, { ...draftSnapshot, sessionId })
+    }
+    return sessionId
+  }
+
+  const buildLinkContext = (
+    student: Student,
+    studentCode: string,
+    sessionId: string,
+  ): SayarCheckLinkContext => {
+    const returnTo = buildSayarLogReturnUrl(
+      window.location.origin,
+      student.id,
+      isEditing ? editSessionId : undefined,
+    )
+    if (!returnTo) throw new Error('Could not build the return link for SayarCheck.')
+    return {
+      baseUrl: sayarCheck.baseUrl,
+      studentId: student.id,
+      studentCode,
+      sessionId,
+      returnTo,
+    }
+  }
+
+  const persistBeforeReturn = (
+    student: Student,
+    sessionId: string,
+  ): void => {
+    if (isEditing) {
+      writeEditSessionDraft(sessionId, { ...draftSnapshot, sessionId })
+    } else {
+      writeStudentSessionDraft(student.id, { ...draftSnapshot, sessionId })
+    }
+  }
+
+  const createNewExam = async (): Promise<void> => {
+    const student = selectedStudent
+    if (!student) throw new Error('Choose a student before creating an exam.')
+    const studentCode = await resolveStudentCodeForLink(student)
+    const sessionId = ensureLinkSessionId(student)
+    persistBeforeReturn(student, sessionId)
+    const url = buildNewExamUrl(
+      buildLinkContext(student, studentCode, sessionId),
+    )
+    if (!url) throw new Error('Could not build the SayarCheck exam link.')
+    window.location.assign(url)
+  }
+
+  const editLinkedExam = async (assignment: ExamAssignment): Promise<void> => {
+    const student = selectedStudent
+    if (!student) throw new Error('Choose a student before editing an exam.')
+    const studentCode =
+      normalizeStudentCode(assignment.studentCode) ??
+      (await resolveStudentCodeForLink(student))
+    const sessionId = ensureLinkSessionId(student)
+    persistBeforeReturn(student, sessionId)
+    const url = buildEditExamUrl(
+      buildLinkContext(student, studentCode, sessionId),
+      assignment.testId,
+    )
+    if (!url) throw new Error('Could not build the SayarCheck builder link.')
+    window.location.assign(url)
+  }
+
+  const checkLinkedExam = async (assignment: ExamAssignment): Promise<void> => {
+    const student = selectedStudent
+    if (!student) throw new Error('Choose a student before checking an exam.')
+    const studentCode =
+      normalizeStudentCode(assignment.studentCode) ??
+      (await resolveStudentCodeForLink(student))
+    const sessionId = ensureLinkSessionId(student)
+    persistBeforeReturn(student, sessionId)
+    const url = buildExamCheckUrl(
+      buildLinkContext(student, studentCode, sessionId),
+      assignment.testId,
+      assignment.firstAttemptId,
+    )
+    if (!url) throw new Error('Could not build the SayarCheck results link.')
+    window.location.assign(url)
+  }
+
+  const linkExistingExam = async (
+    input: string,
+  ): Promise<ExamLinkAttemptResult> => {
+    const student = selectedStudent
+    if (!student) return { ok: false, error: 'Choose a student before linking an exam.' }
+    const parsed = extractShareCodeOrTestId(input)
+    const match = matchExamTest(parsed, sayarCheckTests)
+    if (!match.ok) return { ok: false, error: match.message }
+    if (!match.shareCode) {
+      return {
+        ok: false,
+        error: 'This exam does not have a share code yet. Open it in SayarCheck and publish it first.',
+      }
+    }
+
+    try {
+      const studentCode = await resolveStudentCodeForLink(student)
+      const sessionId = ensureLinkSessionId(student)
+      persistBeforeReturn(student, sessionId)
+      await createExamAssignment({
+        studentId: student.id,
+        studentCode,
+        sessionId,
+        testId: match.test.id,
+        shareCode: match.shareCode,
+        title: match.test.title,
+      })
+      return { ok: true }
+    } catch (error) {
+      return {
+        ok: false,
+        error:
+          error instanceof Error && error.message.trim()
+            ? error.message
+            : 'Could not link this exam. Check your connection and try again.',
+      }
+    }
+  }
+
+  const unlinkExam = async (assignment: ExamAssignment): Promise<void> => {
+    await unlinkExamAssignment(assignment.id)
+  }
 
   // Desktop shortcuts: ⌘/Ctrl+Enter saves, Alt+1/2/3 switches note mode.
   useEffect(() => {
@@ -2060,7 +2252,7 @@ export function LogSessionPage() {
       }
 
       try {
-        const saved = await addSession(sessionPayload)
+        const saved = await addSession(sessionPayload, newSessionId || undefined)
         if (cleanVocabulary(vocabulary).length > 0) {
           try {
             await saveSessionVocabulary(cleanVocabulary(vocabulary), [student.id], saved.id)
@@ -2114,6 +2306,7 @@ export function LogSessionPage() {
           }
         }
         clearStudentSessionDraft(student.id)
+        setNewSessionId('')
         setRecoveredDraftAt(null)
         const savedCue = nextClassCue.trim()
         if (savedCue) setCueBank(rememberCue(savedCue))
@@ -3718,40 +3911,31 @@ export function LogSessionPage() {
               </div>
               {isExam ? (
                 <div className="mt-3 space-y-3">
-                  {sayarCheckEnabled ? (
-                    <div className="rounded-2xl border border-line bg-glass px-3.5 py-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="eyebrow flex items-center gap-1.5">
-                            <GraduationCap size={12} aria-hidden="true" />
-                            SayarCheck
-                          </p>
-                          <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
-                            {mode === 'individual' && selectedStudent
-                              ? `Pick a live published SayarCheck exam for ${selectedStudent.name}, or import scores from a JSON export.`
-                              : 'Import scores from a SayarCheck JSON export.'}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          {mode === 'individual' && selectedStudent ? (
-                            <SayarCheckLinkGenerator
-                              student={selectedStudent}
-                              buttonLabel="Generate Exam Link"
-                              className="px-3 py-1.5 text-[12px]"
-                              onApplyLink={(link) => setExamLink(link)}
-                            />
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => setSayarCheckImportOpen(true)}
-                            className="btn btn-soft px-3 py-1.5 text-[12px]"
-                          >
-                            <Upload size={13} aria-hidden="true" />
-                            Import scores
-                          </button>
-                        </div>
-                      </div>
-                    </div>
+                  {sayarCheckSignedIn &&
+                  mode === 'individual' &&
+                  selectedStudent ? (
+                    <SayarCheckExamLinkCard
+                      assignment={linkedExamAssignment}
+                      ready={sayarCheckTestsReady && examAssignmentsReady}
+                      loadError={examAssignmentsError}
+                      shareUrl={
+                        linkedExamAssignment
+                          ? buildExamShareUrl(
+                              sayarCheck.baseUrl,
+                              linkedExamAssignment.shareCode,
+                              linkedExamAssignment.studentCode ||
+                                selectedStudent.studentCode ||
+                                '',
+                              linkedExamAssignment.id,
+                            )
+                          : ''
+                      }
+                      onCreateNew={createNewExam}
+                      onEdit={editLinkedExam}
+                      onLink={linkExistingExam}
+                      onCheck={checkLinkedExam}
+                      onUnlink={unlinkExam}
+                    />
                   ) : null}
                   <Field
                     label={FEATURE_COPY.en.exam.examTitleLabel}

@@ -18,7 +18,8 @@ import {
   subscribeSayarCheckSubmissions,
   subscribeSayarCheckTests,
 } from '../services/sayarcheckRealtime'
-import type { SayarCheckSubmission, SayarCheckTest } from '../types'
+import { subscribeExamAssignments } from '../services/examAssignments'
+import type { ExamAssignment, SayarCheckSubmission, SayarCheckTest } from '../types'
 import { usePreferences } from './preferences'
 import { useData } from './store'
 
@@ -31,6 +32,14 @@ export interface SayarCheckLiveValue {
   connected: boolean
   /** All normalized SayarCheck tests owned by the signed-in account. */
   tests: SayarCheckTest[]
+  /** True once the live tests listener has emitted its first snapshot. */
+  testsReady: boolean
+  /** Live exam links owned by the signed-in account. */
+  assignments: ExamAssignment[]
+  /** True once the live assignments listener has emitted its first snapshot. */
+  assignmentsReady: boolean
+  /** Last assignment listener error, if any. */
+  assignmentsError: string | null
   /** Only published tests — safe to assign to learners. */
   publishedTests: SayarCheckTest[]
   /** Normalized, deduped live submissions owned by the signed-in account. */
@@ -73,10 +82,13 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
 
   const [tests, setTests] = useState<SayarCheckTest[]>([])
   const [submissions, setSubmissions] = useState<SayarCheckSubmission[]>([])
+  const [assignments, setAssignments] = useState<ExamAssignment[]>([])
   const [refreshToken, setRefreshToken] = useState(0)
   const [testsReady, setTestsReady] = useState(false)
   const [submissionsReady, setSubmissionsReady] = useState(false)
+  const [assignmentsReady, setAssignmentsReady] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [assignmentsError, setAssignmentsError] = useState<string | null>(null)
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null)
   const [mergeTick, setMergeTick] = useState(0)
   const mergingRef = useRef(false)
@@ -99,9 +111,11 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
     setSayarCheckConfig({ enabled: true, autoSync: true })
   }, [signedIn, backend, cloudProfile, sayarCheck, setSayarCheckConfig])
 
-  // Live tests listener.
+  // Live tests listener. Tests stay available for manual exam linking even
+  // when automatic score syncing is paused; submissions and auto-merge remain
+  // gated by autoSyncEnabled below.
   useEffect(() => {
-    if (!autoSyncEnabled || !uid) {
+    if (!signedIn || !uid) {
       setTests([])
       setTestsReady(false)
       return
@@ -127,7 +141,37 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
       cancelled = true
       unsubscribe()
     }
-  }, [autoSyncEnabled, uid, refreshToken])
+  }, [signedIn, uid, refreshToken])
+
+  // Live exam assignments listener.
+  useEffect(() => {
+    if (!signedIn || !uid) {
+      setAssignments([])
+      setAssignmentsReady(false)
+      setAssignmentsError(null)
+      return
+    }
+    let cancelled = false
+    setAssignmentsReady(false)
+    const unsubscribe = subscribeExamAssignments(
+      uid,
+      (next) => {
+        if (cancelled) return
+        setAssignments(next)
+        setAssignmentsReady(true)
+        setAssignmentsError(null)
+      },
+      (listenerError) => {
+        if (cancelled) return
+        setAssignmentsReady(true)
+        setAssignmentsError(errorText(listenerError))
+      },
+    )
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [signedIn, uid, refreshToken])
 
   // Live submissions listener.
   useEffect(() => {
@@ -226,8 +270,10 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(() => {
     setError(null)
+    setAssignmentsError(null)
     setTestsReady(false)
     setSubmissionsReady(false)
+    setAssignmentsReady(false)
     setRefreshToken((token) => token + 1)
     setMergeTick((tick) => tick + 1)
   }, [])
@@ -241,6 +287,10 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
       autoSyncEnabled,
       connected: autoSyncEnabled && !error,
       tests,
+      testsReady,
+      assignments,
+      assignmentsReady,
+      assignmentsError,
       publishedTests,
       submissions,
       publishedTestCount: publishedTests.length,
@@ -256,6 +306,10 @@ export function SayarCheckLiveProvider({ children }: { children: ReactNode }) {
       autoSyncEnabled,
       error,
       tests,
+      testsReady,
+      assignments,
+      assignmentsReady,
+      assignmentsError,
       publishedTests,
       submissions,
       syncedSubmissionCount,

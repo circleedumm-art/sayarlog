@@ -54,7 +54,13 @@ service cloud.firestore {
       allow read: if ownerMatches(resource.data);
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
       allow update: if ownerMatches(resource.data)
-        && request.resource.data.get('ownerId', '') == uid();
+        && request.resource.data.get('ownerId', '') == uid()
+        // Once recorded, the first attempt cannot be cleared or replaced by a retake.
+        && (
+          resource.data.get('firstAttemptId', null) == null
+          || request.resource.data.get('firstAttemptId', null)
+            == resource.data.get('firstAttemptId', null)
+        );
       allow delete: if ownerMatches(resource.data);
     }
 

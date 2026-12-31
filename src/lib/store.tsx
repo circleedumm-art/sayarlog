@@ -821,7 +821,7 @@ export interface DataContextValue {
   dismissNotice: () => void
   addStudent: (input: NewStudentInput) => Promise<Student>
   updateStudent: (id: string, patch: Partial<Omit<Student, 'id'>>) => Promise<void>
-  addSession: (input: NewSessionInput) => Promise<SessionLog>
+  addSession: (input: NewSessionInput, id?: string) => Promise<SessionLog>
   /** Remove one session from Firestore + state; resolves with the deleted record. */
   deleteSession: (id: string) => Promise<SessionLog | null>
   /** Put a deleted session back (same id) so undo is lossless. */
@@ -2379,7 +2379,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const addSession = useCallback(async (input: NewSessionInput): Promise<SessionLog> => {
+  const addSession = useCallback(async (input: NewSessionInput, requestedId?: string): Promise<SessionLog> => {
     markGuestTouched()
     const checks = input.subskillChecks ?? []
     const attendance = input.attendance ?? 'present'
@@ -2428,7 +2428,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       updatedAt: now,
     })
 
-    const session: SessionLog = { ...base, id: newId() }
+    const explicitId = typeof requestedId === 'string' ? requestedId.trim() : ''
+    const sessionId =
+      explicitId && !sessionsRef.current.some((item) => item.id === explicitId)
+        ? explicitId
+        : newId()
+    const session: SessionLog = { ...base, id: sessionId }
     // Optimistic update so charts and history react immediately; Firestore's
     // local cache streams the write and the snapshot confirms it.
     setSessions((previous) =>

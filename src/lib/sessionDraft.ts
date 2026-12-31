@@ -32,6 +32,8 @@ export type LogDraftBySkill = Record<Skill, SubskillDraftItem[]>
 export interface StudentSessionDraft {
   version: 1
   savedAt: string
+  /** Stable id for an unsaved session that has started a SayarCheck link. */
+  sessionId?: string
   date: string
   duration: string
   attendance: AttendanceStatus
@@ -267,6 +269,9 @@ function readDraftByKey(key: string): StudentSessionDraft | null {
     return {
       version: 1,
       savedAt,
+      ...(typeof parsed.sessionId === 'string' && parsed.sessionId.trim()
+        ? { sessionId: parsed.sessionId.trim() }
+        : {}),
       date: text(parsed.date),
       duration: text(parsed.duration, '90'),
       attendance,
@@ -359,6 +364,7 @@ export function clearEditSessionDraft(sessionId: string): void {
 
 /** Only treat a draft as worth recovering once the teacher has entered something. */
 export function hasSessionDraftContent(draft: StudentSessionDraftInput): boolean {
+  if (draft.sessionId) return true
   const hasText = [
     draft.lessonTopic,
     draft.task,
