@@ -2500,8 +2500,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
         payload.myanmarNumerals =
           profile.myanmarNumerals ?? deleteField()
       }
-      if ('sayarCheck' in patch && profile.sayarCheck) {
-        payload.sayarCheck = profile.sayarCheck
+      if ('sayarCheck' in patch) {
+        if (
+          nextSayarCheck &&
+          !sameSayarCheckConfig(base.sayarCheck, nextSayarCheck)
+        ) {
+          // Write every known key explicitly. setDoc({ merge: true }) deep-
+          // merges nested maps, so omitting an optional key (like
+          // lastImportedAt or autoSync) would leave the old server value in
+          // place and make the next snapshot look out of sync forever.
+          payload.sayarCheck = {
+            enabled: nextSayarCheck.enabled,
+            autoSync: nextSayarCheck.autoSync ?? deleteField(),
+            baseUrl: nextSayarCheck.baseUrl,
+            syncKey: nextSayarCheck.syncKey,
+            lastImportedAt: nextSayarCheck.lastImportedAt ?? deleteField(),
+          }
+        } else if (!nextSayarCheck && base.sayarCheck) {
+          payload.sayarCheck = deleteField()
+        }
       }
       await setDoc(doc(fb.db, 'users', uid), payload, { merge: true })
       if ('displayName' in patch || 'photoURL' in patch) {
@@ -2520,7 +2537,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
             : previous,
         )
       }
-      setCloudProfile(profile)
+      setCloudProfile((previous) =>
+        previous && sameCloudProfile(previous, profile) ? previous : profile,
+      )
     },
     [authUser, cloudProfile],
   )

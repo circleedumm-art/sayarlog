@@ -12,7 +12,10 @@ import { SayarCheckLiveProvider } from './lib/sayarcheckSync'
 import { DataProvider, useData } from './lib/store'
 import { ThemeProvider, useTheme } from './lib/theme'
 import type { ColorMode, SayarCheckConfig, ThemeId } from './types'
-import { DEFAULT_SAYARCHECK_BASE_URL } from './services/sayarcheckBridge'
+import {
+  DEFAULT_SAYARCHECK_BASE_URL,
+  normalizeSayarCheckConfig,
+} from './services/sayarcheckBridge'
 import { AccountPage } from './pages/Account'
 import { CalendarPage } from './pages/Calendar'
 import { DashboardPage } from './pages/Dashboard'
@@ -283,15 +286,28 @@ function sameSayarCheckConfig(
   a: SayarCheckConfig | undefined,
   b: SayarCheckConfig | undefined,
 ): boolean {
-  if (!a && !b) return true
-  if (!a || !b) return false
+  const left = a ? normalizeSayarCheckConfig(a) : undefined
+  const right = b ? normalizeSayarCheckConfig(b) : undefined
+  if (!left && !right) return true
+  if (!left || !right) return false
   return (
-    a.enabled === b.enabled &&
-    a.autoSync === b.autoSync &&
-    a.baseUrl === b.baseUrl &&
-    a.syncKey === b.syncKey &&
-    (a.lastImportedAt ?? '') === (b.lastImportedAt ?? '')
+    left.enabled === right.enabled &&
+    left.autoSync === right.autoSync &&
+    left.baseUrl === right.baseUrl &&
+    left.syncKey === right.syncKey &&
+    (left.lastImportedAt ?? '') === (right.lastImportedAt ?? '')
   )
+}
+
+function sayarCheckSyncKey(config: SayarCheckConfig): string {
+  const normalized = normalizeSayarCheckConfig(config)
+  return JSON.stringify({
+    enabled: normalized.enabled,
+    autoSync: normalized.autoSync ?? null,
+    baseUrl: normalized.baseUrl,
+    syncKey: normalized.syncKey,
+    lastImportedAt: normalized.lastImportedAt ?? '',
+  })
 }
 
 function isDefaultSayarCheckConfig(config: SayarCheckConfig): boolean {
@@ -315,28 +331,25 @@ function SayarCheckCloudSync() {
   const hydratedUidRef = useRef<string | null>(null)
   const previousUidRef = useRef<string | null>(null)
   const applyingCloudRef = useRef(false)
-  const lastSeenRef = useRef(JSON.stringify(sayarCheck))
-  const localOverrideRef = useRef(false)
+  // Loop breaker: remember the last uid + config key we attempted to write.
+  // A snapshot that still echoes an older cloud value (or a pending-write
+  // metadata event) must never restart the same write over and over.
+  const lastAttemptRef = useRef<{ uid: string; key: string } | null>(null)
 
   useEffect(() => {
-    const serialized = JSON.stringify(sayarCheck)
-    if (applyingCloudRef.current) {
-      applyingCloudRef.current = false
-      lastSeenRef.current = serialized
-      return
-    }
-    if (serialized !== lastSeenRef.current) localOverrideRef.current = true
-    lastSeenRef.current = serialized
+    if (!applyingCloudRef.current) return
+    applyingCloudRef.current = false
   }, [sayarCheck])
 
   useEffect(() => {
     const nextUid = authUser?.uid ?? null
     if (previousUidRef.current && nextUid !== previousUidRef.current) {
-      localOverrideRef.current = false
+      lastAttemptRef.current = null
     }
     previousUidRef.current = nextUid
     if (!authUser || backend !== 'cloud') {
       hydratedUidRef.current = null
+      lastAttemptRef.current = null
     }
   }, [authUser, backend])
 
@@ -348,16 +361,26 @@ function SayarCheckCloudSync() {
     if (!cloud) return
     if (isDefaultSayarCheckConfig(sayarCheck) && !sameSayarCheckConfig(cloud, sayarCheck)) {
       applyingCloudRef.current = true
+      lastAttemptRef.current = {
+        uid: authUser.uid,
+        key: sayarCheckSyncKey(cloud),
+      }
       setSayarCheckConfig(cloud)
     }
   }, [authUser, backend, cloudProfile, sayarCheck, setSayarCheckConfig])
 
   useEffect(() => {
     if (!authUser || backend !== 'cloud' || !cloudProfile) return
-    if (hydratedUidRef.current !== authUser.uid) return
+    const uid = authUser.uid
+    if (hydratedUidRef.current !== uid) return
     if (applyingCloudRef.current) return
-    if (sameSayarCheckConfig(cloudProfile.sayarCheck, sayarCheck)) return
-    void updateCloudProfile({ sayarCheck }).catch((error) => {
+    const localConfig = normalizeSayarCheckConfig(sayarCheck)
+    if (sameSayarCheckConfig(cloudProfile.sayarCheck, localConfig)) return
+    const key = sayarCheckSyncKey(localConfig)
+    const lastAttempt = lastAttemptRef.current
+    if (lastAttempt && lastAttempt.uid === uid && lastAttempt.key === key) return
+    lastAttemptRef.current = { uid, key }
+    void updateCloudProfile({ sayarCheck: localConfig }).catch((error) => {
       console.warn('SayarLog: could not sync SayarCheck settings to the cloud profile.', error)
     })
   }, [authUser, backend, cloudProfile, sayarCheck, updateCloudProfile])
