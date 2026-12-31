@@ -69,7 +69,7 @@ service cloud.firestore {
     // /t/:shareCode) will be finalized before deploying these rules so the
     // student flow never breaks.
     match /tests/{docId} {
-      allow read: if ownerMatches(resource.data);
+      allow read: if ownerMatches(resource.data) || resource.data.status == 'published';
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
       allow update: if ownerMatches(resource.data)
         && request.resource.data.get('ownerId', '') == uid();
