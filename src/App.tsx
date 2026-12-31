@@ -79,14 +79,17 @@ function AppShell() {
  */
 function AppearanceCloudSync() {
   const { authUser, backend, cloudProfile, updateCloudProfile } = useData()
-  const { theme, mode, setTheme, setMode } = useTheme()
+  const { theme, colorMode, setTheme, setColorMode } = useTheme()
   const hydratedUidRef = useRef<string | null>(null)
   const pendingRef = useRef<{
     uid: string
     theme?: ThemeId
     colorMode?: ColorMode
   } | null>(null)
-  const lastSeenRef = useRef<{ theme: ThemeId; mode: ColorMode }>({ theme, mode })
+  const lastSeenRef = useRef<{ theme: ThemeId; colorMode: ColorMode }>({
+    theme,
+    colorMode,
+  })
   const localOverridesRef = useRef<{ theme: boolean; colorMode: boolean }>({
     theme: false,
     colorMode: false,
@@ -99,13 +102,13 @@ function AppearanceCloudSync() {
   useEffect(() => {
     if (applyingCloudRef.current) {
       applyingCloudRef.current = false
-      lastSeenRef.current = { theme, mode }
+      lastSeenRef.current = { theme, colorMode }
       return
     }
     if (theme !== lastSeenRef.current.theme) localOverridesRef.current.theme = true
-    if (mode !== lastSeenRef.current.mode) localOverridesRef.current.colorMode = true
-    lastSeenRef.current = { theme, mode }
-  }, [theme, mode])
+    if (colorMode !== lastSeenRef.current.colorMode) localOverridesRef.current.colorMode = true
+    lastSeenRef.current = { theme, colorMode }
+  }, [theme, colorMode])
 
   useEffect(() => {
     const nextUid = authUser?.uid ?? null
@@ -130,7 +133,9 @@ function AppearanceCloudSync() {
     const adoptTheme = Boolean(
       cloudTheme && cloudTheme !== theme && !localOverridesRef.current.theme,
     )
-    const adoptMode = Boolean(cloudMode && cloudMode !== mode && !localOverridesRef.current.colorMode)
+    const adoptMode = Boolean(
+      cloudMode && cloudMode !== colorMode && !localOverridesRef.current.colorMode,
+    )
     if (!adoptTheme && !adoptMode) return
     pendingRef.current = {
       uid: authUser.uid,
@@ -139,8 +144,8 @@ function AppearanceCloudSync() {
     }
     applyingCloudRef.current = true
     if (adoptTheme && cloudTheme) setTheme(cloudTheme)
-    if (adoptMode && cloudMode) setMode(cloudMode)
-  }, [authUser, backend, cloudProfile, theme, mode, setTheme, setMode])
+    if (adoptMode && cloudMode) setColorMode(cloudMode)
+  }, [authUser, backend, cloudProfile, theme, colorMode, setTheme, setColorMode])
 
   useEffect(() => {
     if (!authUser || backend !== 'cloud' || !cloudProfile) return
@@ -148,15 +153,15 @@ function AppearanceCloudSync() {
     const pending = pendingRef.current
     if (pending && pending.uid === authUser.uid) {
       const themeReady = !pending.theme || pending.theme === theme
-      const modeReady = !pending.colorMode || pending.colorMode === mode
+      const modeReady = !pending.colorMode || pending.colorMode === colorMode
       if (!themeReady || !modeReady) return
       pendingRef.current = null
     }
-    if (cloudProfile.theme === theme && cloudProfile.colorMode === mode) return
-    void updateCloudProfile({ theme, colorMode: mode }).catch((error) => {
+    if (cloudProfile.theme === theme && cloudProfile.colorMode === colorMode) return
+    void updateCloudProfile({ theme, colorMode }).catch((error) => {
       console.warn('SayarLog: could not sync appearance preference to the cloud profile.', error)
     })
-  }, [authUser, backend, cloudProfile, theme, mode, updateCloudProfile])
+  }, [authUser, backend, cloudProfile, theme, colorMode, updateCloudProfile])
 
   return null
 }

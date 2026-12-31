@@ -29,16 +29,27 @@ export const SKILLS = [
 export type Skill = (typeof SKILLS)[number]
 
 export const THEME_IDS = [
-  'monochrome',
-  'matcha',
-  'terracotta',
-  'indigo',
-  'rosewood',
+  'crimson-cream',
+  'inle-slate',
+  'bagan-amber',
+  'laphet-sage',
+  'irrawaddy-dusk',
 ] as const
 export type ThemeId = (typeof THEME_IDS)[number]
 
-export const COLOR_MODES = ['light', 'dark'] as const
+export const COLOR_MODES = ['light', 'dark', 'system'] as const
 export type ColorMode = (typeof COLOR_MODES)[number]
+/** Resolved appearance mode after evaluating `system`. */
+export type ResolvedColorMode = 'light' | 'dark'
+
+/** Legacy SayarLog palette ids mapped onto their SayarCheck-aligned successors. */
+export const LEGACY_THEME_ID_MAP: Record<string, ThemeId> = {
+  monochrome: 'inle-slate',
+  matcha: 'laphet-sage',
+  terracotta: 'bagan-amber',
+  indigo: 'irrawaddy-dusk',
+  rosewood: 'crimson-cream',
+}
 
 /** @deprecated Use `ColorMode`; kept as a compatibility alias. */
 export type Theme = ColorMode

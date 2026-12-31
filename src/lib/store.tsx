@@ -28,7 +28,9 @@ import {
 } from 'firebase/firestore'
 import {
   DEFAULT_SCHOOL_TAG,
+  LEGACY_THEME_ID_MAP,
   SKILLS,
+  THEME_IDS,
   type ColorMode,
   type CustomDiagnosticCheck,
   type ExamRecord,
@@ -397,22 +399,14 @@ function normalizeDefaultLanguage(value: unknown): DefaultLanguage {
   return value === 'my' ? 'my' : 'en'
 }
 
-const THEME_ID_VALUES: readonly ThemeId[] = [
-  'monochrome',
-  'matcha',
-  'terracotta',
-  'indigo',
-  'rosewood',
-]
-
 function normalizeThemeId(value: unknown): ThemeId | undefined {
-  return typeof value === 'string' && (THEME_ID_VALUES as readonly string[]).includes(value)
-    ? (value as ThemeId)
-    : undefined
+  if (typeof value !== 'string') return undefined
+  if ((THEME_IDS as readonly string[]).includes(value)) return value as ThemeId
+  return LEGACY_THEME_ID_MAP[value]
 }
 
 function normalizeColorMode(value: unknown): ColorMode | undefined {
-  return value === 'light' || value === 'dark' ? value : undefined
+  return value === 'light' || value === 'dark' || value === 'system' ? value : undefined
 }
 
 function normalizeProfile(
@@ -2900,6 +2894,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       window.localStorage.removeItem(LEGACY_CALENDAR_KEY)
       window.localStorage.removeItem('sayarlog:prefs:v1')
       window.localStorage.removeItem('sayarlog:theme')
+      window.localStorage.removeItem('sayarlog:theme:v2')
+      window.localStorage.removeItem('sayarlog:color-mode:v1')
       window.localStorage.removeItem('sayarlog:cue-bank:v1')
       window.localStorage.removeItem('sayarlog:session-draft:v1')
     } catch (error) {

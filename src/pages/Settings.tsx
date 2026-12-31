@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   ListChecks,
   LoaderCircle,
+  Monitor,
   Moon,
   Palette,
   Pencil,
@@ -44,6 +45,7 @@ import {
 } from '../lib/festivals'
 import { useData } from '../lib/store'
 import { useTheme } from '../lib/theme'
+import { THEME_META } from '../lib/themeMeta'
 import { classNames, formatRelativeDate, todayInputValue } from '../lib/utils'
 import {
   DEFAULT_SCHOOL_TAGS,
@@ -86,60 +88,6 @@ const TIMEZONE_SUGGESTIONS = [
   'Europe/London',
   'America/New_York',
   'Australia/Sydney',
-]
-
-const THEME_CHOICES: Array<{
-  id: ThemeId
-  label: string
-  hint: string
-  /** Primary · secondary · tertiary accents for each colour mode. */
-  swatches: Record<ColorMode, [string, string, string]>
-}> = [
-  {
-    id: 'monochrome',
-    label: 'Monochrome',
-    hint: 'Ink · slate · paper',
-    swatches: {
-      light: ['#1d1d1d', '#6e6e6e', '#a3a3a3'],
-      dark: ['#f5f5f4', '#a8a8a8', '#6a6a6a'],
-    },
-  },
-  {
-    id: 'matcha',
-    label: 'Matcha',
-    hint: 'Sage · plum · ochre',
-    swatches: {
-      light: ['#4f7048', '#965a78', '#b5873e'],
-      dark: ['#b8dab1', '#e5a6c0', '#e6bd7e'],
-    },
-  },
-  {
-    id: 'terracotta',
-    label: 'Terracotta',
-    hint: 'Clay · teal · slate-indigo',
-    swatches: {
-      light: ['#9c4f32', '#477f7b', '#5d6694'],
-      dark: ['#f0b091', '#8dc4bf', '#aab2e4'],
-    },
-  },
-  {
-    id: 'indigo',
-    label: 'Indigo',
-    hint: 'Twilight · apricot · chartreuse',
-    swatches: {
-      light: ['#4450a0', '#c9875b', '#87974f'],
-      dark: ['#bdc6ff', '#efb488', '#c8d49a'],
-    },
-  },
-  {
-    id: 'rosewood',
-    label: 'Rosewood',
-    hint: 'Rosewood · moss · sand',
-    swatches: {
-      light: ['#8d4662', '#6f8455', '#b8935f'],
-      dark: ['#efb7cb', '#b2c79a', '#e7c89c'],
-    },
-  },
 ]
 
 const NAV_LINKS: Array<{ href: string; label: string }> = [
@@ -935,7 +883,7 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
     cloudProfile,
     updateCloudProfile,
   } = useData()
-  const { theme, mode, setTheme, setMode } = useTheme()
+  const { theme, colorMode, setTheme, setMode } = useTheme()
   const {
     density,
     setDensity,
@@ -1102,7 +1050,7 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
   }
 
   const handleModeChange = (next: ColorMode) => {
-    if (next === mode) return
+    if (next === colorMode) return
     setMode(next)
     chime('toggle')
   }
@@ -1336,9 +1284,9 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
             Appearance &amp; Festivals
           </h2>
           <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
-            Choose a mood theme, light or dark mode, layout density, brand mark and seasonal
-            festival overlays. Theme and mode sync with your account; the rest stays on this
-            device.
+            Five Myanmar-inspired palettes, each with a Light and Dark variant. Palette and
+            appearance are saved separately — mix and match freely. Layout density, brand mark
+            and festival overlays stay on this device; palette and mode sync with your account.
           </p>
         </div>
 
@@ -1357,7 +1305,7 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
                 <h3 className="font-display text-[19px] font-medium leading-tight text-ink">
                   Theme &amp; density
                 </h3>
-                <p className="text-[11.5px] text-ink-mute">Five moods · light or dark</p>
+                <p className="text-[11.5px] text-ink-mute">Five palettes · each with Light &amp; Dark</p>
               </div>
             </div>
 
@@ -1370,38 +1318,86 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
                 <div
                   role="group"
                   aria-label="Mood theme"
-                  className="mt-2 grid grid-cols-2 gap-1.5"
+                  className="mt-2 grid gap-2 sm:grid-cols-2"
                 >
-                  {THEME_CHOICES.map((choice) => {
+                  {THEME_META.map((choice) => {
                     const active = choice.id === theme
+                    const light = choice.swatches.light
+                    const dark = choice.swatches.dark
                     return (
                       <button
                         key={choice.id}
                         type="button"
                         aria-pressed={active}
+                        title={choice.tagline}
                         onClick={() => handleThemeChange(choice.id)}
-                        className="theme-choice"
+                        className="theme-choice theme-choice-dual"
                       >
-                        <span className="theme-swatches" aria-hidden="true">
-                          {choice.swatches[mode].map((color) => (
-                            <span key={color} style={{ background: color }} />
-                          ))}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[12px] font-medium leading-tight text-ink">
-                            {choice.label}
+                        <span className="flex w-full min-w-0 items-start justify-between gap-2">
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[12px] font-medium leading-tight text-ink">
+                              {choice.name}
+                            </span>
+                            <span className="block truncate text-[10px] leading-tight text-ink-mute">
+                              {choice.tagline}
+                            </span>
                           </span>
-                          <span className="block truncate text-[10px] leading-tight text-ink-mute">
-                            {choice.hint}
+                          {active ? (
+                            <Check
+                              size={13}
+                              className="shrink-0 text-sage-strong"
+                              aria-hidden="true"
+                            />
+                          ) : null}
+                        </span>
+                        <span className="theme-dual-preview" aria-hidden="true">
+                          <span
+                            className="theme-preview"
+                            style={{ backgroundColor: light.canvas }}
+                          >
+                            <span className="theme-preview-label" style={{ color: light.ink }}>
+                              <Sun size={10} aria-hidden="true" /> Light
+                            </span>
+                            <span className="theme-preview-swatches">
+                              {[
+                                light.canvas,
+                                light.surface,
+                                light.primary,
+                                light.accent,
+                                light.complement,
+                                light.ink,
+                              ].map((color, index) => (
+                                <span
+                                  key={`light-${choice.id}-${index}`}
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </span>
+                          </span>
+                          <span
+                            className="theme-preview"
+                            style={{ backgroundColor: dark.canvas }}
+                          >
+                            <span className="theme-preview-label" style={{ color: dark.ink }}>
+                              <Moon size={10} aria-hidden="true" /> Dark
+                            </span>
+                            <span className="theme-preview-swatches">
+                              {[
+                                dark.canvas,
+                                dark.surface,
+                                dark.primary,
+                                dark.accent,
+                                dark.complement,
+                                dark.ink,
+                              ].map((color, index) => (
+                                <span
+                                  key={`dark-${choice.id}-${index}`}
+                                  style={{ backgroundColor: color }}
+                                />
+                              ))}
+                            </span>
                           </span>
                         </span>
-                        {active ? (
-                          <Check
-                            size={13}
-                            className="shrink-0 text-sage-strong"
-                            aria-hidden="true"
-                          />
-                        ) : null}
                       </button>
                     )
                   })}
@@ -1409,12 +1405,12 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
               </div>
 
               <div>
-                <p className="detail-label">Mode</p>
+                <p className="detail-label">Appearance mode</p>
                 <SegmentedControl<ColorMode>
                   layoutId="settings-mode"
-                  label="Light or dark mode"
+                  label="Light, dark or system appearance mode"
                   className="mt-2 w-full sm:w-auto"
-                  value={mode}
+                  value={colorMode}
                   onChange={handleModeChange}
                   options={[
                     {
@@ -1437,11 +1433,22 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
                       ),
                       className: 'flex-1 sm:flex-none',
                     },
+                    {
+                      id: 'system',
+                      label: (
+                        <>
+                          <Monitor size={13} aria-hidden="true" />
+                          System
+                        </>
+                      ),
+                      className: 'flex-1 sm:flex-none',
+                    },
                   ]}
                 />
                 <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
-                  Pick a palette mood, then switch light or dark without losing it. The top-bar
-                  toggle flips mode instantly and stays in sync.
+                  Pick a palette, then choose Light, Dark or System without losing it. System
+                  follows your device and updates live. The top-bar toggle flips between light
+                  and dark instantly and stays in sync.
                 </p>
               </div>
 

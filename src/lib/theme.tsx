@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react'
-import type { ColorMode, ThemeId } from '../types'
+import type { ColorMode, ResolvedColorMode, ThemeId } from '../types'
+import { META_COLOR } from './themeMeta'
 import { usePreferences } from './preferences'
 
 export interface ChartPalette {
@@ -18,186 +19,184 @@ export interface ChartPalette {
   areaBottom: string
 }
 
-type ThemePaletteMap = Record<ColorMode, ChartPalette>
+type ThemePaletteMap = Record<ResolvedColorMode, ChartPalette>
 
 const CHART_PALETTES: Record<ThemeId, ThemePaletteMap> = {
-  monochrome: {
+  'crimson-cream': {
     light: {
-      sage: '#1d1d1d',
-      secondary: '#6e6e6e',
-      tertiary: '#a3a3a3',
-      grid: 'rgba(20, 20, 20, 0.10)',
-      axis: '#707070',
-      tooltipBg: 'rgba(255, 255, 255, 0.97)',
-      tooltipBorder: 'rgba(20, 20, 20, 0.16)',
-      ink: '#161616',
-      muted: '#707070',
-      dotFill: '#ffffff',
-      radarFill: 'rgba(70, 70, 70, 0.24)',
-      areaTop: 'rgba(70, 70, 70, 0.28)',
-      areaBottom: 'rgba(70, 70, 70, 0.02)',
+      sage: '#A8323E',
+      secondary: '#2D6A6E',
+      tertiary: '#C86D2D',
+      grid: 'rgba(30, 32, 40, 0.1)',
+      axis: '#575B66',
+      tooltipBg: 'rgba(255, 252, 246, 0.97)',
+      tooltipBorder: 'rgba(38, 28, 33, 0.2)',
+      ink: '#1E2028',
+      muted: '#575B66',
+      dotFill: '#FFFCF6',
+      radarFill: 'rgba(45, 106, 110, 0.24)',
+      areaTop: 'rgba(45, 106, 110, 0.3)',
+      areaBottom: 'rgba(45, 106, 110, 0.02)',
     },
     dark: {
-      sage: '#f5f5f4',
-      secondary: '#a8a8a8',
-      tertiary: '#6a6a6a',
-      grid: 'rgba(245, 245, 244, 0.12)',
-      axis: '#969694',
-      tooltipBg: 'rgba(24, 24, 26, 0.97)',
-      tooltipBorder: 'rgba(245, 245, 244, 0.22)',
-      ink: '#f5f5f4',
-      muted: '#969694',
-      dotFill: '#1f1f22',
-      radarFill: 'rgba(210, 210, 208, 0.24)',
-      areaTop: 'rgba(210, 210, 208, 0.28)',
-      areaBottom: 'rgba(210, 210, 208, 0.02)',
+      sage: '#EC97A6',
+      secondary: '#6CC0B8',
+      tertiary: '#EDAA74',
+      grid: 'rgba(247, 236, 232, 0.12)',
+      axis: '#C6A9AE',
+      tooltipBg: 'rgba(47, 30, 37, 0.97)',
+      tooltipBorder: 'rgba(247, 236, 232, 0.24)',
+      ink: '#F7ECE8',
+      muted: '#C6A9AE',
+      dotFill: '#2F1E25',
+      radarFill: 'rgba(108, 192, 184, 0.24)',
+      areaTop: 'rgba(108, 192, 184, 0.3)',
+      areaBottom: 'rgba(108, 192, 184, 0.02)',
     },
   },
-  matcha: {
+  'inle-slate': {
     light: {
-      sage: '#4f7048',
-      secondary: '#965a78',
-      tertiary: '#b5873e',
-      grid: 'rgba(44, 64, 42, 0.10)',
-      axis: '#6b7a6a',
-      tooltipBg: 'rgba(251, 252, 248, 0.97)',
-      tooltipBorder: 'rgba(44, 64, 42, 0.16)',
-      ink: '#1f2a1e',
-      muted: '#6b7a6a',
-      dotFill: '#f3f5ee',
-      radarFill: 'rgba(150, 90, 120, 0.24)',
-      areaTop: 'rgba(150, 90, 120, 0.30)',
-      areaBottom: 'rgba(150, 90, 120, 0.02)',
+      sage: '#3B7F8A',
+      secondary: '#C06648',
+      tertiary: '#C06648',
+      grid: 'rgba(24, 38, 43, 0.1)',
+      axis: '#4E6269',
+      tooltipBg: 'rgba(248, 251, 251, 0.97)',
+      tooltipBorder: 'rgba(24, 38, 43, 0.2)',
+      ink: '#18262B',
+      muted: '#4E6269',
+      dotFill: '#F8FBFB',
+      radarFill: 'rgba(192, 102, 72, 0.24)',
+      areaTop: 'rgba(192, 102, 72, 0.3)',
+      areaBottom: 'rgba(192, 102, 72, 0.02)',
     },
     dark: {
-      sage: '#b8dab1',
-      secondary: '#e5a6c0',
-      tertiary: '#e6bd7e',
-      grid: 'rgba(224, 240, 219, 0.12)',
-      axis: '#94a48e',
-      tooltipBg: 'rgba(23, 30, 22, 0.97)',
-      tooltipBorder: 'rgba(224, 240, 219, 0.22)',
-      ink: '#eef4e9',
-      muted: '#94a48e',
-      dotFill: '#1d261c',
-      radarFill: 'rgba(229, 166, 192, 0.24)',
-      areaTop: 'rgba(229, 166, 192, 0.30)',
-      areaBottom: 'rgba(229, 166, 192, 0.02)',
+      sage: '#84D6D0',
+      secondary: '#E29C7A',
+      tertiary: '#E29C7A',
+      grid: 'rgba(232, 243, 243, 0.12)',
+      axis: '#98B4B8',
+      tooltipBg: 'rgba(22, 42, 50, 0.97)',
+      tooltipBorder: 'rgba(232, 243, 243, 0.24)',
+      ink: '#E8F3F3',
+      muted: '#98B4B8',
+      dotFill: '#162A32',
+      radarFill: 'rgba(226, 156, 122, 0.24)',
+      areaTop: 'rgba(226, 156, 122, 0.3)',
+      areaBottom: 'rgba(226, 156, 122, 0.02)',
     },
   },
-  terracotta: {
+  'bagan-amber': {
     light: {
-      sage: '#9c4f32',
-      secondary: '#477f7b',
-      tertiary: '#5d6694',
-      grid: 'rgba(88, 57, 40, 0.10)',
-      axis: '#806b5e',
-      tooltipBg: 'rgba(255, 250, 244, 0.97)',
-      tooltipBorder: 'rgba(88, 57, 40, 0.16)',
-      ink: '#33231b',
-      muted: '#806b5e',
-      dotFill: '#faf3ec',
-      radarFill: 'rgba(71, 127, 123, 0.24)',
-      areaTop: 'rgba(71, 127, 123, 0.30)',
-      areaBottom: 'rgba(71, 127, 123, 0.02)',
+      sage: '#C46E2E',
+      secondary: '#46587C',
+      tertiary: '#B8611F',
+      grid: 'rgba(43, 33, 24, 0.1)',
+      axis: '#6A5848',
+      tooltipBg: 'rgba(252, 248, 240, 0.97)',
+      tooltipBorder: 'rgba(43, 33, 24, 0.2)',
+      ink: '#2B2118',
+      muted: '#6A5848',
+      dotFill: '#FCF8F0',
+      radarFill: 'rgba(70, 88, 124, 0.24)',
+      areaTop: 'rgba(70, 88, 124, 0.3)',
+      areaBottom: 'rgba(70, 88, 124, 0.02)',
     },
     dark: {
-      sage: '#f0b091',
-      secondary: '#8dc4bf',
-      tertiary: '#aab2e4',
-      grid: 'rgba(250, 225, 205, 0.12)',
-      axis: '#b09a8b',
-      tooltipBg: 'rgba(35, 25, 20, 0.97)',
-      tooltipBorder: 'rgba(250, 225, 205, 0.22)',
-      ink: '#f7ece4',
-      muted: '#b09a8b',
-      dotFill: '#2b1f19',
-      radarFill: 'rgba(141, 196, 191, 0.24)',
-      areaTop: 'rgba(141, 196, 191, 0.30)',
-      areaBottom: 'rgba(141, 196, 191, 0.02)',
+      sage: '#F0BE7D',
+      secondary: '#8198BE',
+      tertiary: '#E6AA64',
+      grid: 'rgba(247, 238, 223, 0.12)',
+      axis: '#C4B09A',
+      tooltipBg: 'rgba(46, 33, 24, 0.97)',
+      tooltipBorder: 'rgba(247, 238, 223, 0.24)',
+      ink: '#F7EEDF',
+      muted: '#C4B09A',
+      dotFill: '#2E2118',
+      radarFill: 'rgba(129, 152, 190, 0.24)',
+      areaTop: 'rgba(129, 152, 190, 0.3)',
+      areaBottom: 'rgba(129, 152, 190, 0.02)',
     },
   },
-  indigo: {
+  'laphet-sage': {
     light: {
-      sage: '#4450a0',
-      secondary: '#c9875b',
-      tertiary: '#87974f',
-      grid: 'rgba(40, 50, 92, 0.10)',
-      axis: '#6b7391',
-      tooltipBg: 'rgba(251, 252, 255, 0.97)',
-      tooltipBorder: 'rgba(40, 50, 92, 0.16)',
-      ink: '#1b2035',
-      muted: '#6b7391',
-      dotFill: '#f1f3fa',
-      radarFill: 'rgba(201, 135, 91, 0.24)',
-      areaTop: 'rgba(201, 135, 91, 0.30)',
-      areaBottom: 'rgba(201, 135, 91, 0.02)',
+      sage: '#4A7A63',
+      secondary: '#B46A4F',
+      tertiary: '#B46A4F',
+      grid: 'rgba(27, 38, 33, 0.1)',
+      axis: '#506157',
+      tooltipBg: 'rgba(248, 251, 246, 0.97)',
+      tooltipBorder: 'rgba(27, 38, 33, 0.2)',
+      ink: '#1B2621',
+      muted: '#506157',
+      dotFill: '#F8FBF6',
+      radarFill: 'rgba(180, 106, 79, 0.24)',
+      areaTop: 'rgba(180, 106, 79, 0.3)',
+      areaBottom: 'rgba(180, 106, 79, 0.02)',
     },
     dark: {
-      sage: '#bdc6ff',
-      secondary: '#efb488',
-      tertiary: '#c8d49a',
-      grid: 'rgba(213, 222, 255, 0.12)',
-      axis: '#939cc2',
-      tooltipBg: 'rgba(21, 26, 48, 0.97)',
-      tooltipBorder: 'rgba(213, 222, 255, 0.22)',
-      ink: '#eef1ff',
-      muted: '#939cc2',
-      dotFill: '#1b213b',
-      radarFill: 'rgba(239, 180, 136, 0.24)',
-      areaTop: 'rgba(239, 180, 136, 0.30)',
-      areaBottom: 'rgba(239, 180, 136, 0.02)',
+      sage: '#86D2AF',
+      secondary: '#D89F84',
+      tertiary: '#D89F84',
+      grid: 'rgba(233, 244, 236, 0.12)',
+      axis: '#99B4A4',
+      tooltipBg: 'rgba(22, 39, 31, 0.97)',
+      tooltipBorder: 'rgba(233, 244, 236, 0.24)',
+      ink: '#E9F4EC',
+      muted: '#99B4A4',
+      dotFill: '#16271F',
+      radarFill: 'rgba(216, 159, 132, 0.24)',
+      areaTop: 'rgba(216, 159, 132, 0.3)',
+      areaBottom: 'rgba(216, 159, 132, 0.02)',
     },
   },
-  rosewood: {
+  'irrawaddy-dusk': {
     light: {
-      sage: '#8d4662',
-      secondary: '#6f8455',
-      tertiary: '#b8935f',
-      grid: 'rgba(83, 48, 58, 0.10)',
-      axis: '#836a73',
-      tooltipBg: 'rgba(255, 250, 251, 0.97)',
-      tooltipBorder: 'rgba(83, 48, 58, 0.16)',
-      ink: '#352128',
-      muted: '#836a73',
-      dotFill: '#f9f1f2',
-      radarFill: 'rgba(111, 132, 85, 0.24)',
-      areaTop: 'rgba(111, 132, 85, 0.30)',
-      areaBottom: 'rgba(111, 132, 85, 0.02)',
+      sage: '#5A5DA0',
+      secondary: '#D06A54',
+      tertiary: '#D06A54',
+      grid: 'rgba(30, 32, 48, 0.1)',
+      axis: '#5A5D76',
+      tooltipBg: 'rgba(250, 249, 253, 0.97)',
+      tooltipBorder: 'rgba(30, 32, 48, 0.2)',
+      ink: '#1E2030',
+      muted: '#5A5D76',
+      dotFill: '#FAF9FD',
+      radarFill: 'rgba(208, 106, 84, 0.24)',
+      areaTop: 'rgba(208, 106, 84, 0.3)',
+      areaBottom: 'rgba(208, 106, 84, 0.02)',
     },
     dark: {
-      sage: '#efb7cb',
-      secondary: '#b2c79a',
-      tertiary: '#e7c89c',
-      grid: 'rgba(250, 224, 235, 0.12)',
-      axis: '#b59ba5',
-      tooltipBg: 'rgba(36, 24, 30, 0.97)',
-      tooltipBorder: 'rgba(250, 224, 235, 0.22)',
-      ink: '#fbeef3',
-      muted: '#b59ba5',
-      dotFill: '#2c1e25',
-      radarFill: 'rgba(111, 132, 85, 0.24)',
-      areaTop: 'rgba(178, 199, 154, 0.30)',
-      areaBottom: 'rgba(178, 199, 154, 0.02)',
+      sage: '#ADB0F6',
+      secondary: '#F3AA8C',
+      tertiary: '#F3AA8C',
+      grid: 'rgba(240, 238, 250, 0.12)',
+      axis: '#A8A8C8',
+      tooltipBg: 'rgba(26, 28, 56, 0.97)',
+      tooltipBorder: 'rgba(240, 238, 250, 0.24)',
+      ink: '#F0EEFA',
+      muted: '#A8A8C8',
+      dotFill: '#1A1C38',
+      radarFill: 'rgba(243, 170, 140, 0.24)',
+      areaTop: 'rgba(243, 170, 140, 0.3)',
+      areaBottom: 'rgba(243, 170, 140, 0.02)',
     },
   },
-}
-
-const META_COLOR: Record<ThemeId, Record<ColorMode, string>> = {
-  monochrome: { light: '#f2f2ef', dark: '#0d0d0f' },
-  matcha: { light: '#eef2e6', dark: '#0d140c' },
-  terracotta: { light: '#f6ede2', dark: '#150e0b' },
-  indigo: { light: '#ebeffa', dark: '#090c18' },
-  rosewood: { light: '#f5e8ec', dark: '#150c10' },
 }
 
 export interface ThemeContextValue {
-  /** Mood-based palette id (data-theme) */
+  /** Palette id (data-theme) */
   theme: ThemeId
-  /** Light/dark variant of the active palette (data-mode) */
-  mode: ColorMode
+  /** Effective light/dark appearance after resolving `system` (data-mode) */
+  mode: ResolvedColorMode
+  /** Requested appearance mode: light, dark, or system (data-color-mode) */
+  colorMode: ColorMode
+  /** Alias for the resolved effective mode. */
+  effectiveMode: ResolvedColorMode
+  isDark: boolean
   setTheme: (theme: ThemeId) => void
   setMode: (mode: ColorMode) => void
+  setColorMode: (mode: ColorMode) => void
   toggleMode: () => void
   palette: ChartPalette
 }
@@ -207,9 +206,14 @@ const ThemeContext = createContext<ThemeContextValue | null>(null)
 /** Tokens that older builds or extensions may have set inline on <html>. */
 const INLINE_THEME_TOKENS = [
   '--bg-app',
+  '--bg',
+  '--surface',
+  '--surface-elevated',
   '--bg-surface',
   '--bg-elevated',
+  '--border',
   '--border-subtle',
+  '--text',
   '--text-primary',
   '--text-muted',
   '--canvas',
@@ -226,6 +230,8 @@ const INLINE_THEME_TOKENS = [
   '--sage-strong-hover',
   '--sage-soft',
   '--on-sage',
+  '--accent',
+  '--accent-soft',
   '--accent-primary',
   '--accent-secondary',
   '--accent-tertiary',
@@ -240,7 +246,7 @@ const INLINE_THEME_TOKENS = [
   '--option-bg',
 ] as const
 
-function applyTheme(theme: ThemeId, mode: ColorMode): void {
+function applyTheme(theme: ThemeId, mode: ResolvedColorMode, colorMode: ColorMode): void {
   const root = document.documentElement
   // A stale inline token would beat the [data-theme][data-mode] cascade.
   INLINE_THEME_TOKENS.forEach((token) => root.style.removeProperty(token))
@@ -249,32 +255,39 @@ function applyTheme(theme: ThemeId, mode: ColorMode): void {
   root.style.removeProperty('color')
   root.dataset.theme = theme
   root.dataset.mode = mode
+  root.dataset.scheme = mode
+  root.dataset.colorMode = colorMode
   root.style.colorScheme = mode
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute('content', META_COLOR[theme][mode])
 }
 
 /**
- * Applies the active mood theme + colour mode (owned by Preferences so both are
- * persisted locally and mirrored to Firestore users/{uid}).
+ * Applies the active palette + appearance mode (owned by Preferences so both
+ * are persisted locally and mirrored to Firestore users/{uid}).
  */
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const { theme, colorMode, setTheme, setColorMode, toggleColorMode } = usePreferences()
+  const { theme, colorMode, effectiveColorMode, setTheme, setColorMode, toggleColorMode } =
+    usePreferences()
 
   useEffect(() => {
-    applyTheme(theme, colorMode)
-  }, [theme, colorMode])
+    applyTheme(theme, effectiveColorMode, colorMode)
+  }, [theme, colorMode, effectiveColorMode])
 
   const value = useMemo<ThemeContextValue>(
     () => ({
       theme,
-      mode: colorMode,
+      mode: effectiveColorMode,
+      colorMode,
+      effectiveMode: effectiveColorMode,
+      isDark: effectiveColorMode === 'dark',
       setTheme,
       setMode: setColorMode,
+      setColorMode,
       toggleMode: toggleColorMode,
-      palette: CHART_PALETTES[theme][colorMode],
+      palette: CHART_PALETTES[theme][effectiveColorMode],
     }),
-    [theme, colorMode, setTheme, setColorMode, toggleColorMode],
+    [theme, colorMode, effectiveColorMode, setTheme, setColorMode, toggleColorMode],
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

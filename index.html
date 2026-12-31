@@ -13,7 +13,7 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="mobile-web-app-capable" content="yes" />
-    <meta name="theme-color" content="#f3f5ee" id="theme-color-meta" />
+    <meta name="theme-color" content="#F5F1E8" id="theme-color-meta" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -35,44 +35,75 @@
       crossorigin
     />
     <script>
-      // Apply the saved theme + colour mode before first paint to avoid a palette flash.
+      // Apply the saved palette + colour mode before first paint to avoid a flash.
       (function () {
         try {
-          var themes = ['monochrome', 'matcha', 'terracotta', 'indigo', 'rosewood'];
-          var metaColors = {
-            monochrome: { light: '#f2f2ef', dark: '#0d0d0f' },
-            matcha: { light: '#eef2e6', dark: '#0d140c' },
-            terracotta: { light: '#f6ede2', dark: '#150e0b' },
-            indigo: { light: '#ebeffa', dark: '#090c18' },
-            rosewood: { light: '#f5e8ec', dark: '#150c10' },
+          var themes = [
+            'crimson-cream',
+            'inle-slate',
+            'bagan-amber',
+            'laphet-sage',
+            'irrawaddy-dusk',
+          ];
+          var legacyThemes = {
+            monochrome: 'inle-slate',
+            matcha: 'laphet-sage',
+            terracotta: 'bagan-amber',
+            indigo: 'irrawaddy-dusk',
+            rosewood: 'crimson-cream',
           };
-          var theme = 'matcha';
-          var mode = null;
+          var metaColors = {
+            'crimson-cream': { light: '#F5F1E8', dark: '#190F13' },
+            'inle-slate': { light: '#EEF3F4', dark: '#0D171C' },
+            'bagan-amber': { light: '#F6EFE2', dark: '#1A1410' },
+            'laphet-sage': { light: '#EEF2EA', dark: '#0D1612' },
+            'irrawaddy-dusk': { light: '#F2F1F8', dark: '#0E1020' },
+          };
+          function resolveTheme(value) {
+            if (themes.indexOf(value) >= 0) return value;
+            if (legacyThemes[value]) return legacyThemes[value];
+            return null;
+          }
+          function validMode(value) {
+            return value === 'light' || value === 'dark' || value === 'system';
+          }
+          var theme = resolveTheme(localStorage.getItem('sayarlog:theme:v2'));
+          var modePreference = localStorage.getItem('sayarlog:color-mode:v1');
+          if (!validMode(modePreference)) modePreference = null;
           var raw = localStorage.getItem('sayarlog:prefs:v1');
           if (raw) {
             var prefs = JSON.parse(raw);
-            if (prefs && themes.indexOf(prefs.theme) >= 0) theme = prefs.theme;
-            if (prefs && (prefs.colorMode === 'light' || prefs.colorMode === 'dark')) {
-              mode = prefs.colorMode;
+            if (prefs) {
+              if (!theme) theme = resolveTheme(prefs.theme);
+              if (!modePreference && validMode(prefs.colorMode)) {
+                modePreference = prefs.colorMode;
+              }
             }
           }
-          if (!mode) {
-            var legacy = localStorage.getItem('sayarlog:theme');
-            if (legacy === 'light' || legacy === 'dark') mode = legacy;
-          }
-          if (!mode) {
-            mode = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-          }
+          var legacy = localStorage.getItem('sayarlog:theme');
+          if (!theme) theme = resolveTheme(legacy);
+          if (!modePreference && validMode(legacy)) modePreference = legacy;
+          if (!theme) theme = 'crimson-cream';
+          if (!modePreference) modePreference = 'system';
+          var mode =
+            modePreference === 'system'
+              ? window.matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
+              : modePreference;
           var root = document.documentElement;
           [
-            '--bg-app', '--bg-surface', '--bg-elevated', '--border-subtle',
-            '--text-primary', '--text-muted', '--canvas', '--canvas-art',
+            '--bg-app', '--bg', '--surface', '--surface-elevated',
+            '--bg-surface', '--bg-elevated', '--border', '--border-subtle',
+            '--text', '--text-primary', '--text-muted', '--canvas', '--canvas-art',
             '--glass', '--glass-strong', '--line', '--line-strong',
-            '--ink', '--ink-soft', '--ink-mute', '--accent-primary',
-            '--accent-secondary', '--accent-tertiary',
+            '--ink', '--ink-soft', '--ink-mute', '--accent', '--accent-soft',
+            '--accent-primary', '--accent-secondary', '--accent-tertiary',
           ].forEach(function (token) { root.style.removeProperty(token); });
           root.dataset.theme = theme;
           root.dataset.mode = mode;
+          root.dataset.scheme = mode;
+          root.dataset.colorMode = modePreference;
           root.style.colorScheme = mode;
           var meta = document.getElementById('theme-color-meta');
           if (meta) meta.setAttribute('content', metaColors[theme][mode]);
