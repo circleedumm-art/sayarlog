@@ -20,17 +20,16 @@ import {
   type Firestore,
 } from 'firebase/firestore'
 
+const firebaseEnv =
+  (import.meta.env as Record<string, string | undefined> | undefined) ?? {}
+
 const envValues = {
-  VITE_FIREBASE_API_KEY: import.meta.env.VITE_FIREBASE_API_KEY as string | undefined,
-  VITE_FIREBASE_AUTH_DOMAIN: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string | undefined,
-  VITE_FIREBASE_PROJECT_ID: import.meta.env.VITE_FIREBASE_PROJECT_ID as string | undefined,
-  VITE_FIREBASE_STORAGE_BUCKET: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as
-    | string
-    | undefined,
-  VITE_FIREBASE_MESSAGING_SENDER_ID: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as
-    | string
-    | undefined,
-  VITE_FIREBASE_APP_ID: import.meta.env.VITE_FIREBASE_APP_ID as string | undefined,
+  VITE_FIREBASE_API_KEY: firebaseEnv.VITE_FIREBASE_API_KEY,
+  VITE_FIREBASE_AUTH_DOMAIN: firebaseEnv.VITE_FIREBASE_AUTH_DOMAIN,
+  VITE_FIREBASE_PROJECT_ID: firebaseEnv.VITE_FIREBASE_PROJECT_ID,
+  VITE_FIREBASE_STORAGE_BUCKET: firebaseEnv.VITE_FIREBASE_STORAGE_BUCKET,
+  VITE_FIREBASE_MESSAGING_SENDER_ID: firebaseEnv.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  VITE_FIREBASE_APP_ID: firebaseEnv.VITE_FIREBASE_APP_ID,
 }
 
 /** Env vars required before cloud sync can connect. */

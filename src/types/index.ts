@@ -164,12 +164,31 @@ export interface HomeworkRecord {
 /** Optional Connected Apps → SayarCheck settings, stored locally and synced with the profile. */
 export interface SayarCheckConfig {
   enabled: boolean
+  /**
+   * Auto-synced through the shared signed-in Firebase/Google account.
+   * Defaults to on when signed in; set to false to pause live syncing.
+   */
+  autoSync?: boolean
   /** Portal base URL, e.g. https://sayar-check.vercel.app */
   baseUrl: string
-  /** SayarCheck sync key (`sck_live_…`) */
+  /** Legacy SayarCheck sync key — kept only for backward compatibility. */
   syncKey: string
   /** ISO timestamp of the last score import */
   lastImportedAt?: string
+}
+
+/** One normalized SayarCheck test document read from the shared Firestore. */
+export interface SayarCheckTest {
+  id: string
+  title: string
+  mode: string
+  /** draft | published | closed */
+  status: string
+  shareCode: string
+  shareUrl: string
+  description?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface SayarCheckSkillStat {
@@ -226,7 +245,7 @@ export interface ExamRecord {
   errorNotes?: string
   /** Import source tag, e.g. `sayarcheck:${examId}` */
   source?: string
-  /** Stable key (`examId::studentRef::submittedAt`) used to dedupe imports */
+  /** Stable key (`sayarcheck:${examId}::${submittedAt}`) used to dedupe imports */
   sourceSubmissionKey?: string
   /** Per-skill earned/total breakdown when imported from SayarCheck */
   skillBreakdown?: Record<string, SayarCheckSkillStat>

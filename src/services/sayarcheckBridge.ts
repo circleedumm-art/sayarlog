@@ -6,6 +6,7 @@ import type {
   SayarCheckSkillStat,
   SayarCheckStatus,
   SayarCheckSubmission,
+  SayarCheckTest,
   Student,
 } from '../types'
 
@@ -58,18 +59,29 @@ export function normalizeSayarCheckConfig(value: unknown): SayarCheckConfig {
     typeof raw.lastImportedAt === 'string' && raw.lastImportedAt.trim()
       ? raw.lastImportedAt.trim()
       : undefined
+  const hasExplicitAutoSync = typeof raw.autoSync === 'boolean'
+  const autoSync = hasExplicitAutoSync ? (raw.autoSync as boolean) : undefined
+  const enabled = autoSync ?? raw.enabled === true
   return {
-    enabled: raw.enabled === true,
+    enabled,
+    ...(autoSync !== undefined ? { autoSync } : {}),
     baseUrl,
     syncKey,
     ...(lastImportedAt ? { lastImportedAt } : {}),
   }
 }
 
+/**
+ * SayarCheck is available without a sync key now that the shared Firebase
+ * account provides automatic access. Signed-in accounts default to auto-sync
+ * on unless the teacher explicitly paused it (`autoSync: false`). Older
+ * configs fall back to their legacy `enabled` flag until the live provider
+ * turns auto-sync on for the signed-in account.
+ */
 export function isSayarCheckEnabled(
-  config: Pick<SayarCheckConfig, 'enabled' | 'syncKey'>,
+  config: Pick<SayarCheckConfig, 'enabled' | 'syncKey'> & { autoSync?: boolean },
 ): boolean {
-  return Boolean(config.enabled && isValidSyncKey(config.syncKey))
+  return Boolean(config.autoSync ?? config.enabled)
 }
 
 /* --------------------------- share code & links -------------------------- */
@@ -387,6 +399,71 @@ export function parseSayarCheckPayload(rawJson: string): SayarCheckPayload | nul
   }
 }
 
+/* ----------------------- Firestore live normalization -------------------- */
+
+/** Normalizes one Firestore `tests` document from SayarCheck. */
+export function normalizeSayarCheckTest(
+  value: unknown,
+  baseUrl: string = DEFAULT_SAYARCHECK_BASE_URL,
+): SayarCheckTest | null {
+  const record = asRecord(value)
+  if (!record) return null
+
+  const shareCode = extractShareCode(
+    asString(record.shareCode) ?? asString(record.shareUrl) ?? '',
+  )
+  const id =
+    asString(record.id) ?? asString(record.testId) ?? shareCode
+  if (!id) return null
+
+  const base = normalizeSayarCheckBaseUrl(baseUrl)
+  const shareUrl =
+    asString(record.shareUrl) ??
+    (shareCode ? `${base}/t/${shareCode}` : '')
+  const title =
+    asString(record.title) ??
+    asString(record.examTitle) ??
+    'SayarCheck exam'
+  const mode =
+    asString(record.mode) ?? asString(record.examMode) ?? 'exam'
+  const status = asString(record.status)?.toLowerCase() ?? 'published'
+  const description = asString(record.description)
+  const createdAt = asString(record.createdAt)
+  const updatedAt = asString(record.updatedAt)
+
+  return {
+    id,
+    title,
+    mode,
+    status,
+    shareCode,
+    shareUrl,
+    ...(description ? { description } : {}),
+    ...(createdAt ? { createdAt } : {}),
+    ...(updatedAt ? { updatedAt } : {}),
+  }
+}
+
+/**
+ * Normalizes one Firestore `submissions` document, optionally borrowing
+ * title/share-code/mode metadata from its parent SayarCheck test.
+ */
+export function normalizeSayarCheckSubmission(
+  value: unknown,
+  test?: SayarCheckTest | null,
+): SayarCheckSubmission | null {
+  const parentMeta: Record<string, unknown> = test
+    ? {
+        examId: test.id,
+        shareCode: test.shareCode,
+        shareUrl: test.shareUrl,
+        title: test.title,
+        mode: test.mode,
+      }
+    : {}
+  return normalizeSubmission(value, parentMeta)
+}
+
 /* --------------------------- student matching ---------------------------- */
 
 export type SayarCheckStudent = Pick<Student, 'id' | 'name'> & {
@@ -486,6 +563,39 @@ export function sayarCheckSubmissionKeyFor(
   )
 }
 
+/**
+ * Stable auto-sync dedupe key: `source: sayarcheck:${examId}` + `submittedAt`.
+ * Falls back to the legacy key when a submission has no timestamp.
+ */
+export function sayarCheckSourceSubmittedKey(
+  examId: string,
+  submittedAt: string,
+): string {
+  return `${sayarCheckSourceTag(examId)}::${submittedAt.trim()}`
+}
+
+export function sayarCheckDedupeKey(submission: SayarCheckSubmission): string {
+  const submittedAt = submission.submittedAt.trim()
+  return submittedAt
+    ? sayarCheckSourceSubmittedKey(submission.examId, submittedAt)
+    : sayarCheckSubmissionKeyFor(submission)
+}
+
+/** Removes duplicate live submissions by exam source + submittedAt. */
+export function dedupeSayarCheckSubmissions(
+  submissions: readonly SayarCheckSubmission[],
+): SayarCheckSubmission[] {
+  const seen = new Set<string>()
+  const result: SayarCheckSubmission[] = []
+  submissions.forEach((submission) => {
+    const key = sayarCheckDedupeKey(submission)
+    if (seen.has(key)) return
+    seen.add(key)
+    result.push(submission)
+  })
+  return result
+}
+
 export function formatSkillBreakdownSummary(
   skillBreakdown: Record<string, SayarCheckSkillStat>,
 ): string {
@@ -538,11 +648,20 @@ export function hasImportedSubmission(
 ): boolean {
   const key = sayarCheckSubmissionKeyFor(submission)
   const id = makeSayarCheckExamId(submission, studentId)
+  const source = sayarCheckSourceTag(submission.examId)
+  const submittedAt = submission.submittedAt.trim()
+  const dedupeKey = submittedAt
+    ? sayarCheckSourceSubmittedKey(submission.examId, submittedAt)
+    : ''
   return (exams ?? []).some(
     (exam) =>
       exam.sourceSubmissionKey === key ||
+      (dedupeKey !== '' && exam.sourceSubmissionKey === dedupeKey) ||
       exam.id === id ||
-      (exam.source === sayarCheckSourceTag(submission.examId) && exam.id === id),
+      (exam.source === source &&
+        (exam.id === id ||
+          (submittedAt !== '' &&
+            (exam.createdAt === submittedAt || exam.updatedAt === submittedAt)))),
   )
 }
 
@@ -595,11 +714,63 @@ export function buildExamRecordFromSubmission(
       options.cefrTag ?? student.targetLevel ?? student.level ?? 'A1.1',
     feedback: feedbackParts.join(' · ').slice(0, 800),
     source: sayarCheckSourceTag(submission.examId),
-    sourceSubmissionKey: sayarCheckSubmissionKeyFor(submission),
+    sourceSubmissionKey: sayarCheckDedupeKey(submission),
     ...(Object.keys(submission.skillBreakdown).length > 0
       ? { skillBreakdown: submission.skillBreakdown }
       : {}),
     createdAt: submission.submittedAt || now,
     updatedAt: now,
   }
+}
+
+export type SayarCheckMergeStudent = SayarCheckStudent & {
+  level?: CEFRLevel
+  targetLevel?: CEFRLevel
+  exams?: ExamRecord[]
+  examTombstones?: Record<string, string>
+}
+
+export interface SayarCheckMergePlan<
+  T extends SayarCheckMergeStudent = SayarCheckMergeStudent,
+> {
+  student: T
+  /** Newly normalized exam records not yet present on the learner. */
+  records: ExamRecord[]
+  /** Complete next exams array ready for `updateStudent(student.id, { exams: nextExams })`. */
+  nextExams: ExamRecord[]
+}
+
+/**
+ * Pure auto-sync planner. Matches live SayarCheck submissions to SayarLog
+ * learners (studentRef first, then case-insensitive name), normalizes new ones
+ * into exam records, and skips duplicates by `source: sayarcheck:${examId}` +
+ * `submittedAt` (plus tombstoned records).
+ */
+export function buildSayarCheckMergePlans<T extends SayarCheckMergeStudent>(
+  submissions: readonly SayarCheckSubmission[],
+  students: readonly T[],
+  options: BuildExamRecordOptions = {},
+): SayarCheckMergePlan<T>[] {
+  const { matched } = matchSubmissionsToStudents(
+    dedupeSayarCheckSubmissions(submissions),
+    students,
+  )
+  const plans = new Map<string, { student: T; records: ExamRecord[] }>()
+
+  matched.forEach(({ submission, student }) => {
+    const planned = plans.get(student.id)
+    const knownExams = [...(student.exams ?? []), ...(planned?.records ?? [])]
+    if (hasImportedSubmission(knownExams, submission, student.id)) return
+
+    const record = buildExamRecordFromSubmission(submission, student, options)
+    if (student.examTombstones?.[record.id]) return
+    if (planned) planned.records.push(record)
+    else plans.set(student.id, { student, records: [record] })
+  })
+
+  return [...plans.values()].map(({ student, records }) => ({
+    student,
+    records,
+    nextExams: [...(student.exams ?? []), ...records],
+  }))
 }

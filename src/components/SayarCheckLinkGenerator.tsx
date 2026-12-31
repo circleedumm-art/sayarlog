@@ -1,7 +1,16 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, Copy, ExternalLink, GraduationCap, X } from 'lucide-react'
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  GraduationCap,
+  LoaderCircle,
+  X,
+} from 'lucide-react'
 import { usePreferences } from '../lib/preferences'
+import { useSayarCheckLive } from '../lib/sayarcheckSync'
 import {
   buildStudentExamLink,
   extractShareCode,
@@ -43,8 +52,9 @@ async function copyToClipboard(text: string): Promise<boolean> {
 }
 
 /**
- * Compact Connected Apps → SayarCheck link generator. Renders only when the
- * integration is enabled with a valid sync key.
+ * Compact Connected Apps → SayarCheck link generator. Shows a dropdown of
+ * live published SayarCheck tests for the signed-in Google account and
+ * auto-generates a personalized `?studentRef=${student.id}` link on select.
  */
 export function SayarCheckLinkGenerator({
   student,
@@ -53,9 +63,15 @@ export function SayarCheckLinkGenerator({
   onApplyLink,
 }: SayarCheckLinkGeneratorProps) {
   const { sayarCheck, motionEnabled } = usePreferences()
-  const enabled = isSayarCheckEnabled(sayarCheck)
+  const live = useSayarCheckLive()
+  const enabled =
+    isSayarCheckEnabled(sayarCheck) ||
+    (live.signedIn && sayarCheck.autoSync !== false)
+  const autoSyncOn = live.signedIn && sayarCheck.autoSync !== false
   const [open, setOpen] = useState(false)
-  const [shareInput, setShareInput] = useState('')
+  const [selectedTestId, setSelectedTestId] = useState('')
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualShare, setManualShare] = useState('')
   const [copied, setCopied] = useState(false)
   const [copyError, setCopyError] = useState<string | null>(null)
 
@@ -72,11 +88,31 @@ export function SayarCheckLinkGenerator({
     if (!enabled) setOpen(false)
   }, [enabled])
 
+  useEffect(() => {
+    if (!open) return
+    if (live.publishedTests.length === 0) {
+      if (selectedTestId) setSelectedTestId('')
+      return
+    }
+    if (!live.publishedTests.some((test) => test.id === selectedTestId)) {
+      setSelectedTestId(live.publishedTests[0].id)
+    }
+  }, [open, live.publishedTests, selectedTestId])
+
   if (!enabled) return null
 
-  const shareCode = extractShareCode(shareInput)
-  const link = buildStudentExamLink(sayarCheck.baseUrl, shareInput, student.id)
-  const hasInput = shareInput.trim().length > 0
+  const selectedTest =
+    live.publishedTests.find((test) => test.id === selectedTestId) ?? null
+  const manualSource = manualOpen ? manualShare.trim() : ''
+  const shareSource =
+    manualSource ||
+    (selectedTest ? selectedTest.shareCode || selectedTest.shareUrl : '')
+  const shareCode = extractShareCode(shareSource)
+  const link = shareSource
+    ? buildStudentExamLink(sayarCheck.baseUrl, shareSource, student.id)
+    : ''
+  const hasInput = shareSource.length > 0
+  const loadingTests = live.syncing && live.publishedTests.length === 0
 
   const handleCopy = async () => {
     if (!link) return
@@ -163,28 +199,120 @@ export function SayarCheckLinkGenerator({
               <div className="mt-4 space-y-3">
                 <div>
                   <label
-                    htmlFor="sayarcheck-share-code"
+                    htmlFor="sayarcheck-live-test"
                     className="detail-label block"
                   >
-                    Share code or exam link
+                    Published SayarCheck exam
                   </label>
-                  <input
-                    id="sayarcheck-share-code"
-                    value={shareInput}
-                    onChange={(event) => {
-                      setShareInput(event.target.value)
+                  {live.publishedTests.length > 0 ? (
+                    <div className="relative mt-1.5">
+                      <select
+                        id="sayarcheck-live-test"
+                        value={selectedTestId}
+                        onChange={(event) => {
+                          setSelectedTestId(event.target.value)
+                          setManualOpen(false)
+                          setManualShare('')
+                          setCopied(false)
+                          setCopyError(null)
+                        }}
+                        className="field appearance-none pr-9"
+                      >
+                        {live.publishedTests.map((test) => (
+                          <option key={test.id} value={test.id}>
+                            {test.title}
+                            {test.shareCode ? ` · ${test.shareCode}` : ''}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown
+                        size={15}
+                        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-ink-mute"
+                        aria-hidden="true"
+                      />
+                    </div>
+                  ) : (
+                    <div className="mt-1.5 rounded-2xl border border-line bg-input px-3.5 py-3 text-[11.5px] leading-relaxed text-ink-mute">
+                      {loadingTests ? (
+                        <span className="inline-flex items-center gap-2">
+                          <LoaderCircle
+                            size={14}
+                            className="animate-spin"
+                            aria-hidden="true"
+                          />
+                          Loading published SayarCheck exams…
+                        </span>
+                      ) : live.signedIn && autoSyncOn ? (
+                        'No published SayarCheck exams found for this Google account yet. Publish a test in SayarCheck, then use Sync Now in Settings.'
+                      ) : live.signedIn ? (
+                        'Turn on Auto-Synced via Google Account in Settings to load your published SayarCheck exams.'
+                      ) : (
+                        'Sign in with Google to load your published SayarCheck exams, or use a share code below.'
+                      )}
+                    </div>
+                  )}
+                  {live.publishedTests.length > 0 ? (
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
+                      Live from SayarCheck. We automatically add this learner&apos;s{' '}
+                      <code className="font-mono text-[10.5px]">studentRef</code> to the
+                      link.
+                    </p>
+                  ) : null}
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setManualOpen((current) => {
+                        const next = !current
+                        if (!next) setManualShare('')
+                        return next
+                      })
                       setCopied(false)
                       setCopyError(null)
                     }}
-                    className="field mt-1.5"
-                    placeholder="e.g. EXM509 or https://sayar-check.vercel.app/t/EXM509"
-                    autoComplete="off"
-                    spellCheck={false}
-                  />
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
-                    Paste the share code from SayarCheck. We will add this learner&apos;s
-                    personal <code className="font-mono text-[10.5px]">studentRef</code>.
-                  </p>
+                    aria-expanded={manualOpen}
+                    className="inline-flex items-center gap-1 text-[11.5px] font-medium text-ink-soft hover:text-ink"
+                  >
+                    <ChevronDown
+                      size={13}
+                      className={classNames(
+                        'transition-transform',
+                        manualOpen && 'rotate-180',
+                      )}
+                      aria-hidden="true"
+                    />
+                    {manualOpen ? 'Hide manual share code' : 'Use a share code instead'}
+                  </button>
+                  {manualOpen ? (
+                    <div className="mt-2">
+                      <label
+                        htmlFor="sayarcheck-share-code"
+                        className="sr-only"
+                      >
+                        Share code or exam link
+                      </label>
+                      <input
+                        id="sayarcheck-share-code"
+                        value={manualShare}
+                        onChange={(event) => {
+                          setManualShare(event.target.value)
+                          setCopied(false)
+                          setCopyError(null)
+                        }}
+                        className="field"
+                        placeholder="e.g. EXM509 or https://sayar-check.vercel.app/t/EXM509"
+                        autoComplete="off"
+                        spellCheck={false}
+                      />
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
+                        Enter a share code from SayarCheck. We will add this learner&apos;s
+                        personal{' '}
+                        <code className="font-mono text-[10.5px]">studentRef</code>.
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
 
                 {hasInput && !link ? (

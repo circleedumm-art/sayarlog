@@ -1,11 +1,55 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  buildSayarCheckMergePlans,
   buildStudentExamLink,
+  dedupeSayarCheckSubmissions,
+  isSayarCheckEnabled,
   isValidSyncKey,
   matchSubmissionsToStudents,
+  normalizeSayarCheckConfig,
+  normalizeSayarCheckSubmission,
+  normalizeSayarCheckTest,
   parseSayarCheckPayload,
+  sayarCheckDedupeKey,
 } from '../src/services/sayarcheckBridge.ts'
+
+test('SayarCheck config defaults off without a signed-in override and honours explicit autoSync', () => {
+  const fresh = normalizeSayarCheckConfig(undefined)
+  assert.equal(fresh.enabled, false)
+  assert.equal(fresh.autoSync, undefined)
+  assert.equal(isSayarCheckEnabled(fresh), false)
+
+  const legacyEnabled = normalizeSayarCheckConfig({
+    enabled: true,
+    baseUrl: 'https://sayar-check.vercel.app',
+    syncKey: '',
+  })
+  assert.equal(legacyEnabled.enabled, true)
+  assert.equal(legacyEnabled.autoSync, undefined)
+  assert.equal(isSayarCheckEnabled(legacyEnabled), true)
+
+  const paused = normalizeSayarCheckConfig({
+    enabled: false,
+    autoSync: false,
+    baseUrl: 'https://sayar-check.vercel.app/',
+    syncKey: 'sck_live_oldkey',
+  })
+  assert.equal(paused.enabled, false)
+  assert.equal(paused.autoSync, false)
+  assert.equal(isSayarCheckEnabled(paused), false)
+
+  const auto = normalizeSayarCheckConfig({
+    enabled: true,
+    autoSync: true,
+    baseUrl: 'https://portal.example.com/',
+    syncKey: '',
+  })
+  assert.equal(auto.enabled, true)
+  assert.equal(auto.autoSync, true)
+  assert.equal(auto.baseUrl, 'https://portal.example.com')
+  assert.equal(isSayarCheckEnabled(auto), true)
+})
 
 test('isValidSyncKey checks the sck_live_ prefix and minimum length', () => {
   assert.equal(isValidSyncKey('sck_live_0123456789abcdef0123456789abcdef'), true)
@@ -135,6 +179,241 @@ test('parseSayarCheckPayload rejects invalid JSON and unusable payloads', () => 
     parseSayarCheckPayload(JSON.stringify({ results: [{ studentName: 'No score' }] })),
     null,
   )
+})
+
+test('normalizeSayarCheckTest reads live SayarCheck test documents', () => {
+  const test = normalizeSayarCheckTest({
+    id: 'test-vocab-quiz',
+    ownerId: 'teacher-1',
+    title: 'Vocabulary Quiz',
+    description: 'Unit 3 travel words',
+    mode: 'quiz',
+    status: 'published',
+    settings: { shuffleQuestions: false, showInstantFeedback: true },
+    sections: [],
+    shareCode: 'voc01',
+    createdAt: '2026-12-18T09:00:00.000Z',
+    updatedAt: '2026-12-19T09:00:00.000Z',
+  })
+  assert.ok(test)
+  assert.equal(test.id, 'test-vocab-quiz')
+  assert.equal(test.title, 'Vocabulary Quiz')
+  assert.equal(test.mode, 'quiz')
+  assert.equal(test.status, 'published')
+  assert.equal(test.shareCode, 'VOC01')
+  assert.equal(test.shareUrl, 'https://sayar-check.vercel.app/t/VOC01')
+  assert.equal(test.description, 'Unit 3 travel words')
+
+  const draft = normalizeSayarCheckTest(
+    {
+      id: 'test-draft',
+      title: 'Draft exam',
+      status: 'draft',
+      shareCode: 'draft1',
+    },
+    'https://portal.example.com/',
+  )
+  assert.ok(draft)
+  assert.equal(draft.status, 'draft')
+  assert.equal(draft.shareUrl, 'https://portal.example.com/t/DRAFT1')
+
+  assert.equal(normalizeSayarCheckTest({ title: 'No id or share code' }), null)
+})
+
+test('normalizeSayarCheckSubmission reads live submissions and borrows test metadata', () => {
+  const test = normalizeSayarCheckTest({
+    id: 'test-vocab-quiz',
+    title: 'Vocabulary Quiz',
+    mode: 'quiz',
+    status: 'published',
+    shareCode: 'VOC01',
+  })
+  assert.ok(test)
+
+  const submission = normalizeSayarCheckSubmission(
+    {
+      id: 'sub-001',
+      testId: 'test-vocab-quiz',
+      ownerId: 'teacher-1',
+      studentName: 'May Thu Aung',
+      studentRef: 'SL-204',
+      answers: { 'q-v1': 'opt-a' },
+      autoScore: 8,
+      manualScore: 1,
+      totalPossibleScore: 10,
+      percentage: 90,
+      skillBreakdown: { vocabulary: { earned: 9, total: 10 } },
+      status: 'auto_graded',
+      startedAt: '2026-12-20T09:15:00.000Z',
+      submittedAt: '2026-12-20T09:30:00.000Z',
+    },
+    test,
+  )
+
+  assert.ok(submission)
+  assert.deepEqual(submission, {
+    examId: 'test-vocab-quiz',
+    shareCode: 'VOC01',
+    shareUrl: 'https://sayar-check.vercel.app/t/VOC01',
+    title: 'Vocabulary Quiz',
+    mode: 'quiz',
+    studentRef: 'SL-204',
+    studentName: 'May Thu Aung',
+    score: 9,
+    totalPossibleScore: 10,
+    percentage: 90,
+    skillBreakdown: { vocabulary: { earned: 9, total: 10 } },
+    status: 'graded',
+    submittedAt: '2026-12-20T09:30:00.000Z',
+  })
+
+  assert.equal(
+    normalizeSayarCheckSubmission({ testId: 'test-vocab-quiz' }, test),
+    null,
+  )
+})
+
+test('dedupeSayarCheckSubmissions dedupes by source examId + submittedAt', () => {
+  const makeSubmission = (
+    examId: string,
+    submittedAt: string,
+    studentName: string,
+  ) => ({
+    examId,
+    shareCode: 'EXM509',
+    shareUrl: 'https://sayar-check.vercel.app/t/EXM509',
+    title: 'Midterm',
+    mode: 'exam',
+    studentRef: null,
+    studentName,
+    score: 40,
+    totalPossibleScore: 50,
+    percentage: 80,
+    skillBreakdown: {},
+    status: 'graded' as const,
+    submittedAt,
+  })
+
+  const first = makeSubmission('exam-1', '2026-12-20T09:30:00.000Z', 'May Thu Aung')
+  const duplicate = makeSubmission(
+    'exam-1',
+    '2026-12-20T09:30:00.000Z',
+    'May Thu Aung (duplicate row)',
+  )
+  const later = makeSubmission('exam-1', '2026-12-20T09:31:00.000Z', 'May Thu Aung')
+  const otherExam = makeSubmission(
+    'exam-2',
+    '2026-12-20T09:30:00.000Z',
+    'May Thu Aung',
+  )
+
+  assert.equal(
+    sayarCheckDedupeKey(first),
+    'sayarcheck:exam-1::2026-12-20T09:30:00.000Z',
+  )
+  const deduped = dedupeSayarCheckSubmissions([first, duplicate, later, otherExam])
+  assert.equal(deduped.length, 3)
+  assert.deepEqual(
+    deduped.map((entry) => `${entry.examId}@${entry.submittedAt}`),
+    [
+      'exam-1@2026-12-20T09:30:00.000Z',
+      'exam-1@2026-12-20T09:31:00.000Z',
+      'exam-2@2026-12-20T09:30:00.000Z',
+    ],
+  )
+})
+
+test('buildSayarCheckMergePlans matches by studentRef then name and skips duplicates', () => {
+  const students = [
+    { id: 'SL-204', name: 'May Thu Aung', targetLevel: 'B1', exams: [] },
+    {
+      id: 'SL-211',
+      name: 'Kyaw Zin Htet',
+      nameMy: 'ကျော်ဇင်ထက်',
+      targetLevel: 'A2',
+      exams: [],
+    },
+  ]
+  const payload = parseSayarCheckPayload(
+    JSON.stringify({
+      examId: 'test-midterm-exam',
+      shareCode: 'EXM509',
+      title: 'Midterm English Proficiency Exam',
+      mode: 'exam',
+      results: [
+        {
+          studentRef: 'SL-204',
+          studentName: 'Different display name',
+          score: 42,
+          totalPossibleScore: 50,
+          percentage: 84,
+          status: 'graded',
+          submittedAt: '2026-12-20T09:30:00.000Z',
+        },
+        {
+          studentRef: 'SL-204',
+          studentName: 'Different display name',
+          score: 42,
+          totalPossibleScore: 50,
+          percentage: 84,
+          status: 'graded',
+          submittedAt: '2026-12-20T09:30:00.000Z',
+        },
+        {
+          studentRef: 'OLD-REF',
+          studentName: '  kyaw zin htet ',
+          score: 18,
+          totalPossibleScore: 20,
+          percentage: 90,
+          status: 'pending_review',
+          submittedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          studentRef: null,
+          studentName: 'Unknown Learner',
+          score: 5,
+          totalPossibleScore: 10,
+          percentage: 50,
+          status: 'graded',
+          submittedAt: '2026-12-20T11:00:00.000Z',
+        },
+      ],
+    }),
+  )
+  assert.ok(payload)
+
+  const now = '2026-12-22T00:00:00.000Z'
+  const plans = buildSayarCheckMergePlans(payload.submissions, students, { now })
+  assert.equal(plans.length, 2)
+
+  const mayPlan = plans.find((plan) => plan.student.id === 'SL-204')
+  assert.ok(mayPlan)
+  assert.equal(mayPlan.records.length, 1)
+  assert.equal(mayPlan.nextExams.length, 1)
+  assert.equal(mayPlan.records[0].source, 'sayarcheck:test-midterm-exam')
+  assert.equal(
+    mayPlan.records[0].sourceSubmissionKey,
+    'sayarcheck:test-midterm-exam::2026-12-20T09:30:00.000Z',
+  )
+  assert.equal(mayPlan.records[0].score, 42)
+  assert.equal(mayPlan.records[0].percentage, 84)
+
+  const kyawPlan = plans.find((plan) => plan.student.id === 'SL-211')
+  assert.ok(kyawPlan)
+  assert.equal(kyawPlan.records.length, 1)
+  assert.equal(kyawPlan.records[0].percentage, 90)
+  assert.match(kyawPlan.records[0].feedback ?? '', /Pending teacher review/)
+
+  const mergedStudents = students.map((student) => {
+    const plan = plans.find((entry) => entry.student.id === student.id)
+    return plan ? { ...student, exams: plan.nextExams } : student
+  })
+  const secondPass = buildSayarCheckMergePlans(
+    payload.submissions,
+    mergedStudents,
+    { now },
+  )
+  assert.equal(secondPass.length, 0)
 })
 
 test('matchSubmissionsToStudents matches studentRef first then case-insensitive name', () => {

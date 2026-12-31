@@ -8,6 +8,7 @@ import { FestivalOverlay } from './components/FestivalOverlay'
 import { NoticeBanner } from './components/NoticeBanner'
 import { TopBar } from './components/TopBar'
 import { PreferencesProvider, usePreferences } from './lib/preferences'
+import { SayarCheckLiveProvider } from './lib/sayarcheckSync'
 import { DataProvider, useData } from './lib/store'
 import { ThemeProvider, useTheme } from './lib/theme'
 import type { ColorMode, SayarCheckConfig, ThemeId } from './types'
@@ -174,6 +175,7 @@ function sameSayarCheckConfig(
   if (!a || !b) return false
   return (
     a.enabled === b.enabled &&
+    a.autoSync === b.autoSync &&
     a.baseUrl === b.baseUrl &&
     a.syncKey === b.syncKey &&
     (a.lastImportedAt ?? '') === (b.lastImportedAt ?? '')
@@ -183,6 +185,7 @@ function sameSayarCheckConfig(
 function isDefaultSayarCheckConfig(config: SayarCheckConfig): boolean {
   return (
     !config.enabled &&
+    config.autoSync === undefined &&
     !config.syncKey &&
     !config.lastImportedAt &&
     config.baseUrl === DEFAULT_SAYARCHECK_BASE_URL
@@ -266,9 +269,11 @@ export default function App() {
             <DataProvider>
               <AppearanceCloudSync />
               <SayarCheckCloudSync />
-              <BrowserRouter>
-                <AppShell />
-              </BrowserRouter>
+              <SayarCheckLiveProvider>
+                <BrowserRouter>
+                  <AppShell />
+                </BrowserRouter>
+              </SayarCheckLiveProvider>
             </DataProvider>
           </MotionBoundary>
         </ThemeProvider>

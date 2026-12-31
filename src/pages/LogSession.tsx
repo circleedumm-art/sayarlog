@@ -123,6 +123,7 @@ import {
 } from '../lib/i18n'
 import { MY_COPY } from '../lib/copy/my'
 import { usePreferences } from '../lib/preferences'
+import { useSayarCheckLive } from '../lib/sayarcheckSync'
 import { useData } from '../lib/store'
 import {
   sessionOverallPercentage,
@@ -595,7 +596,10 @@ export function LogSessionPage() {
     deleteCustomDiagnostic,
   } = useData()
   const { chime, motionEnabled, schoolTags, sayarCheck } = usePreferences()
-  const sayarCheckEnabled = isSayarCheckEnabled(sayarCheck)
+  const { signedIn: sayarCheckSignedIn } = useSayarCheckLive()
+  const sayarCheckEnabled =
+    isSayarCheckEnabled(sayarCheck) ||
+    (sayarCheckSignedIn && sayarCheck.autoSync !== false)
   const navigate = useNavigate()
   const location = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -3724,7 +3728,7 @@ export function LogSessionPage() {
                           </p>
                           <p className="mt-0.5 text-[11.5px] leading-snug text-ink-mute">
                             {mode === 'individual' && selectedStudent
-                              ? `Generate a personal exam link for ${selectedStudent.name} or import scores from a SayarCheck JSON export.`
+                              ? `Pick a live published SayarCheck exam for ${selectedStudent.name}, or import scores from a JSON export.`
                               : 'Import scores from a SayarCheck JSON export.'}
                           </p>
                         </div>

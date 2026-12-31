@@ -452,6 +452,7 @@ function sameSayarCheckConfig(
   if (!a || !b) return false
   return (
     a.enabled === b.enabled &&
+    a.autoSync === b.autoSync &&
     a.baseUrl === b.baseUrl &&
     a.syncKey === b.syncKey &&
     (a.lastImportedAt ?? '') === (b.lastImportedAt ?? '')

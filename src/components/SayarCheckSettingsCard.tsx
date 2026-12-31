@@ -3,18 +3,18 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
-  Eye,
-  EyeOff,
+  LoaderCircle,
+  RefreshCw,
   Upload,
 } from 'lucide-react'
 import { usePreferences } from '../lib/preferences'
+import { useSayarCheckLive } from '../lib/sayarcheckSync'
 import { normalizeSafeUrl } from '../lib/safeUrl'
 import { classNames } from '../lib/utils'
 import {
   DEFAULT_SAYARCHECK_BASE_URL,
-  isSayarCheckEnabled,
-  isValidSyncKey,
   normalizeSayarCheckBaseUrl,
 } from '../services/sayarcheckBridge'
 import { SayarCheckImportDialog } from './SayarCheckImportDialog'
@@ -34,30 +34,37 @@ function validatePortalUrl(raw: string): string | null {
   }
 }
 
+function formatSyncedAt(value: string | null): string | null {
+  if (!value) return null
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return date.toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
 /**
- * Connected Apps → SayarCheck settings card: enable toggle, portal URL, masked
- * sync key with validation, connection status pill, link/import entry points.
+ * Connected Apps → SayarCheck settings card. Auto-syncs live SayarCheck exams
+ * and submissions through the shared Google/Firebase account, shows live
+ * stats, and keeps manual JSON import as an optional fallback.
  */
 export function SayarCheckSettingsCard() {
   const { sayarCheck, setSayarCheckConfig, chime } = usePreferences()
-  const [enabledDraft, setEnabledDraft] = useState(sayarCheck.enabled)
+  const live = useSayarCheckLive()
   const [baseUrlDraft, setBaseUrlDraft] = useState(sayarCheck.baseUrl)
-  const [syncKeyDraft, setSyncKeyDraft] = useState(sayarCheck.syncKey)
-  const [showKey, setShowKey] = useState(false)
   const [note, setNote] = useState<{ kind: 'ok' | 'error'; text: string } | null>(
     null,
   )
   const [importOpen, setImportOpen] = useState(false)
 
   useEffect(() => {
-    setEnabledDraft(sayarCheck.enabled)
     setBaseUrlDraft(sayarCheck.baseUrl)
-    setSyncKeyDraft(sayarCheck.syncKey)
-  }, [sayarCheck.enabled, sayarCheck.baseUrl, sayarCheck.syncKey])
+  }, [sayarCheck.baseUrl])
 
-  const connected = isSayarCheckEnabled(sayarCheck)
-  const keyHasInput = syncKeyDraft.trim().length > 0
-  const keyValid = isValidSyncKey(syncKeyDraft)
+  const autoSyncOn = live.signedIn && sayarCheck.autoSync !== false
+  const connected = live.connected && autoSyncOn
+  const lastSyncedLabel = formatSyncedAt(live.lastSyncedAt)
   const lastImportedLabel = sayarCheck.lastImportedAt
     ? new Date(sayarCheck.lastImportedAt).toLocaleString()
     : null
@@ -66,66 +73,56 @@ export function SayarCheckSettingsCard() {
     normalizeSafeUrl(sayarCheck.baseUrl) ??
     DEFAULT_SAYARCHECK_BASE_URL
 
-  const handleToggle = () => {
-    setEnabledDraft((current) => !current)
-    setNote(null)
+  const handleAutoSyncToggle = () => {
+    if (!live.signedIn) {
+      setNote({
+        kind: 'error',
+        text: 'Sign in with Google first so SayarLog can read your SayarCheck exams and submissions.',
+      })
+      chime('error')
+      return
+    }
+    const next = !autoSyncOn
+    setSayarCheckConfig({ enabled: next, autoSync: next })
+    setNote({
+      kind: 'ok',
+      text: next
+        ? 'Auto-sync is on. New SayarCheck submissions will appear in SayarLog automatically.'
+        : 'Auto-sync paused. You can still import a JSON export from the fallback below.',
+    })
     chime('toggle')
   }
 
-  const handleSave = () => {
+  const handleSavePortalUrl = () => {
     const baseError = validatePortalUrl(baseUrlDraft)
     if (baseError) {
       setNote({ kind: 'error', text: baseError })
       chime('error')
       return
     }
-    const key = syncKeyDraft.trim()
-    if (key && !isValidSyncKey(key)) {
-      setNote({
-        kind: 'error',
-        text: 'Sync key must start with sck_live_ and be at least 24 characters.',
-      })
-      chime('error')
-      return
-    }
-    if (enabledDraft && !isValidSyncKey(key)) {
-      setNote({
-        kind: 'error',
-        text: 'Add a valid sck_live_… sync key before enabling SayarCheck.',
-      })
-      chime('error')
-      return
-    }
     const normalizedBase = normalizeSayarCheckBaseUrl(baseUrlDraft)
-    const nextEnabled = enabledDraft && isValidSyncKey(key)
-    setSayarCheckConfig({
-      enabled: nextEnabled,
-      baseUrl: normalizedBase,
-      syncKey: key,
-    })
+    setSayarCheckConfig({ baseUrl: normalizedBase })
     setBaseUrlDraft(normalizedBase)
-    setSyncKeyDraft(key)
-    setNote({
-      kind: 'ok',
-      text: nextEnabled
-        ? 'SayarCheck connected. Exam links and score import are now available.'
-        : 'SayarCheck settings saved. Turn on the toggle and add a valid key to connect.',
-    })
+    setNote({ kind: 'ok', text: 'SayarCheck portal URL saved.' })
     chime('save')
+  }
+
+  const handleSyncNow = () => {
+    live.refresh()
+    setNote({ kind: 'ok', text: 'Refreshing live SayarCheck exams and submissions…' })
+    chime('check')
   }
 
   const handleDisconnect = () => {
     const normalizedBase = normalizeSayarCheckBaseUrl(baseUrlDraft)
     setSayarCheckConfig({
       enabled: false,
+      autoSync: false,
       baseUrl: normalizedBase,
       syncKey: '',
       lastImportedAt: undefined,
     })
-    setEnabledDraft(false)
     setBaseUrlDraft(normalizedBase)
-    setSyncKeyDraft('')
-    setShowKey(false)
     setNote({
       kind: 'ok',
       text: 'SayarCheck disconnected. SayarLog continues to work exactly as before.',
@@ -151,9 +148,8 @@ export function SayarCheckSettingsCard() {
                 SayarCheck exam portal
               </h3>
               <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-soft">
-                Optional integration with your standalone SayarCheck portal. Generate
-                personalized <code className="font-mono text-[11px]">?studentRef=</code> exam
-                links and import student scores straight into SayarLog.
+                Live connection to your SayarCheck exams and submissions through the same
+                Google account you use for SayarLog. No sync key or JSON copy-paste needed.
               </p>
             </div>
           </div>
@@ -172,126 +168,89 @@ export function SayarCheckSettingsCard() {
               )}
               aria-hidden="true"
             />
-            {connected ? 'Connected' : 'Not Connected'}
+            {connected ? 'Connected' : autoSyncOn ? 'Connecting…' : 'Not Connected'}
           </span>
         </div>
 
         <div className="mt-4 rounded-2xl border border-line bg-input px-3.5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-[13px] font-medium text-ink">Enable SayarCheck</p>
+              <p className="text-[13px] font-medium text-ink">
+                Auto-Synced via Google Account
+              </p>
               <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-mute">
-                When off, no SayarCheck buttons or import prompts appear in student or session
-                views.
+                {live.signedIn
+                  ? 'Published SayarCheck exams appear in the assign-exam dropdown, and new submissions merge into matched learners automatically.'
+                  : 'Sign in with Google in SayarLog to enable automatic SayarCheck sync. You can still use the manual JSON fallback below.'}
               </p>
             </div>
             <button
               type="button"
               role="switch"
-              aria-checked={enabledDraft}
-              aria-label="Enable SayarCheck"
-              onClick={handleToggle}
-              className="toggle"
+              aria-checked={autoSyncOn}
+              aria-label="Auto-Synced via Google Account"
+              title={
+                live.signedIn
+                  ? 'Toggle SayarCheck auto-sync'
+                  : 'Sign in with Google to enable auto-sync'
+              }
+              onClick={handleAutoSyncToggle}
+              className={classNames('toggle', !live.signedIn && 'opacity-50')}
             >
               <span className="toggle-knob" aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          <div>
-            <label htmlFor="sayarcheck-base-url" className="detail-label block">
-              Portal URL
-            </label>
-            <input
-              id="sayarcheck-base-url"
-              value={baseUrlDraft}
-              onChange={(event) => {
-                setBaseUrlDraft(event.target.value)
-                setNote(null)
-              }}
-              className="field mt-1.5"
-              placeholder={DEFAULT_SAYARCHECK_BASE_URL}
-              autoComplete="off"
-              spellCheck={false}
-            />
+        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
+            <p className="detail-label">Published SayarCheck exams</p>
+            <p className="mt-1 font-display text-[26px] font-medium leading-none text-ink">
+              {live.publishedTestCount}
+            </p>
             <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
-              Defaults to{' '}
-              <span className="font-medium text-ink-soft">{DEFAULT_SAYARCHECK_BASE_URL}</span>.
-              Change only if you host SayarCheck elsewhere.
+              {live.signedIn
+                ? autoSyncOn
+                  ? 'Live published tests found in your SayarCheck workspace.'
+                  : 'Turn on auto-sync to load published tests.'
+                : 'Available after signing in with Google.'}
             </p>
           </div>
-
-          <div>
-            <label htmlFor="sayarcheck-sync-key" className="detail-label block">
-              Sync Key
-            </label>
-            <div className="mt-1.5 flex items-center gap-2">
-              <input
-                id="sayarcheck-sync-key"
-                type={showKey ? 'text' : 'password'}
-                value={syncKeyDraft}
-                onChange={(event) => {
-                  setSyncKeyDraft(event.target.value)
-                  setNote(null)
-                }}
-                className="field flex-1 font-mono text-[12px]"
-                placeholder="sck_live_…"
-                autoComplete="off"
-                spellCheck={false}
-              />
-              <button
-                type="button"
-                onClick={() => setShowKey((current) => !current)}
-                aria-label={showKey ? 'Hide sync key' : 'Show sync key'}
-                title={showKey ? 'Hide sync key' : 'Show sync key'}
-                className="btn btn-soft h-9 w-9 shrink-0 rounded-full px-0 py-0"
-              >
-                {showKey ? (
-                  <EyeOff size={14} aria-hidden="true" />
-                ) : (
-                  <Eye size={14} aria-hidden="true" />
-                )}
-              </button>
-            </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
-              {keyHasInput ? (
-                keyValid ? (
-                  <span className="inline-flex items-center gap-1 font-medium text-sage-strong">
-                    <Check size={12} aria-hidden="true" />
-                    Valid sync key format
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 font-medium text-danger">
-                    <AlertCircle size={12} aria-hidden="true" />
-                    Key must start with sck_live_ (min 24 characters)
-                  </span>
-                )
-              ) : (
-                <span className="text-ink-mute">
-                  Generate a key in SayarCheck → Settings → SayarLog Sync.
-                </span>
-              )}
-            </div>
+          <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
+            <p className="detail-label">Submissions synced</p>
+            <p className="mt-1 font-display text-[26px] font-medium leading-none text-ink">
+              {live.syncedSubmissionCount}
+            </p>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
+              {live.signedIn && autoSyncOn
+                ? live.totalSubmissionCount > live.syncedSubmissionCount
+                  ? `${live.totalSubmissionCount} live submission${live.totalSubmissionCount === 1 ? '' : 's'} found · ${live.totalSubmissionCount - live.syncedSubmissionCount} waiting for a learner match.`
+                  : 'Merged into matched learners’ exam history.'
+                : 'Scores merged into matched learner exam records.'}
+            </p>
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleSave}
-            className="btn btn-primary px-3.5 py-2 text-[12.5px]"
+            onClick={handleSyncNow}
+            disabled={!live.signedIn || !autoSyncOn}
+            title={
+              !live.signedIn
+                ? 'Sign in with Google to sync SayarCheck'
+                : !autoSyncOn
+                  ? 'Turn on auto-sync to refresh SayarCheck data'
+                  : 'Refresh SayarCheck live data now'
+            }
+            className="btn btn-primary px-3.5 py-2 text-[12.5px] disabled:opacity-45"
           >
-            <Check size={14} aria-hidden="true" />
-            Save
-          </button>
-          <button
-            type="button"
-            onClick={handleDisconnect}
-            disabled={!sayarCheck.syncKey && !sayarCheck.enabled}
-            className="btn btn-ghost px-3.5 py-2 text-[12.5px] text-danger disabled:opacity-45"
-          >
-            Disconnect
+            {live.syncing ? (
+              <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+            ) : (
+              <RefreshCw size={14} aria-hidden="true" />
+            )}
+            Sync Now
           </button>
           <a
             href={openUrl}
@@ -304,21 +263,35 @@ export function SayarCheckSettingsCard() {
           </a>
           <button
             type="button"
-            onClick={() => setImportOpen(true)}
-            disabled={!connected}
-            title={connected ? 'Import SayarCheck scores' : 'Connect SayarCheck first'}
-            className="btn btn-soft px-3.5 py-2 text-[12.5px] disabled:opacity-45"
+            onClick={handleDisconnect}
+            disabled={
+              !sayarCheck.enabled && !sayarCheck.syncKey && sayarCheck.autoSync !== true
+            }
+            className="btn btn-ghost px-3.5 py-2 text-[12.5px] text-danger disabled:opacity-45"
           >
-            <Upload size={14} aria-hidden="true" />
-            Import scores
+            Disconnect
           </button>
         </div>
 
-        {connected ? (
+        {live.signedIn && autoSyncOn ? (
           <p className="mt-2.5 text-[11.5px] text-ink-mute">
-            {lastImportedLabel
-              ? `Connected · Last import ${lastImportedLabel}`
-              : 'Connected · No scores imported yet'}
+            {live.error
+              ? 'Live sync needs attention.'
+              : lastSyncedLabel
+                ? `Live · Last refreshed ${lastSyncedLabel}${
+                    lastImportedLabel ? ` · Last score merge ${lastImportedLabel}` : ''
+                  }`
+                : 'Live · Listening for SayarCheck updates'}
+          </p>
+        ) : null}
+
+        {live.error ? (
+          <p
+            role="alert"
+            className="mt-3 flex items-start gap-2 rounded-2xl border border-danger/30 px-3.5 py-2.5 text-[12px] leading-relaxed text-danger"
+          >
+            <AlertCircle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+            {live.error}
           </p>
         ) : null}
 
@@ -344,6 +317,71 @@ export function SayarCheckSettingsCard() {
             {note.text}
           </p>
         ) : null}
+
+        <details className="group mt-4 rounded-2xl border border-line bg-input px-3.5 py-3">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-[12px] font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
+            <span className="inline-flex items-center gap-1.5">
+              <Upload size={13} aria-hidden="true" />
+              Manual JSON import fallback
+            </span>
+            <ChevronDown
+              size={14}
+              className="text-ink-mute transition-transform group-open:rotate-180"
+              aria-hidden="true"
+            />
+          </summary>
+          <div className="mt-3 space-y-3 border-t border-line pt-3">
+            <p className="text-[11.5px] leading-relaxed text-ink-mute">
+              Optional fallback if you need to import a SayarCheck JSON export manually or
+              change the portal address for generated exam links. Automatic Google-account
+              sync stays the recommended path.
+            </p>
+            <div>
+              <label htmlFor="sayarcheck-base-url" className="detail-label block">
+                Portal URL
+              </label>
+              <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                <input
+                  id="sayarcheck-base-url"
+                  value={baseUrlDraft}
+                  onChange={(event) => {
+                    setBaseUrlDraft(event.target.value)
+                    setNote(null)
+                  }}
+                  className="field min-w-[220px] flex-1"
+                  placeholder={DEFAULT_SAYARCHECK_BASE_URL}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  onClick={handleSavePortalUrl}
+                  className="btn btn-soft px-3 py-2 text-[12px]"
+                >
+                  <Check size={13} aria-hidden="true" />
+                  Save URL
+                </button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-ink-mute">
+                Defaults to{' '}
+                <span className="font-medium text-ink-soft">
+                  {DEFAULT_SAYARCHECK_BASE_URL}
+                </span>
+                . Change only if you host SayarCheck elsewhere.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setImportOpen(true)}
+                className="btn btn-soft px-3.5 py-2 text-[12.5px]"
+              >
+                <Upload size={14} aria-hidden="true" />
+                Import scores from JSON
+              </button>
+            </div>
+          </div>
+        </details>
       </div>
 
       <SayarCheckImportDialog
