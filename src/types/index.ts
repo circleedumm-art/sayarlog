@@ -215,6 +215,25 @@ export interface SayarCheckSubmission {
   submittedAt: string
 }
 
+/** Shared assignment record linking a SayarLog learner to a SayarCheck test. */
+export interface ExamAssignment {
+  id: string
+  ownerId: string
+  studentId: string
+  studentCode: string
+  sessionId?: string
+  testId: string
+  shareCode: string
+  title: string
+  firstAttemptId: string | null
+  score: number | null
+  maxScore: number | null
+  percentage: number | null
+  status: 'pending' | 'submitted' | 'checked'
+  createdAt: string
+  updatedAt: string
+}
+
 /** Normalized full export payload (or a single submission wrapped as one result). */
 export interface SayarCheckPayload {
   examId: string
@@ -327,6 +346,8 @@ export type Group = School
 
 export interface Student {
   id: string
+  /** Readable unique learner ID shared with SayarCheck (e.g. SL-7KQ9MX). */
+  studentCode?: string
   /** English / romanised display name */
   name: string
   /** Optional Burmese (Unicode) name */

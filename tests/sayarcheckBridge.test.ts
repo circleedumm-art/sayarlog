@@ -416,6 +416,58 @@ test('buildSayarCheckMergePlans matches by studentRef then name and skips duplic
   assert.equal(secondPass.length, 0)
 })
 
+test('matchSubmissionsToStudents matches studentCode and student.id before name fallback', () => {
+  const students = [
+    { id: 'internal-1', name: 'May Thu Aung', studentCode: 'SL-A2B3C4' },
+    { id: 'SL-LEGACY', name: 'Kyaw Zin Htet' },
+  ]
+  const payload = parseSayarCheckPayload(
+    JSON.stringify({
+      examId: 'exam-codes',
+      title: 'Placement',
+      results: [
+        {
+          studentRef: ' SL-A2B3C4 ',
+          studentName: 'Wrong Name',
+          score: 40,
+          totalPossibleScore: 50,
+          percentage: 80,
+          status: 'graded',
+          submittedAt: '2026-12-20T09:30:00.000Z',
+        },
+        {
+          studentRef: 'SL-LEGACY',
+          studentName: 'Other Name',
+          score: 18,
+          totalPossibleScore: 20,
+          percentage: 90,
+          status: 'graded',
+          submittedAt: '2026-12-20T10:00:00.000Z',
+        },
+        {
+          studentRef: 'SL-UNKNOWN',
+          studentName: '  may thu aung ',
+          score: 5,
+          totalPossibleScore: 10,
+          percentage: 50,
+          status: 'pending_review',
+          submittedAt: '2026-12-20T11:00:00.000Z',
+        },
+      ],
+    }),
+  )
+  assert.ok(payload)
+
+  const result = matchSubmissionsToStudents(payload.submissions, students)
+  assert.equal(result.matched.length, 3)
+  assert.equal(result.matched[0].student.id, 'internal-1')
+  assert.equal(result.matched[0].matchedBy, 'studentRef')
+  assert.equal(result.matched[1].student.id, 'SL-LEGACY')
+  assert.equal(result.matched[1].matchedBy, 'studentRef')
+  assert.equal(result.matched[2].student.id, 'internal-1')
+  assert.equal(result.matched[2].matchedBy, 'studentName')
+})
+
 test('matchSubmissionsToStudents matches studentRef first then case-insensitive name', () => {
   const students = [
     { id: 'SL-204', name: 'May Thu Aung' },

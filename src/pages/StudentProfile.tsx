@@ -1236,6 +1236,12 @@ export function StudentProfilePage() {
               ) : null}
 
               <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+                {student.studentCode ? (
+                  <span className="chip" title="SayarCheck student ID">
+                    <span className="text-ink-mute">ID</span>
+                    <span className="font-mono tracking-[0.04em]">{student.studentCode}</span>
+                  </span>
+                ) : null}
                 <SourceBadge source={studentSource} />
                 <span className="accent-pill">
                   <SchoolIcon size={12} aria-hidden="true" />

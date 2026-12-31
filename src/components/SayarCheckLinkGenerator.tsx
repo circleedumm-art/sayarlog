@@ -20,7 +20,7 @@ import type { Student } from '../types'
 import { classNames } from '../lib/utils'
 
 interface SayarCheckLinkGeneratorProps {
-  student: Pick<Student, 'id' | 'name'>
+  student: Pick<Student, 'id' | 'name' | 'studentCode'>
   buttonLabel?: string
   className?: string
   /** Optional hook to apply the generated link into the current session form. */
@@ -54,7 +54,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
 /**
  * Compact Connected Apps → SayarCheck link generator. Shows a dropdown of
  * live published SayarCheck tests for the signed-in Google account and
- * auto-generates a personalized `?studentRef=${student.id}` link on select.
+ * auto-generates a personalized `?studentRef=${studentCode || student.id}` link.
  */
 export function SayarCheckLinkGenerator({
   student,
@@ -108,8 +108,9 @@ export function SayarCheckLinkGenerator({
     manualSource ||
     (selectedTest ? selectedTest.shareCode || selectedTest.shareUrl : '')
   const shareCode = extractShareCode(shareSource)
+  const studentRef = student.studentCode || student.id
   const link = shareSource
-    ? buildStudentExamLink(sayarCheck.baseUrl, shareSource, student.id)
+    ? buildStudentExamLink(sayarCheck.baseUrl, shareSource, studentRef)
     : ''
   const hasInput = shareSource.length > 0
   const loadingTests = live.syncing && live.publishedTests.length === 0
@@ -182,7 +183,7 @@ export function SayarCheckLinkGenerator({
                       Assign exam link
                     </h2>
                     <p className="mt-0.5 text-[11.5px] text-ink-mute">
-                      For {student.name} · studentRef {student.id}
+                      For {student.name} · studentRef {studentRef}
                     </p>
                   </div>
                 </div>

@@ -467,6 +467,7 @@ export function normalizeSayarCheckSubmission(
 /* --------------------------- student matching ---------------------------- */
 
 export type SayarCheckStudent = Pick<Student, 'id' | 'name'> & {
+  studentCode?: string
   nameMy?: string
 }
 
@@ -495,8 +496,9 @@ function normalizeName(value: string): string {
 }
 
 /**
- * Matches submissions to SayarLog learners. `studentRef === student.id` is
- * checked first (exact, trimmed), then a case-insensitive `studentName` match.
+ * Matches submissions to SayarLog learners. `studentRef` is matched against
+ * both `student.studentCode` and `student.id` first (exact, trimmed), then a
+ * case-insensitive `studentName` match.
  */
 export function matchSubmissionsToStudents<T extends SayarCheckStudent>(
   submissions: readonly SayarCheckSubmission[],
@@ -508,7 +510,10 @@ export function matchSubmissionsToStudents<T extends SayarCheckStudent>(
   submissions.forEach((submission) => {
     const ref = submission.studentRef?.trim()
     if (ref) {
-      const byRef = students.find((student) => student.id === ref)
+      const byRef = students.find((student) => {
+        const code = student.studentCode?.trim()
+        return student.id.trim() === ref || (code ? code === ref : false)
+      })
       if (byRef) {
         matched.push({ submission, student: byRef, matchedBy: 'studentRef' })
         return

@@ -71,6 +71,11 @@ import {
 } from './firebase'
 import { migrateData, type MigratableData } from './migrate'
 import { compact, newId, todayInputValue } from './utils'
+import {
+  backfillStudentCodes,
+  generateStudentCode,
+  normalizeStudentCode,
+} from './studentCode'
 import { dedupeVocabEntries, normalizeVocabKey } from './vocab'
 import { isAttendanceOnly, sortSessionsDesc } from './progress'
 import {
@@ -510,6 +515,9 @@ function mergeStudents(localStudents: Student[], cloudStudents: Student[]): Stud
       cloud.examTombstones,
     )
     const next: Student = { ...base }
+    const studentCode =
+      normalizeStudentCode(local.studentCode) ?? normalizeStudentCode(cloud.studentCode)
+    if (studentCode) next.studentCode = studentCode
     if (homework.items.length > 0) next.homework = homework.items
     else delete next.homework
     if (Object.keys(homework.tombstones).length > 0) {
@@ -701,7 +709,7 @@ function prepareForCloudUpload(data: LocalData, existing: ExistingCloudIds): Loc
 
   return {
     schools,
-    students,
+    students: backfillStudentCodes(students).students,
     sessions,
     customDiagnostics: data.customDiagnostics,
     vocabBank: data.vocabBank,
@@ -1343,6 +1351,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     let latestVocab: VocabEntry[] = []
     let vocabLoaded = false
     let vocabNet = { fromCache: false, pending: false }
+    const assignedStudentCodes = new Map<string, string>()
+    const pendingStudentCodeWrites = new Map<string, string>()
+    const inFlightStudentCodeIds = new Set<string>()
+    let flushingStudentCodes = false
     const loaded = { schools: false, students: false, sessions: false, user: false }
     const net: Record<CloudCollectionKey | 'user', { fromCache: boolean; pending: boolean }> = {
       schools: { fromCache: false, pending: false },
@@ -1378,6 +1390,43 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setVocabBank(data.vocabBank)
     }
     const applyCloud = () => applyData(getCloudData())
+
+    const flushStudentCodeWrites = () => {
+      if (cancelled || flushingStudentCodes) return
+      if (!resolved || applying || conflictOpen) return
+      const entries = [...pendingStudentCodeWrites.entries()].filter(
+        ([id]) => !inFlightStudentCodeIds.has(id),
+      )
+      if (entries.length === 0) return
+      flushingStudentCodes = true
+      void (async () => {
+        try {
+          for (const [id, code] of entries) {
+            if (cancelled) return
+            inFlightStudentCodeIds.add(id)
+            try {
+              await updateDoc(doc(activeFb.db, 'students', id), { studentCode: code })
+              if (pendingStudentCodeWrites.get(id) === code) {
+                pendingStudentCodeWrites.delete(id)
+              }
+            } catch (error) {
+              console.warn('SayarLog: could not save a student code backfill.', error)
+              if (pendingStudentCodeWrites.get(id) === code) {
+                pendingStudentCodeWrites.delete(id)
+              }
+            } finally {
+              inFlightStudentCodeIds.delete(id)
+            }
+          }
+        } finally {
+          flushingStudentCodes = false
+          if (!cancelled) {
+            applyCloud()
+            flushStudentCodeWrites()
+          }
+        }
+      })()
+    }
 
     const detach = () => {
       unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
@@ -1457,6 +1506,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setSyncIssue(null)
       try {
         const prepared = prepareForCloudUpload(source, existingCloudIdsFrom(getCloudData()))
+        pendingStudentCodeWrites.clear()
+        assignedStudentCodes.clear()
         await uploadDataToCloud(activeFb, uid, prepared, deleteCandidates)
         clearGuestStorage()
         guestEngagedRef.current = false
@@ -1485,6 +1536,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       setStatus('ready')
       setConflict(null)
       applyCloud()
+      flushStudentCodeWrites()
       if (noticeText) setNotice(noticeText)
       refreshSyncState()
     }
@@ -1646,6 +1698,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             vocabLoaded
           ) {
             applyCloud()
+            flushStudentCodeWrites()
           }
           refreshSyncState()
         },
@@ -1661,10 +1714,35 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }))
     })
     subscribeCollection('students', 'students', (snapshot) => {
-      latest.students = snapshot.docs.map((entry) => ({
-        ...(entry.data() as Record<string, unknown>),
-        id: entry.id,
-      }))
+      const rawStudents: Array<Record<string, unknown> & { id: string }> = snapshot.docs.map(
+        (entry) => ({
+          ...(entry.data() as Record<string, unknown>),
+          id: entry.id,
+        }),
+      )
+      const usedUpper = new Set<string>()
+      rawStudents.forEach((record) => {
+        const code = normalizeStudentCode(record.studentCode)
+        if (code) usedUpper.add(code.toUpperCase())
+      })
+      pendingStudentCodeWrites.forEach((code) => usedUpper.add(code.toUpperCase()))
+      latest.students = rawStudents.map((record) => {
+        if (normalizeStudentCode(record.studentCode)) return record
+        let code = assignedStudentCodes.get(record.id)
+        if (!code) {
+          code = generateStudentCode(usedUpper)
+          assignedStudentCodes.set(record.id, code)
+        }
+        if (
+          !pendingStudentCodeWrites.has(record.id) &&
+          !inFlightStudentCodeIds.has(record.id)
+        ) {
+          pendingStudentCodeWrites.set(record.id, code)
+        }
+        usedUpper.add(code.toUpperCase())
+        return { ...record, studentCode: code }
+      })
+      if (pendingStudentCodeWrites.size > 0) flushStudentCodeWrites()
     })
     subscribeCollection('sessions', 'sessions', (snapshot) => {
       latest.sessions = snapshot.docs.map((entry) => ({
@@ -2207,58 +2285,85 @@ export function DataProvider({ children }: { children: ReactNode }) {
           email: authUser?.email,
           photoURL: authUser?.photoURL,
         })
-      const displayName = (patch.displayName ?? base.displayName)
-        .replace(/\s+/g, ' ')
-        .trim()
-        .slice(0, 80)
-      if (!displayName) throw new Error(MY_COPY.account.validation.displayName.en)
+      const displayName =
+        'displayName' in patch
+          ? (patch.displayName ?? '')
+              .replace(/\s+/g, ' ')
+              .trim()
+              .slice(0, 80)
+          : base.displayName
+      if ('displayName' in patch && !displayName) {
+        throw new Error(MY_COPY.account.validation.displayName.en)
+      }
       const now = new Date().toISOString()
+      const nextTheme = 'theme' in patch ? normalizeThemeId(patch.theme) : base.theme
+      const nextColorMode =
+        'colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode
+      const nextPhotoURL =
+        'photoURL' in patch ? sanitizePhotoUrl(patch.photoURL) : base.photoURL
+      const nextInitials =
+        'initials' in patch ? sanitizeInitials(patch.initials) : base.initials
+      const nextSayarCheck =
+        'sayarCheck' in patch
+          ? patch.sayarCheck
+            ? normalizeSayarCheckConfig(patch.sayarCheck)
+            : undefined
+          : base.sayarCheck
       const profile: CloudProfile = {
         displayName,
         email: base.email || authUser?.email || '',
-        photoURL:
-          'photoURL' in patch ? sanitizePhotoUrl(patch.photoURL) : base.photoURL,
-        initials: 'initials' in patch ? sanitizeInitials(patch.initials) : base.initials,
-        defaultLanguage: normalizeDefaultLanguage(
-          patch.defaultLanguage ?? base.defaultLanguage,
-        ),
-        ...(('theme' in patch ? normalizeThemeId(patch.theme) : base.theme)
-          ? {
-              theme: 'theme' in patch ? normalizeThemeId(patch.theme) : base.theme,
-            }
-          : {}),
-        ...(('colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode)
-          ? {
-              colorMode:
-                'colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode,
-            }
-          : {}),
-        ...(('sayarCheck' in patch ? patch.sayarCheck : base.sayarCheck)
-          ? {
-              sayarCheck: normalizeSayarCheckConfig(
-                'sayarCheck' in patch ? patch.sayarCheck : base.sayarCheck,
-              ),
-            }
-          : {}),
+        ...(nextPhotoURL ? { photoURL: nextPhotoURL } : {}),
+        ...(nextInitials ? { initials: nextInitials } : {}),
+        defaultLanguage:
+          'defaultLanguage' in patch
+            ? normalizeDefaultLanguage(patch.defaultLanguage)
+            : base.defaultLanguage,
+        ...(nextTheme ? { theme: nextTheme } : {}),
+        ...(nextColorMode ? { colorMode: nextColorMode } : {}),
+        ...(nextSayarCheck ? { sayarCheck: nextSayarCheck } : {}),
         updatedAt: now,
       }
-      const payload: Record<string, unknown> = profileForFirestore(profile)
-      if ('photoURL' in patch && !profile.photoURL) payload.photoURL = deleteField()
-      if ('initials' in patch && !profile.initials) payload.initials = deleteField()
+      // Only write fields explicitly included in the patch. Existing
+      // SayarCheck-owned profile fields and SayarLog defaults never get
+      // rewritten during routine preference syncs.
+      const payload: Record<string, unknown> = { updatedAt: now }
+      if ('displayName' in patch) payload.displayName = displayName
+      if ('photoURL' in patch) {
+        payload.photoURL = profile.photoURL ?? deleteField()
+      }
+      if ('initials' in patch) {
+        payload.initials = profile.initials ?? deleteField()
+      }
+      if ('defaultLanguage' in patch) {
+        payload.defaultLanguage = profile.defaultLanguage
+      }
+      if ('theme' in patch) {
+        payload.theme = profile.theme ?? deleteField()
+      }
+      if ('colorMode' in patch) {
+        payload.colorMode = profile.colorMode ?? deleteField()
+      }
+      if ('sayarCheck' in patch && profile.sayarCheck) {
+        payload.sayarCheck = profile.sayarCheck
+      }
       await setDoc(doc(fb.db, 'users', uid), payload, { merge: true })
-      await updateCloudAuthProfile(profile.displayName, profile.photoURL ?? null).catch(
-        (error) => console.warn('SayarLog: could not update Firebase Auth profile.', error),
-      )
+      if ('displayName' in patch || 'photoURL' in patch) {
+        await updateCloudAuthProfile(profile.displayName, profile.photoURL ?? null).catch(
+          (error) => console.warn('SayarLog: could not update Firebase Auth profile.', error),
+        )
+      }
+      if ('displayName' in patch || 'photoURL' in patch) {
+        setAuthUser((previous) =>
+          previous
+            ? {
+                ...previous,
+                displayName: profile.displayName,
+                photoURL: profile.photoURL ?? '',
+              }
+            : previous,
+        )
+      }
       setCloudProfile(profile)
-      setAuthUser((previous) =>
-        previous
-          ? {
-              ...previous,
-              displayName: profile.displayName,
-              photoURL: profile.photoURL ?? '',
-            }
-          : previous,
-      )
     },
     [authUser, cloudProfile],
   )
@@ -2487,8 +2592,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const addStudent = useCallback(async (input: NewStudentInput): Promise<Student> => {
     markGuestTouched()
     const now = new Date().toISOString()
+    const usedCodes = studentsRef.current.map((student) => student.studentCode)
+    const usedUpper = new Set(
+      usedCodes
+        .map((code) => normalizeStudentCode(code)?.toUpperCase())
+        .filter((code): code is string => Boolean(code)),
+    )
+    const requestedCode = normalizeStudentCode(input.studentCode)
+    const studentCode =
+      requestedCode && !usedUpper.has(requestedCode.toUpperCase())
+        ? requestedCode
+        : generateStudentCode(usedCodes)
     const base = compact({
       ...input,
+      studentCode,
       name: input.name.trim(),
       schoolId: input.schoolId || '',
       source: input.source || DEFAULT_SCHOOL_TAG,

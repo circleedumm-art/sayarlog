@@ -48,5 +48,40 @@ service cloud.firestore {
         && request.resource.data.get('ownerId', '') == uid();
       allow delete: if ownerMatches(resource.data);
     }
+
+    // Shared SayarLog <-> SayarCheck exam assignments owned by the teacher.
+    match /examAssignments/{docId} {
+      allow read: if ownerMatches(resource.data);
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
+    }
+
+    // Teacher-owned SayarCheck tests and submissions. Public/anonymous student
+    // access (reading a published test and creating a submission via
+    // /t/:shareCode) will be finalized before deploying these rules so the
+    // student flow never breaks.
+    match /tests/{docId} {
+      allow read: if ownerMatches(resource.data);
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
+    }
+
+    match /submissions/{docId} {
+      allow read: if ownerMatches(resource.data);
+      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      allow update: if ownerMatches(resource.data)
+        && request.resource.data.get('ownerId', '') == uid();
+      allow delete: if ownerMatches(resource.data);
+    }
+
+    // Integration documents are keyed by their owner's UID, so the document
+    // ID itself is the owner identity.
+    match /integrations/{ownerId} {
+      allow read, write: if signedIn() && request.auth.uid == ownerId;
+    }
   }
 }
