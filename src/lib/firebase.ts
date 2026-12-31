@@ -264,6 +264,21 @@ export function diagnoseFirebaseError(error: unknown): FirebaseDiagnostic {
   }
 }
 
+function firebaseNotConfiguredError(): Error & { code: string } {
+  const error = new Error('Firebase is not configured.') as Error & { code: string }
+  error.code = 'config/missing-env'
+  return error
+}
+
+function logFirebaseAuthError(action: string, error: unknown): FirebaseDiagnostic {
+  const issue = diagnoseFirebaseError(error)
+  console.error(
+    `SayarLog: Firebase ${action} failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+    error,
+  )
+  return issue
+}
+
 let services: FirebaseServices | null = null
 
 /**
@@ -303,53 +318,83 @@ export function getFirebase(): FirebaseServices | null {
 }
 
 export async function signUpWithEmail(email: string, password: string): Promise<User> {
-  const fb = getFirebase()
-  if (!fb) throw new Error('Firebase is not configured.')
-  const credential = await createUserWithEmailAndPassword(fb.auth, email, password)
-  if (!credential.user) throw new Error('Could not create the account.')
-  return credential.user
+  try {
+    const fb = getFirebase()
+    if (!fb) throw firebaseNotConfiguredError()
+    const credential = await createUserWithEmailAndPassword(fb.auth, email, password)
+    if (!credential.user) throw new Error('Could not create the account.')
+    return credential.user
+  } catch (error) {
+    logFirebaseAuthError('email sign-up', error)
+    throw error
+  }
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<User> {
-  const fb = getFirebase()
-  if (!fb) throw new Error('Firebase is not configured.')
-  const credential = await signInWithEmailAndPassword(fb.auth, email, password)
-  if (!credential.user) throw new Error('Could not sign in.')
-  return credential.user
+  try {
+    const fb = getFirebase()
+    if (!fb) throw firebaseNotConfiguredError()
+    const credential = await signInWithEmailAndPassword(fb.auth, email, password)
+    if (!credential.user) throw new Error('Could not sign in.')
+    return credential.user
+  } catch (error) {
+    logFirebaseAuthError('email sign-in', error)
+    throw error
+  }
 }
 
 export async function signInWithGoogle(): Promise<User> {
-  const fb = getFirebase()
-  if (!fb) throw new Error('Firebase is not configured.')
-  const provider = new GoogleAuthProvider()
-  provider.setCustomParameters({ prompt: 'select_account' })
-  const credential = await signInWithPopup(fb.auth, provider)
-  if (!credential.user) throw new Error('Could not sign in with Google.')
-  return credential.user
+  try {
+    const fb = getFirebase()
+    if (!fb) throw firebaseNotConfiguredError()
+    const provider = new GoogleAuthProvider()
+    provider.setCustomParameters({ prompt: 'select_account' })
+    const credential = await signInWithPopup(fb.auth, provider)
+    if (!credential.user) throw new Error('Could not sign in with Google.')
+    return credential.user
+  } catch (error) {
+    logFirebaseAuthError('Google sign-in', error)
+    throw error
+  }
 }
 
 export async function signOutCloud(): Promise<void> {
-  const fb = getFirebase()
-  if (!fb) return
-  await signOut(fb.auth)
+  try {
+    const fb = getFirebase()
+    if (!fb) return
+    await signOut(fb.auth)
+  } catch (error) {
+    logFirebaseAuthError('sign-out', error)
+    throw error
+  }
 }
 
 export async function deleteCloudAccount(): Promise<void> {
-  const fb = getFirebase()
-  const user = fb?.auth.currentUser
-  if (!user) throw new Error('Not signed in.')
-  await deleteUser(user)
+  try {
+    const fb = getFirebase()
+    const user = fb?.auth.currentUser
+    if (!user) throw new Error('Not signed in.')
+    await deleteUser(user)
+  } catch (error) {
+    logFirebaseAuthError('account deletion', error)
+    throw error
+  }
 }
 
 export async function updateCloudAuthProfile(
   displayName: string,
   photoURL?: string | null,
 ): Promise<void> {
-  const fb = getFirebase()
-  const user = fb?.auth.currentUser
-  if (!user) return
-  await updateProfile(user, {
-    displayName,
-    photoURL: photoURL && photoURL.trim() ? photoURL.trim() : null,
-  })
+  try {
+    const fb = getFirebase()
+    const user = fb?.auth.currentUser
+    if (!user) return
+    await updateProfile(user, {
+      displayName,
+      photoURL: photoURL && photoURL.trim() ? photoURL.trim() : null,
+    })
+  } catch (error) {
+    logFirebaseAuthError('profile update', error)
+    throw error
+  }
 }

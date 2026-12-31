@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import {
   Check,
   Copy,
@@ -112,8 +112,7 @@ export function SayarCheckExamLinkCard({
     }
   }
 
-  const submitManualLink = async (event: FormEvent) => {
-    event.preventDefault()
+  const submitManualLink = async () => {
     if (busy || waitingForLink) return
     setManualError(null)
     setActionError(null)
@@ -131,6 +130,14 @@ export function SayarCheckExamLinkCard({
       return
     }
     setManualInput('')
+  }
+
+  const handleManualLinkKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.repeat) return
+    void submitManualLink()
   }
 
   const copyShareLink = async () => {
@@ -367,7 +374,7 @@ export function SayarCheckExamLinkCard({
               Link created — waiting for live sync…
             </p>
           ) : (
-            <form onSubmit={(event) => void submitManualLink(event)} className="space-y-1.5">
+            <div className="space-y-1.5">
               <label htmlFor="sayarcheck-manual-link" className="sr-only">
                 Existing SayarCheck exam link or share code
               </label>
@@ -379,6 +386,7 @@ export function SayarCheckExamLinkCard({
                     setManualInput(event.target.value)
                     if (manualError) setManualError(null)
                   }}
+                  onKeyDown={handleManualLinkKeyDown}
                   className="field min-w-0 flex-1"
                   placeholder="Paste exam link or code, e.g. EXM509"
                   autoComplete="off"
@@ -386,7 +394,8 @@ export function SayarCheckExamLinkCard({
                   aria-invalid={Boolean(manualError)}
                 />
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={() => void submitManualLink()}
                   disabled={Boolean(busy) || !manualInput.trim()}
                   className="btn btn-soft shrink-0 px-3 py-2 text-[12px]"
                 >
@@ -403,7 +412,7 @@ export function SayarCheckExamLinkCard({
                   {manualError}
                 </p>
               ) : null}
-            </form>
+            </div>
           )}
         </div>
       )}

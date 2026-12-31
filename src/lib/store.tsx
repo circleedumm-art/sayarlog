@@ -317,6 +317,7 @@ function loadStoredGuestData(): LocalData | null {
     })
     return {
       ...migrated,
+      students: backfillStudentCodes(migrated.students).students,
       customDiagnostics: normalizeCustomDiagnostics(parsed.customDiagnostics),
       vocabBank: normalizeVocabEntries(parsed.vocabBank),
     }
@@ -328,14 +329,18 @@ function emptyVocabBank(): Pick<LocalData, 'vocabBank'> {
   return { vocabBank: [] }
 }
 
+function createSeedLocalData(): LocalData {
+  const seed = createSeedData()
+  return {
+    ...seed,
+    students: backfillStudentCodes(seed.students).students,
+    customDiagnostics: [],
+    ...emptyVocabBank(),
+  }
+}
+
 function loadLocalData(): LocalData {
-  return (
-    loadStoredGuestData() ?? {
-      ...createSeedData(),
-      customDiagnostics: [],
-      ...emptyVocabBank(),
-    }
-  )
+  return loadStoredGuestData() ?? createSeedLocalData()
 }
 
 function hasStoredGuestData(): boolean {
@@ -481,9 +486,10 @@ function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<
 
 function dataFromMigratable(raw: MigratableData): LocalData {
   const normalized = migrateData(raw)
+  const students = normalized.students.map(reconcileStudentTombstones)
   return {
     schools: normalized.schools,
-    students: normalized.students.map(reconcileStudentTombstones),
+    students: backfillStudentCodes(students).students,
     sessions: normalized.sessions,
     customDiagnostics: [],
     ...emptyVocabBank(),
@@ -1110,9 +1116,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
     try {
       fb = getFirebase()
     } catch (error) {
-      console.warn('SayarLog: could not start Firebase Auth.', error)
+      const issue = diagnoseFirebaseError(error)
+      console.error(
+        `SayarLog: could not start Firebase Auth [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
       setAuthReady(true)
-      setSyncIssue(diagnoseFirebaseError(error))
+      setSyncIssue(issue)
       return
     }
     if (!fb) {
@@ -1121,20 +1131,33 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     const activeFb = fb
     let cancelled = false
-    const unsubscribe = onAuthStateChanged(activeFb.auth, (user) => {
-      if (cancelled) return
-      setAuthReady(true)
-      if (!user) {
-        setAuthUser(null)
-        return
-      }
-      setAuthUser({
-        uid: user.uid,
-        email: user.email ?? '',
-        displayName: user.displayName ?? '',
-        photoURL: user.photoURL ?? '',
-      })
-    })
+    const unsubscribe = onAuthStateChanged(
+      activeFb.auth,
+      (user) => {
+        if (cancelled) return
+        setAuthReady(true)
+        if (!user) {
+          setAuthUser(null)
+          return
+        }
+        setAuthUser({
+          uid: user.uid,
+          email: user.email ?? '',
+          displayName: user.displayName ?? '',
+          photoURL: user.photoURL ?? '',
+        })
+      },
+      (error) => {
+        if (cancelled) return
+        const issue = diagnoseFirebaseError(error)
+        console.error(
+          `SayarLog: Firebase Auth state listener failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+          error,
+        )
+        setAuthReady(true)
+        setSyncIssue(issue)
+      },
+    )
     return () => {
       cancelled = true
       unsubscribe()
@@ -1177,8 +1200,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (cancelled) return
-        console.warn('SayarLog: could not load the cloud profile.', error)
         const issue = diagnoseFirebaseError(error)
+        console.error(
+          `SayarLog: could not load the cloud profile [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+          error,
+        )
         const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
         const offline =
           browserOffline ||
@@ -1192,6 +1218,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
         } else {
           setCloudProfile(null)
           setNeedsProfile(true)
+          setSyncIssue(issue)
+          setNotice(`${issue.message} ${issue.hint}`)
         }
       } finally {
         if (!cancelled) setProfileLoading(false)
@@ -1322,6 +1350,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fb = getFirebase()
     } catch (error) {
       const issue = diagnoseFirebaseError(error)
+      console.error(
+        `SayarLog: could not start Firestore sync [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
       setSyncState('error')
       setSyncIssue(issue)
       setNotice(`${issue.message} ${issue.hint}`)
@@ -1329,6 +1361,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     }
     if (!fb) {
       const issue = missingFirebaseConfigDiagnostic()
+      console.error(`SayarLog: [${issue.code}] ${issue.message} ${issue.hint}`)
       setSyncState('error')
       setSyncIssue(issue)
       setNotice(`${issue.message} ${issue.hint}`)
@@ -1410,7 +1443,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
                 pendingStudentCodeWrites.delete(id)
               }
             } catch (error) {
-              console.warn('SayarLog: could not save a student code backfill.', error)
+              console.error(
+                `SayarLog: could not persist studentCode "${code}" for student "${id}".`,
+                error,
+              )
               if (pendingStudentCodeWrites.get(id) === code) {
                 pendingStudentCodeWrites.delete(id)
               }
@@ -1481,6 +1517,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const handleSnapshotError = (error: unknown) => {
       if (cancelled) return
       const issue = diagnoseFirebaseError(error)
+      console.error(
+        `SayarLog: Firestore listener failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
       const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
       const offline =
         browserOffline ||
@@ -1543,8 +1583,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     const failSync = (error: unknown, prefix?: string) => {
       if (cancelled) return
-      console.warn('SayarLog: cloud sync operation failed.', error)
       const issue = diagnoseFirebaseError(error)
+      console.error(
+        `SayarLog: cloud sync operation failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
       const browserOffline = typeof navigator !== 'undefined' && !navigator.onLine
       const offline =
         browserOffline ||
@@ -1661,6 +1704,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       name: string,
       key: CloudCollectionKey,
       read: (snapshot: QuerySnapshot<DocumentData>) => void,
+      readEverySnapshot = false,
     ) => {
       const reference = query(
         collection(activeFb.db, name),
@@ -1677,7 +1721,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             fromCache: snapshot.metadata.fromCache,
             pending: snapshot.metadata.hasPendingWrites,
           }
-          if (dataChanged) read(snapshot)
+          if (dataChanged || readEverySnapshot) read(snapshot)
           if (loaded.schools && loaded.students && loaded.sessions && customLoaded && vocabLoaded) {
             setStatus('ready')
           }
@@ -1713,37 +1757,65 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id: entry.id,
       }))
     })
-    subscribeCollection('students', 'students', (snapshot) => {
-      const rawStudents: Array<Record<string, unknown> & { id: string }> = snapshot.docs.map(
-        (entry) => ({
-          ...(entry.data() as Record<string, unknown>),
-          id: entry.id,
-        }),
-      )
-      const usedUpper = new Set<string>()
-      rawStudents.forEach((record) => {
-        const code = normalizeStudentCode(record.studentCode)
-        if (code) usedUpper.add(code.toUpperCase())
-      })
-      pendingStudentCodeWrites.forEach((code) => usedUpper.add(code.toUpperCase()))
-      latest.students = rawStudents.map((record) => {
-        if (normalizeStudentCode(record.studentCode)) return record
-        let code = assignedStudentCodes.get(record.id)
-        if (!code) {
-          code = generateStudentCode(usedUpper)
-          assignedStudentCodes.set(record.id, code)
+    subscribeCollection(
+      'students',
+      'students',
+      (snapshot) => {
+        const rawStudents: Array<Record<string, unknown> & { id: string }> =
+          snapshot.docs.map((entry) => ({
+            ...(entry.data() as Record<string, unknown>),
+            id: entry.id,
+          }))
+        if (rawStudents.length === 0) {
+          latest.students = []
+          return
         }
-        if (
-          !pendingStudentCodeWrites.has(record.id) &&
-          !inFlightStudentCodeIds.has(record.id)
-        ) {
-          pendingStudentCodeWrites.set(record.id, code)
+        const usedUpper = new Set<string>()
+        rawStudents.forEach((record) => {
+          const code = normalizeStudentCode(record.studentCode)
+          if (code) usedUpper.add(code.toUpperCase())
+        })
+        pendingStudentCodeWrites.forEach((code) => usedUpper.add(code.toUpperCase()))
+        const backfilledStudents = rawStudents.map((record) => {
+          const existingCode = normalizeStudentCode(record.studentCode)
+          if (existingCode) return record
+          let code = assignedStudentCodes.get(record.id)
+          if (!code) {
+            code = generateStudentCode(usedUpper)
+            assignedStudentCodes.set(record.id, code)
+          }
+          if (
+            !pendingStudentCodeWrites.has(record.id) &&
+            !inFlightStudentCodeIds.has(record.id)
+          ) {
+            pendingStudentCodeWrites.set(record.id, code)
+          }
+          usedUpper.add(code.toUpperCase())
+          return { ...record, studentCode: code }
+        })
+        latest.students = backfilledStudents
+
+        // Reflect assigned codes in the rendered student list immediately.
+        const codeById = new Map<string, string>()
+        for (const student of backfilledStudents) {
+          const code = normalizeStudentCode(student.studentCode)
+          if (code) codeById.set(student.id, code)
         }
-        usedUpper.add(code.toUpperCase())
-        return { ...record, studentCode: code }
-      })
-      if (pendingStudentCodeWrites.size > 0) flushStudentCodeWrites()
-    })
+        setStudents((previous) => {
+          let changed = false
+          const next = previous.map((student) => {
+            const code = codeById.get(student.id)
+            if (!code || normalizeStudentCode(student.studentCode)) return student
+            changed = true
+            return { ...student, studentCode: code }
+          })
+          return changed ? next : previous
+        })
+
+        if (pendingStudentCodeWrites.size > 0) flushStudentCodeWrites()
+      },
+      true,
+    )
     subscribeCollection('sessions', 'sessions', (snapshot) => {
       latest.sessions = snapshot.docs.map((entry) => ({
         ...(entry.data() as Record<string, unknown>),
@@ -1887,21 +1959,52 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [authUser?.uid, canSyncCloud, cloudRetryToken])
 
   /* ------------------------- Account & auth actions ------------------------ */
-  const signUpEmail = useCallback(async (email: string, password: string): Promise<void> => {
-    await signUpEmailCloud(email.trim(), password)
+  const reportAuthFailure = useCallback((action: string, error: unknown): void => {
+    const issue = diagnoseFirebaseError(error)
+    console.error(
+      `SayarLog: ${action} failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+      error,
+    )
+    setSyncState('error')
+    setSyncIssue(issue)
+    setNotice(`${issue.message} ${issue.hint}`)
   }, [])
+
+  const signUpEmail = useCallback(async (email: string, password: string): Promise<void> => {
+    try {
+      await signUpEmailCloud(email.trim(), password)
+    } catch (error) {
+      reportAuthFailure('email sign-up', error)
+      throw error
+    }
+  }, [reportAuthFailure])
 
   const signInEmail = useCallback(async (email: string, password: string): Promise<void> => {
-    await signInEmailCloud(email.trim(), password)
-  }, [])
+    try {
+      await signInEmailCloud(email.trim(), password)
+    } catch (error) {
+      reportAuthFailure('email sign-in', error)
+      throw error
+    }
+  }, [reportAuthFailure])
 
   const signInGoogle = useCallback(async (): Promise<void> => {
-    await signInGoogleCloud()
-  }, [])
+    try {
+      await signInGoogleCloud()
+    } catch (error) {
+      reportAuthFailure('Google sign-in', error)
+      throw error
+    }
+  }, [reportAuthFailure])
 
   const signOutUser = useCallback(async (): Promise<void> => {
-    await signOutCloud()
-  }, [])
+    try {
+      await signOutCloud()
+    } catch (error) {
+      reportAuthFailure('sign-out', error)
+      throw error
+    }
+  }, [reportAuthFailure])
 
   /* ---------------------- Custom Tier 3 Can-Do checks --------------------- */
   const addCustomDiagnostic = useCallback(
@@ -2855,12 +2958,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
             students: raw.students,
             sessions: raw.sessions,
           })
+          const students = backfillStudentCodes(normalized.students).students
           setSchools(normalized.schools)
-          setStudents(normalized.students)
+          setStudents(students)
           setSessions(normalized.sessions)
           return {
             schools: normalized.schools.length,
-            students: normalized.students.length,
+            students: students.length,
             sessions: normalized.sessions.length,
             legacyDetected,
             at,
@@ -2885,7 +2989,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const resetSampleData = useCallback(async (): Promise<void> => {
     markGuestTouched()
-    const seed: LocalData = { ...createSeedData(), customDiagnostics: [], ...emptyVocabBank() }
+    const seed: LocalData = createSeedLocalData()
     if (backendRef.current === 'cloud') {
       const fb = getFirebase()
       if (!fb) throw new Error('Firebase is not configured.')
@@ -3097,6 +3201,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       const issue = diagnoseFirebaseError(error)
+      console.error(
+        `SayarLog: manual sync check failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
       const offline =
         (typeof navigator !== 'undefined' && !navigator.onLine) ||
         issue.code === 'auth/network-request-failed' ||

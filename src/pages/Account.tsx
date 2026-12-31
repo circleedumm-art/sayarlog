@@ -173,9 +173,15 @@ export function AccountPage() {
       setPassword('')
       chime('check')
     } catch (error) {
-      console.error('SayarLog: email authentication failed.', error)
       const issue = diagnoseFirebaseError(error)
-      setAuthError({ en: `${issue.message} ${issue.hint}`, my: '' })
+      console.error(
+        `SayarLog: email authentication failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
+      setAuthError({
+        en: `${issue.message} [${issue.code}] ${issue.hint}`,
+        my: '',
+      })
       chime('error')
     } finally {
       setAuthBusy(false)
@@ -191,9 +197,15 @@ export function AccountPage() {
       await signInGoogle()
       chime('check')
     } catch (error) {
-      console.error('SayarLog: Google authentication failed.', error)
       const issue = diagnoseFirebaseError(error)
-      setAuthError({ en: `${issue.message} ${issue.hint}`, my: '' })
+      console.error(
+        `SayarLog: Google authentication failed [${issue.code}]: ${issue.message}${issue.hint ? ` — ${issue.hint}` : ''}`,
+        error,
+      )
+      setAuthError({
+        en: `${issue.message} [${issue.code}] ${issue.hint}`,
+        my: '',
+      })
       chime('error')
     } finally {
       setAuthBusy(false)

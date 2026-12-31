@@ -4049,6 +4049,11 @@ export function LogSessionPage() {
                         type="url"
                         value={examLink}
                         onChange={(event) => setExamLink(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter') return
+                          event.preventDefault()
+                          event.stopPropagation()
+                        }}
                         className="field"
                         placeholder="https://…"
                         autoComplete="off"
