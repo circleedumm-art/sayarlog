@@ -43,6 +43,8 @@ import {
 import { classesForDate, weekdayFor, weekdayLabel } from '../lib/schedule'
 import { overdueHomework, pendingHomework } from '../lib/homework'
 import { suggestNextTopic } from '../lib/nextTopicSuggestion'
+import { getTeacherFirstName, getTeacherHonorific } from '../lib/honorific'
+import { formatNumber } from '../lib/myanmarDigits'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { classNames, formatDate, todayInputValue } from '../lib/utils'
@@ -51,6 +53,7 @@ import { AddStudentDialog } from '../components/AddStudentDialog'
 import { Avatar } from '../components/Avatar'
 import { EmptyState } from '../components/EmptyState'
 import { InstallPrompt } from '../components/InstallPrompt'
+import { KanoteDivider } from '../components/KanoteDivider'
 import { OnboardingTutorial } from '../components/OnboardingTutorial'
 import { PageHeader } from '../components/PageHeader'
 import { PageLoader } from '../components/PageLoader'
@@ -87,8 +90,14 @@ function matchedTopicFor(own: SessionLog[], tokens: string[]): string | undefine
 const PRIORITY_LABEL = 'Priority learner'
 
 export function DashboardPage() {
-  const { students, schools, sessions, status, backend } = useData()
-  const { schoolTags, motionEnabled } = usePreferences()
+  const { students, schools, sessions, status, backend, cloudProfile } = useData()
+  const { schoolTags, motionEnabled, myanmarNumerals } = usePreferences()
+  const num = useCallback(
+    (value: number | string) => formatNumber(value, myanmarNumerals),
+    [myanmarNumerals],
+  )
+  const honorific = getTeacherHonorific(cloudProfile?.honorific)
+  const teacherFirstName = getTeacherFirstName(cloudProfile?.displayName)
   const navigate = useNavigate()
   const streak = useMemo(
     () => teachingDayStreak(sessions, schools, students),
@@ -376,6 +385,20 @@ export function DashboardPage() {
 
   return (
     <PageTransition className="density-stack">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <p className="text-[13px] text-ink-soft">
+          Mingalabar,{' '}
+          <span className="font-medium text-ink">
+            {honorific.en} /{' '}
+            <span lang="my" className="font-myanmar my-safe">
+              {honorific.my}
+            </span>
+          </span>
+          {teacherFirstName ? ` ${teacherFirstName}` : ''}
+        </p>
+        <KanoteDivider className="h-3 w-28 text-[var(--accent-primary)] opacity-60 sm:w-36" />
+      </div>
+
       <PageHeader
         eyebrow={
           <>
@@ -500,7 +523,7 @@ export function DashboardPage() {
         >
           <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-sage-strong" aria-hidden="true" />
           <p className="flex-1 leading-relaxed">
-            Class register saved for {flash.classLogged} student
+            Class register saved for {num(flash.classLogged)} student
             {flash.classLogged === 1 ? '' : 's'} — scores and attendance are now on each profile.
           </p>
           <button
@@ -527,16 +550,16 @@ export function DashboardPage() {
       >
         <StatCard
           label="Students"
-          value={students.length}
+          value={num(students.length)}
           tint="sage"
-          hint={`Across ${schools.length} group${schools.length === 1 ? '' : 's'} · ${overview.levelCount} CEFR level${overview.levelCount === 1 ? '' : 's'}`}
+          hint={`Across ${num(schools.length)} group${schools.length === 1 ? '' : 's'} · ${num(overview.levelCount)} CEFR level${overview.levelCount === 1 ? '' : 's'}`}
           icon={Users}
           onClick={focusStudentDirectory}
-          ariaLabel={`Students: ${students.length}. Jump to the Student Directory search.`}
+          ariaLabel={`Students: ${num(students.length)}. Jump to the Student Directory search.`}
         />
         <StatCard
           label="Groups"
-          value={schools.length}
+          value={num(schools.length)}
           tint="indigo"
           hint={
             schools.length > 0
@@ -548,31 +571,31 @@ export function DashboardPage() {
           }
           icon={SchoolIcon}
           onClick={() => navigate('/settings#groups')}
-          ariaLabel={`Groups: ${schools.length}. Open group management in Settings.`}
+          ariaLabel={`Groups: ${num(schools.length)}. Open group management in Settings.`}
         />
         <StatCard
           label="Teaching-day streak"
-          value={streak.current}
+          value={num(streak.current)}
           tint="coral"
           hint={
             streak.current === 0
               ? 'Log a session on a teaching day to start it'
-              : `${streak.loggedToday ? 'Logged today' : streak.todayIsTeachingDay ? 'Scheduled today — still open' : 'Rest day — streak safe'} · Best ${streak.best}`
+              : `${streak.loggedToday ? 'Logged today' : streak.todayIsTeachingDay ? 'Scheduled today — still open' : 'Rest day — streak safe'} · Best ${num(streak.best)}`
           }
           icon={Flame}
           onClick={() => navigate('/calendar')}
-          ariaLabel={`Teaching-day streak: ${streak.current} consecutive teaching days. Off-days never break it. Open calendar.`}
+          ariaLabel={`Teaching-day streak: ${num(streak.current)} consecutive teaching days. Off-days never break it. Open calendar.`}
         />
         <StatCard
           label="Sessions logged"
-          value={sessions.length}
+          value={num(sessions.length)}
           tint="amber"
-          hint={`${overview.scoredCount} scored · ${overview.recentSessions} in the last 7 days${
-            overview.attendanceOnlyCount > 0 ? ` · ${overview.attendanceOnlyCount} attendance-only` : ''
+          hint={`${num(overview.scoredCount)} scored · ${num(overview.recentSessions)} in the last 7 days${
+            overview.attendanceOnlyCount > 0 ? ` · ${num(overview.attendanceOnlyCount)} attendance-only` : ''
           }`}
           icon={ClipboardList}
           onClick={() => navigate('/history')}
-          ariaLabel={`Sessions logged: ${sessions.length}. Open session history.`}
+          ariaLabel={`Sessions logged: ${num(sessions.length)}. Open session history.`}
         />
         <StatCard
           label="Overall readiness"
@@ -580,7 +603,7 @@ export function DashboardPage() {
           tint="plum"
           hint={
             overallBand
-              ? `Qualitative band · ${overview.scoredCount} assessment${overview.scoredCount === 1 ? '' : 's'}`
+              ? `Qualitative band · ${num(overview.scoredCount)} assessment${overview.scoredCount === 1 ? '' : 's'}`
               : 'Log a scored session to see the band'
           }
           icon={TrendingUp}
@@ -610,7 +633,7 @@ export function DashboardPage() {
               <p className="mt-0.5 text-[12px] text-ink-mute">
                 {todayWeekday} · {formatDate(todayIso)}
                 {todayClasses.length > 0
-                  ? ` · ${todayClasses.length} class${todayClasses.length === 1 ? '' : 'es'} · ${todayLoggedCount} logged`
+                  ? ` · ${num(todayClasses.length)} class${todayClasses.length === 1 ? '' : 'es'} · ${num(todayLoggedCount)} logged`
                   : ''}
               </p>
             </div>
@@ -671,7 +694,7 @@ export function DashboardPage() {
                         >
                           {entry.logged
                             ? 'Logged'
-                            : `${entry.loggedCount}/${entry.total} logged`}
+                            : `${num(entry.loggedCount)}/${num(entry.total)} logged`}
                         </span>
                       </p>
                       <p className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-ink-soft">
@@ -743,8 +766,8 @@ export function DashboardPage() {
             </h2>
             <span className="text-xs text-ink-mute">
               {activeSource
-                ? `${filteredSchoolSummaries.length} of ${schools.length} groups under ${resolveSchoolTag(activeSource, schoolTags).label}`
-                : `${schools.length} total · select a group to filter students`}
+                ? `${num(filteredSchoolSummaries.length)} of ${num(schools.length)} groups under ${resolveSchoolTag(activeSource, schoolTags).label}`
+                : `${num(schools.length)} total · select a group to filter students`}
             </span>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -816,7 +839,7 @@ export function DashboardPage() {
                 Student Directory
               </h2>
               <span className="text-xs text-ink-mute" aria-live="polite">
-                {filteredStudents.length} of {students.length}
+                {num(filteredStudents.length)} of {num(students.length)}
               </span>
             </div>
             {activeSchoolName || activeSource || searching || reviewOnly || drillingOnly ? (
@@ -863,7 +886,7 @@ export function DashboardPage() {
               />
               Needs Review
               <span className="rounded-full bg-sage-soft px-1.5 text-[10.5px] font-semibold tabular-nums text-sage-strong">
-                {needsReviewIds.size}
+                {num(needsReviewIds.size)}
               </span>
             </button>
             <button
@@ -885,7 +908,7 @@ export function DashboardPage() {
               />
               Needs Drilling
               <span className="rounded-full bg-sage-soft px-1.5 text-[10.5px] font-semibold tabular-nums text-sage-strong">
-                {drillingIds.size}
+                {num(drillingIds.size)}
               </span>
             </button>
           </div>
@@ -941,8 +964,8 @@ export function DashboardPage() {
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-1 text-[12px] text-ink-mute">
             {searching ? (
               <span aria-live="polite">
-                <span className="font-semibold text-ink">{filteredStudents.length}</span> of{' '}
-                {students.length} student{students.length === 1 ? '' : 's'} match{' '}
+                <span className="font-semibold text-ink">{num(filteredStudents.length)}</span> of{' '}
+                {num(students.length)} student{students.length === 1 ? '' : 's'} match{' '}
                 <span className="font-medium text-ink-soft">“{search.trim()}”</span>
               </span>
             ) : (
@@ -1032,7 +1055,7 @@ export function DashboardPage() {
                   <p className="flex items-center justify-between gap-2 px-2.5 pb-1 pt-1.5 text-[11px] text-ink-mute">
                     <span>
                       {filteredStudents.length > 6
-                        ? `+${filteredStudents.length - 6} more match${filteredStudents.length - 6 === 1 ? '' : 'es'} in the grid below`
+                        ? `+${num(filteredStudents.length - 6)} more match${filteredStudents.length - 6 === 1 ? '' : 'es'} in the grid below`
                         : 'Showing every match'}
                     </span>
                     <span className="inline-flex items-center gap-0.5">
@@ -1138,8 +1161,8 @@ export function DashboardPage() {
                     Progress Summary
                   </h2>
                   <p className="mt-1 text-[12.5px] leading-relaxed text-ink-mute">
-                    Every scored session, across {students.length} learner
-                    {students.length === 1 ? '' : 's'} and {schools.length} group
+                    Every scored session, across {num(students.length)} learner
+                    {students.length === 1 ? '' : 's'} and {num(schools.length)} group
                     {schools.length === 1 ? '' : 's'}.
                   </p>
                 </div>
@@ -1167,35 +1190,35 @@ export function DashboardPage() {
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
                     {overallBand
-                      ? `${overview.scoredCount} scored assessment${overview.scoredCount === 1 ? '' : 's'}`
+                      ? `${num(overview.scoredCount)} scored assessment${overview.scoredCount === 1 ? '' : 's'}`
                       : 'No assessed sessions yet'}
                   </p>
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Attendance</p>
                   <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
-                    {summaryAttendance.rate === null ? '—' : `${summaryAttendance.rate}%`}
+                    {summaryAttendance.rate === null ? '—' : `${num(summaryAttendance.rate)}%`}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
-                    {summaryAttendance.attended} of {summaryAttendance.total} present or late
+                    {num(summaryAttendance.attended)} of {num(summaryAttendance.total)} present or late
                   </p>
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Sessions logged</p>
                   <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
-                    {sessions.length}
+                    {num(sessions.length)}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
-                    {overview.recentSessions} in the last 7 days
+                    {num(overview.recentSessions)} in the last 7 days
                   </p>
                 </div>
                 <div className="rounded-2xl border border-line bg-input px-3.5 py-3">
                   <p className="detail-label">Needs review</p>
                   <p className="mt-1 font-display text-[24px] font-semibold leading-none tabular-nums text-ink">
-                    {needsReviewIds.size}
+                    {num(needsReviewIds.size)}
                   </p>
                   <p className="mt-1.5 text-[11px] text-ink-mute">
-                    Latest session had a red light or &lt;65%
+                    Latest session had a red light or &lt;{num(65)}%
                   </p>
                 </div>
               </div>

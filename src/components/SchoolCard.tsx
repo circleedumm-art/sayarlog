@@ -1,4 +1,6 @@
 import { CalendarDays, ChevronRight, Clock, School as SchoolIcon, Users } from 'lucide-react'
+import { formatNumber } from '../lib/myanmarDigits'
+import { usePreferences } from '../lib/preferences'
 import type { SchoolSummary } from '../lib/progress'
 import { classNames } from '../lib/utils'
 import { LevelBadge } from './LevelBadge'
@@ -14,6 +16,8 @@ interface SchoolCardProps {
 
 /** Compact matte card for a manually managed school / class. */
 export function SchoolCard({ summary, active, tint = 'sage', onSelect }: SchoolCardProps) {
+  const { myanmarNumerals } = usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
   const { school, studentCount, sessionCount, attendanceRate } = summary
 
   return (
@@ -70,12 +74,12 @@ export function SchoolCard({ summary, active, tint = 'sage', onSelect }: SchoolC
       <div className="mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-line pt-3 text-[11.5px] text-ink-soft">
         <span className="inline-flex items-center gap-1.5 font-medium">
           <Users size={12} aria-hidden="true" />
-          {studentCount} student{studentCount === 1 ? '' : 's'}
+          {num(studentCount)} student{studentCount === 1 ? '' : 's'}
         </span>
         <span className="flex items-center gap-1.5 text-ink-mute">
           <span className="pr-6">
-            {`${sessionCount} session${sessionCount === 1 ? '' : 's'}`}
-            {attendanceRate !== null ? ` · ${attendanceRate}% present` : ''}
+            {`${num(sessionCount)} session${sessionCount === 1 ? '' : 's'}`}
+            {attendanceRate !== null ? ` · ${num(attendanceRate)}% present` : ''}
           </span>
           <span className="card-chevron card-chevron-corner h-6 w-6" aria-hidden="true">
             <ChevronRight size={13} />

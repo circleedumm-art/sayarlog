@@ -55,6 +55,8 @@ export const LEGACY_THEME_ID_MAP: Record<string, ThemeId> = {
 export type Theme = ColorMode
 export type Density = 'comfortable' | 'compact'
 export type MotionPreference = 'system' | 'on' | 'off'
+/** Optional Burmese teacher honorific used softly in greetings and reports. */
+export type TeacherHonorific = 'sayar' | 'sayarma'
 
 /* ----------------------- festivals & custom diagnostics ------------------ */
 

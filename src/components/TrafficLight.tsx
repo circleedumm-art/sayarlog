@@ -3,6 +3,7 @@ import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import { TRAFFIC_LIGHTS, type TrafficLight } from '../types'
 import { TRAFFIC_LIGHT_META, type LightCounts } from '../data/subskillChecklists'
+import { formatNumber } from '../lib/myanmarDigits'
 import { usePreferences } from '../lib/preferences'
 import { classNames } from '../lib/utils'
 
@@ -106,6 +107,8 @@ export function TrafficLightCounts({
   className?: string
   showLabels?: boolean
 }) {
+  const { myanmarNumerals } = usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
   const items: Array<{ light: TrafficLight; count: number }> = [
     { light: 'green', count: counts.green },
     { light: 'yellow', count: counts.yellow },
@@ -122,7 +125,7 @@ export function TrafficLightCounts({
             title={`${count} ${meta.label.toLowerCase()}`}
           >
             <span className="tl-count-dot" aria-hidden="true" />
-            <span className="tabular-nums">{count}</span>
+            <span className="tabular-nums">{num(count)}</span>
             {showLabels ? <span className="font-medium">{meta.short}</span> : null}
           </span>
         )

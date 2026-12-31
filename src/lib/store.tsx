@@ -43,6 +43,7 @@ import {
   type SessionVocabItem,
   type Skill,
   type Student,
+  type TeacherHonorific,
   type ThemeId,
   type VocabEntry,
   type VocabEntryInput,
@@ -100,10 +101,14 @@ export interface CloudProfile {
   photoURL?: string
   initials?: string
   defaultLanguage: DefaultLanguage
+  /** Optional teacher honorific used softly in greetings and reports */
+  honorific?: TeacherHonorific
   /** Mood palette preference, mirrored from local preferences */
   theme?: ThemeId
   /** Light/dark preference, mirrored from local preferences */
   colorMode?: ColorMode
+  /** Display-only Myanmar numerals preference, mirrored from local preferences */
+  myanmarNumerals?: boolean
   /** Optional Connected Apps → SayarCheck configuration */
   sayarCheck?: SayarCheckConfig
   updatedAt?: string
@@ -114,8 +119,10 @@ export interface ProfileInput {
   photoURL?: string
   initials?: string
   defaultLanguage?: DefaultLanguage
+  honorific?: TeacherHonorific
   theme?: ThemeId
   colorMode?: ColorMode
+  myanmarNumerals?: boolean
   sayarCheck?: SayarCheckConfig
 }
 
@@ -419,6 +426,14 @@ function normalizeColorMode(value: unknown): ColorMode | undefined {
   return value === 'light' || value === 'dark' || value === 'system' ? value : undefined
 }
 
+function normalizeTeacherHonorific(value: unknown): TeacherHonorific | undefined {
+  return value === 'sayar' || value === 'sayarma' ? value : undefined
+}
+
+function normalizeBoolean(value: unknown): boolean | undefined {
+  return typeof value === 'boolean' ? value : undefined
+}
+
 function normalizeProfile(
   raw: Record<string, unknown> | undefined,
   fallback?: { displayName?: string; email?: string; photoURL?: string },
@@ -434,8 +449,10 @@ function normalizeProfile(
   const photoURL = sanitizePhotoUrl(raw?.photoURL) ?? sanitizePhotoUrl(fallback?.photoURL)
   const initials = sanitizeInitials(raw?.initials)
   const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt : undefined
+  const honorific = normalizeTeacherHonorific(raw?.honorific)
   const theme = normalizeThemeId(raw?.theme)
   const colorMode = normalizeColorMode(raw?.colorMode)
+  const myanmarNumerals = normalizeBoolean(raw?.myanmarNumerals)
   const rawSayarCheck = raw?.sayarCheck
   const sayarCheck =
     rawSayarCheck && typeof rawSayarCheck === 'object'
@@ -447,8 +464,10 @@ function normalizeProfile(
     ...(photoURL ? { photoURL } : {}),
     ...(initials ? { initials } : {}),
     defaultLanguage: normalizeDefaultLanguage(raw?.defaultLanguage),
+    ...(honorific ? { honorific } : {}),
     ...(theme ? { theme } : {}),
     ...(colorMode ? { colorMode } : {}),
+    ...(myanmarNumerals !== undefined ? { myanmarNumerals } : {}),
     ...(sayarCheck ? { sayarCheck } : {}),
     ...(updatedAt ? { updatedAt } : {}),
   }
@@ -476,8 +495,10 @@ function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<
     photoURL: profile.photoURL,
     initials: profile.initials,
     defaultLanguage: profile.defaultLanguage,
+    honorific: profile.honorific,
     theme: profile.theme,
     colorMode: profile.colorMode,
+    myanmarNumerals: profile.myanmarNumerals,
     sayarCheck: profile.sayarCheck,
     updatedAt: profile.updatedAt,
     createdAt,
@@ -1933,8 +1954,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
               previous.photoURL === next.photoURL &&
               previous.initials === next.initials &&
               previous.defaultLanguage === next.defaultLanguage &&
+              previous.honorific === next.honorific &&
               previous.theme === next.theme &&
               previous.colorMode === next.colorMode &&
+              previous.myanmarNumerals === next.myanmarNumerals &&
               sameSayarCheckConfig(previous.sayarCheck, next.sayarCheck)
             ) {
               return previous
@@ -2346,9 +2369,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
         photoURL: sanitizePhotoUrl(input.photoURL),
         initials: sanitizeInitials(input.initials),
         defaultLanguage: normalizeDefaultLanguage(input.defaultLanguage),
+        ...(normalizeTeacherHonorific(input.honorific)
+          ? { honorific: normalizeTeacherHonorific(input.honorific) }
+          : {}),
         ...(normalizeThemeId(input.theme) ? { theme: normalizeThemeId(input.theme) } : {}),
         ...(normalizeColorMode(input.colorMode)
           ? { colorMode: normalizeColorMode(input.colorMode) }
+          : {}),
+        ...(typeof input.myanmarNumerals === 'boolean'
+          ? { myanmarNumerals: input.myanmarNumerals }
           : {}),
         ...(input.sayarCheck
           ? { sayarCheck: normalizeSayarCheckConfig(input.sayarCheck) }
@@ -2399,9 +2428,15 @@ export function DataProvider({ children }: { children: ReactNode }) {
         throw new Error(MY_COPY.account.validation.displayName.en)
       }
       const now = new Date().toISOString()
+      const nextHonorific =
+        'honorific' in patch ? normalizeTeacherHonorific(patch.honorific) : base.honorific
       const nextTheme = 'theme' in patch ? normalizeThemeId(patch.theme) : base.theme
       const nextColorMode =
         'colorMode' in patch ? normalizeColorMode(patch.colorMode) : base.colorMode
+      const nextMyanmarNumerals =
+        'myanmarNumerals' in patch
+          ? normalizeBoolean(patch.myanmarNumerals)
+          : base.myanmarNumerals
       const nextPhotoURL =
         'photoURL' in patch ? sanitizePhotoUrl(patch.photoURL) : base.photoURL
       const nextInitials =
@@ -2421,8 +2456,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
           'defaultLanguage' in patch
             ? normalizeDefaultLanguage(patch.defaultLanguage)
             : base.defaultLanguage,
+        ...(nextHonorific ? { honorific: nextHonorific } : {}),
         ...(nextTheme ? { theme: nextTheme } : {}),
         ...(nextColorMode ? { colorMode: nextColorMode } : {}),
+        ...(nextMyanmarNumerals !== undefined
+          ? { myanmarNumerals: nextMyanmarNumerals }
+          : {}),
         ...(nextSayarCheck ? { sayarCheck: nextSayarCheck } : {}),
         updatedAt: now,
       }
@@ -2440,11 +2479,18 @@ export function DataProvider({ children }: { children: ReactNode }) {
       if ('defaultLanguage' in patch) {
         payload.defaultLanguage = profile.defaultLanguage
       }
+      if ('honorific' in patch) {
+        payload.honorific = profile.honorific ?? deleteField()
+      }
       if ('theme' in patch) {
         payload.theme = profile.theme ?? deleteField()
       }
       if ('colorMode' in patch) {
         payload.colorMode = profile.colorMode ?? deleteField()
+      }
+      if ('myanmarNumerals' in patch) {
+        payload.myanmarNumerals =
+          profile.myanmarNumerals ?? deleteField()
       }
       if ('sayarCheck' in patch && profile.sayarCheck) {
         payload.sayarCheck = profile.sayarCheck

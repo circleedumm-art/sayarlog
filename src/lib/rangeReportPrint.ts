@@ -3,6 +3,7 @@ import type {
   CustomDiagnosticCheck,
   Skill,
   Student,
+  TeacherHonorific,
 } from '../types'
 import {
   FEATURE_COPY,
@@ -12,6 +13,8 @@ import {
   skillLabel,
   type ShareLang,
 } from './i18n'
+import { getTeacherHonorific, stripLeadingHonorific } from './honorific'
+import { formatNumber } from './myanmarDigits'
 import { hasMyanmarScript } from './vocab'
 import { todayInputValue } from './utils'
 
@@ -32,6 +35,8 @@ export interface RangeReportPrintInput {
   tagLabel?: string
   lang: ShareLang
   teacherName: string
+  honorific?: TeacherHonorific
+  myanmarNumerals?: boolean
   dateLabel: string
   sessionsCount: number
   totalMinutes: number
@@ -78,6 +83,11 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
   const copy = REPORT_COPY[input.lang]
   const fieldCopy = FEATURE_COPY[input.lang].vocabulary.manager.fields
   const lang = input.lang
+  const num = (value: number | string) =>
+    formatNumber(value, input.myanmarNumerals === true)
+  const honorific = getTeacherHonorific(input.honorific)
+  const rawTeacherName = (input.teacherName || 'Sayar Peter').trim()
+  const teacherName = stripLeadingHonorific(rawTeacherName) || rawTeacherName
   const identityParts = [
     `${scriptSafe(copy.levelLabel)}: ${escapeHtml(input.student.level)}`,
     `${scriptSafe(copy.targetLabel)}: ${escapeHtml(input.student.targetLevel)}`,
@@ -88,10 +98,10 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
   ].filter(Boolean)
 
   const summary = `<div class="stats">
-    <div class="stat"><span>${scriptSafe(copy.range.sessionsInRange)}</span><strong>${input.sessionsCount}</strong></div>
-    <div class="stat"><span>${scriptSafe(copy.range.durationLabel)}</span><strong>${escapeHtml(copy.daily.minutes(input.totalMinutes))}</strong></div>
+    <div class="stat"><span>${scriptSafe(copy.range.sessionsInRange)}</span><strong>${num(input.sessionsCount)}</strong></div>
+    <div class="stat"><span>${scriptSafe(copy.range.durationLabel)}</span><strong>${escapeHtml(num(copy.daily.minutes(input.totalMinutes)))}</strong></div>
     <div class="stat"><span>${scriptSafe(copy.attendance)}</span><strong>${
-      input.attendanceRate === null ? '—' : `${input.attendanceRate}%`
+      input.attendanceRate === null ? '—' : `${num(input.attendanceRate)}%`
     }</strong></div>
   </div>`
 
@@ -100,7 +110,7 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
       ? `<div class="grid">${input.assessedSkills
           .map(
             (stat) =>
-              `<div class="meter"><span>${scriptSafe(skillLabel(stat.skill, lang))}</span><strong>${stat.average}%</strong></div>`,
+              `<div class="meter"><span>${scriptSafe(skillLabel(stat.skill, lang))}</span><strong>${num(stat.average)}%</strong></div>`,
           )
           .join('')}</div>`
       : `<p class="muted">${scriptSafe(copy.noSkills)}</p>`
@@ -110,7 +120,7 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
       ? `<div class="trend">${input.trend
           .map(
             (point) =>
-              `<div class="bar"><i style="height:${Math.max(6, Math.min(100, point.score))}%"></i><span>${escapeHtml(point.label)}</span><b>${point.score}%</b></div>`,
+              `<div class="bar"><i style="height:${Math.max(6, Math.min(100, point.score))}%"></i><span>${escapeHtml(point.label)}</span><b>${num(point.score)}%</b></div>`,
           )
           .join('')}</div>`
       : `<p class="muted">${scriptSafe(copy.noTrend)}</p>`
@@ -140,7 +150,7 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
                     .map(
                       (item) =>
                         `${skillLabel(item.skill, lang)}${
-                          item.percentage === null ? '' : ` ${item.percentage}%`
+                          item.percentage === null ? '' : ` ${num(item.percentage)}%`
                         }`,
                     )
                     .join(' · ')
@@ -152,7 +162,7 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
               <td class="nowrap">${escapeHtml(session.dateLabel)}</td>
               <td>${scriptSafe(session.topic || '—')} ${examBadge}</td>
               <td>${scriptSafe(skillText)}</td>
-              <td class="nowrap">${escapeHtml(copy.daily.minutes(session.durationMin))}</td>
+              <td class="nowrap">${escapeHtml(num(copy.daily.minutes(session.durationMin)))}</td>
               <td class="nowrap">${scriptSafe(copy.attendanceStatus[session.attendance])}</td>
             </tr>`
           })
@@ -269,6 +279,7 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
   .identity { margin-top: 5px; color: #52606d; font-size: 11px; }
   .range { text-align: right; color: #52606d; font-size: 11px; white-space: nowrap; }
   .range strong { display: block; color: #1f2933; font-size: 13px; margin-top: 3px; }
+  .kanote { width: 150px; height: 12px; margin-top: 5px; color: #6E2430; opacity: 0.35; }
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
   .stat { border: 1px solid #d9dee5; border-radius: 10px; padding: 10px 12px; background: #faf9f5; }
   .stat span { display: block; color: #52606d; font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; }
@@ -306,13 +317,26 @@ export function buildRangeReportPrintHtml(input: RangeReportPrintInput): string 
   <header>
     <div>
       <div class="brand">SayarLog · ${scriptSafe(copy.brandSubtitle)} · ${scriptSafe(copy.rangeBadge)}</div>
+      <svg class="kanote" viewBox="0 0 240 18" fill="none" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="1.15" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 9 H86" opacity="0.4" />
+          <path d="M154 9 H238" opacity="0.4" />
+          <path d="M88 9 C94 5 99 4 104 6 C100 8 98 9 94 10" opacity="0.65" />
+          <path d="M152 9 C146 5 141 4 136 6 C140 8 142 9 146 10" opacity="0.65" />
+          <path d="M100 9 C108 3 114 3 120 9 C114 15 108 15 100 9 Z" />
+          <path d="M140 9 C132 3 126 3 120 9 C126 15 132 15 140 9 Z" />
+          <path d="M120 2.5 C123.5 6 123.5 12 120 15.5 C116.5 12 116.5 6 120 2.5 Z" opacity="0.75" />
+          <path d="M113 9 H127" opacity="0.55" />
+          <circle cx="120" cy="9" r="1.9" fill="currentColor" stroke="none" />
+        </g>
+      </svg>
       <h1>${scriptSafe(input.student.name)}</h1>
       <div class="identity">${identityParts.join(' · ')}</div>
     </div>
     <div class="range">
       ${scriptSafe(copy.rangeTitle)}
       <strong>${scriptSafe(input.dateLabel)}</strong>
-      ${scriptSafe(copy.preparedBy)}: ${scriptSafe(input.teacherName || 'Sayar Peter')}<br />
+      ${scriptSafe(copy.preparedBy)}: ${escapeHtml(honorific.en)} / <span lang="my" class="my">${escapeHtml(honorific.my)}</span> ${scriptSafe(teacherName)}<br />
       ${scriptSafe(todayInputValue())}
     </div>
   </header>

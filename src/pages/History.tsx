@@ -17,6 +17,7 @@ import { PageTransition } from '../components/PageTransition'
 import { SessionHistoryRow } from '../components/SessionHistoryRow'
 import { SKILLS, type SessionLog, type Skill } from '../types'
 import { sortSessionsDesc, skillsForSession } from '../lib/progress'
+import { formatNumber } from '../lib/myanmarDigits'
 import { usePreferences } from '../lib/preferences'
 import { useData } from '../lib/store'
 import { classNames } from '../lib/utils'
@@ -49,7 +50,8 @@ export function HistoryPage() {
 
 export function HistoryPanel() {
   const { students, schools, sessions, status, deleteSession, restoreSession } = useData()
-  const { chime, motionEnabled } = usePreferences()
+  const { chime, motionEnabled, myanmarNumerals } = usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
 
   const [studentFilter, setStudentFilter] = useState('all')
   const [schoolFilter, setSchoolFilter] = useState('all')
@@ -249,8 +251,8 @@ export function HistoryPanel() {
 
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-mute">
           <span aria-live="polite">
-            Showing <span className="font-semibold text-ink">{filteredSessions.length}</span> of{' '}
-            {sessions.length} entr{sessions.length === 1 ? 'y' : 'ies'}
+            Showing <span className="font-semibold text-ink">{num(filteredSessions.length)}</span> of{' '}
+            {num(sessions.length)} entr{sessions.length === 1 ? 'y' : 'ies'}
             {hasFilters ? ' with active filters' : ''}
           </span>
           {hasFilters ? (

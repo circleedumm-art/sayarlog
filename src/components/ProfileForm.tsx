@@ -4,6 +4,7 @@ import { MY_COPY } from '../lib/copy/my'
 import { diagnoseFirebaseError } from '../lib/firebase'
 import { usePreferences } from '../lib/preferences'
 import type { DefaultLanguage, ProfileInput } from '../lib/store'
+import type { TeacherHonorific } from '../types'
 import { classNames } from '../lib/utils'
 import { SegmentedControl } from './SegmentedControl'
 
@@ -92,6 +93,9 @@ export function ProfileForm({
   const [defaultLanguage, setDefaultLanguage] = useState<DefaultLanguage>(
     initial.defaultLanguage ?? 'en',
   )
+  const [honorific, setHonorific] = useState<TeacherHonorific>(
+    initial.honorific ?? 'sayar',
+  )
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<CopyPair | null>(null)
@@ -121,6 +125,7 @@ export function ProfileForm({
         initials: initials.trim() || undefined,
         photoURL: photoURL.trim() || undefined,
         defaultLanguage,
+        honorific,
       })
       setSaved(true)
       chime('save')
@@ -254,6 +259,56 @@ export function ProfileForm({
             },
           ]}
         />
+      </div>
+
+      <div>
+        <p className="detail-label">Teacher honorific</p>
+        <SegmentedControl<TeacherHonorific>
+          layoutId="account-profile-honorific"
+          label="Teacher honorific"
+          className="mt-2 w-full sm:w-auto"
+          value={honorific}
+          onChange={(next) => {
+            setHonorific(next)
+            setSaved(false)
+            setError(null)
+          }}
+          options={[
+            {
+              id: 'sayar',
+              label: (
+                <>
+                  Sayar
+                  <span
+                    lang="my"
+                    className="font-myanmar my-safe text-[11px] font-normal opacity-80"
+                  >
+                    · ဆရာ
+                  </span>
+                </>
+              ),
+              className: 'flex-1 sm:flex-none',
+            },
+            {
+              id: 'sayarma',
+              label: (
+                <>
+                  Sayarma
+                  <span
+                    lang="my"
+                    className="font-myanmar my-safe text-[11px] font-normal opacity-80"
+                  >
+                    · ဆရာမ
+                  </span>
+                </>
+              ),
+              className: 'flex-1 sm:flex-none',
+            },
+          ]}
+        />
+        <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
+          Shown softly beside the Dashboard greeting and in PDF report headers.
+        </p>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">

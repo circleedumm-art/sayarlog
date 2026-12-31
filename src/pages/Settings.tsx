@@ -36,6 +36,7 @@ import { SKILLS } from '../data/cefr'
 import { makeSchoolTagId, resolveSchoolTag } from '../data/sources'
 import { skillStyle } from '../data/skills'
 import { normalizeExamInterval } from '../lib/examCadence'
+import { formatTeacherAttribution } from '../lib/honorific'
 import { DEFAULT_TEACHER_NAME, playChime, usePreferences } from '../lib/preferences'
 import {
   FESTIVAL_DEFINITIONS,
@@ -903,6 +904,8 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
     setTeacherName,
     schoolTags,
     setSchoolTags,
+    myanmarNumerals,
+    setMyanmarNumerals,
     chime,
   } = usePreferences()
 
@@ -1064,6 +1067,11 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
   const handleFestivalChange = (next: FestivalPreference) => {
     if (next === festivalMode) return
     setFestivalMode(next)
+    chime('toggle')
+  }
+
+  const handleMyanmarNumeralsToggle = () => {
+    setMyanmarNumerals(!myanmarNumerals)
     chime('toggle')
   }
 
@@ -1286,7 +1294,8 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
           <p className="mt-1.5 max-w-2xl text-[13px] leading-relaxed text-ink-soft">
             Five Myanmar-inspired palettes, each with a Light and Dark variant. Palette and
             appearance are saved separately — mix and match freely. Layout density, brand mark
-            and festival overlays stay on this device; palette and mode sync with your account.
+            and festival overlays stay on this device; palette, mode and numeral preference sync
+            with your account.
           </p>
         </div>
 
@@ -1472,6 +1481,31 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
                 <p className="mt-2 text-[11.5px] leading-relaxed text-ink-mute">
                   Compact tightens card padding and vertical rhythm so more fits on screen.
                 </p>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-line bg-input px-3.5 py-3">
+                <div>
+                  <p className="text-[13px] font-medium text-ink">
+                    Myanmar numerals{' '}
+                    <span lang="my" className="font-myanmar my-safe text-[11.5px] text-ink-mute">
+                      · ၀–၉
+                    </span>
+                  </p>
+                  <p className="mt-0.5 text-[11.5px] leading-relaxed text-ink-mute">
+                    Display dashboard counts, session totals, scores and percentages in Myanmar
+                    numerals. Form inputs and learner codes stay unchanged.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={myanmarNumerals}
+                  aria-label="Myanmar numerals"
+                  onClick={handleMyanmarNumeralsToggle}
+                  className="toggle"
+                >
+                  <span className="toggle-knob" aria-hidden="true" />
+                </button>
               </div>
             </div>
           </div>
@@ -1786,7 +1820,11 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
             <p className="mt-3 rounded-xl border border-dashed border-line px-3 py-2 text-[11.5px] text-ink-mute">
               Preview badge:{' '}
               <span className="font-medium text-ink">
-                Prepared by {teacherName || DEFAULT_TEACHER_NAME}
+                Prepared by{' '}
+                {formatTeacherAttribution(
+                  teacherName || DEFAULT_TEACHER_NAME,
+                  cloudProfile?.honorific,
+                )}
               </span>
             </p>
           </div>
@@ -2459,6 +2497,7 @@ export function SettingsPage({ section = 'settings' }: { section?: 'settings' | 
               initials: cloudProfile?.initials ?? '',
               photoURL: cloudProfile?.photoURL ?? authUser.photoURL ?? '',
               defaultLanguage: cloudProfile?.defaultLanguage ?? 'en',
+              honorific: cloudProfile?.honorific,
             }}
             submitLabel={MY_COPY.account.saveChanges}
             onSubmit={updateCloudProfile}

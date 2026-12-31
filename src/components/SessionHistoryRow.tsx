@@ -29,6 +29,7 @@ import {
   sessionSkillPercentage,
   skillsForSession,
 } from '../lib/progress'
+import { formatNumber } from '../lib/myanmarDigits'
 import { usePreferences } from '../lib/preferences'
 import { classNames, formatDate } from '../lib/utils'
 import { AttendancePill } from './Attendance'
@@ -59,7 +60,8 @@ export function SessionHistoryRow({
   /** Optional context line (e.g. student · school on the History page) */
   meta?: string
 }) {
-  const { motionEnabled } = usePreferences()
+  const { motionEnabled, myanmarNumerals } = usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
   const [expanded, setExpanded] = useState(false)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -122,7 +124,7 @@ export function SessionHistoryRow({
             ) : null}
           </div>
           <p className="mt-0.5 text-[11.5px] text-ink-mute">
-            {formatDate(session.date)} · {session.durationMin} min · {session.level}
+            {formatDate(session.date)} · {num(session.durationMin)} min · {session.level}
           </p>
           {topicBlocks.length > 0 ? (
             <p className="mt-1 text-[12.5px] leading-snug text-ink-soft">
@@ -172,7 +174,7 @@ export function SessionHistoryRow({
               </span>
             ))}
             {flagged.length > 2 ? (
-              <span className="text-[10.5px] text-ink-mute">+{flagged.length - 2} more</span>
+              <span className="text-[10.5px] text-ink-mute">+{num(flagged.length - 2)} more</span>
             ) : null}
           </div>
         </div>
@@ -310,7 +312,7 @@ export function SessionHistoryRow({
                     <span className={`band ${BAND_CLASS[band.key]}`}>{band.label}</span>
                     <span className="font-normal text-ink-mute">
                       {hasChecks
-                        ? `${counts.total} checked sub-skill${counts.total === 1 ? '' : 's'} in the selected skills`
+                        ? `${num(counts.total)} checked sub-skill${counts.total === 1 ? '' : 's'} in the selected skills`
                         : 'Legacy entry without a sub-skill checklist'}
                     </span>
                   </p>

@@ -82,6 +82,7 @@ import {
 import { examPercentage, summarizeExams } from '../lib/exams'
 import { computeExamCadence } from '../lib/examCadence'
 import { cefrReadiness, trackedSkillDeltas } from '../lib/skillProgress'
+import { formatNumber } from '../lib/myanmarDigits'
 import { openRangeReportPrintView } from '../lib/rangeReportPrint'
 import { hasMyanmarScript, normalizeVocabKey } from '../lib/vocab'
 import {
@@ -166,9 +167,12 @@ export function StudentProfilePage() {
     vocabBank,
     attachVocabStudent,
     detachVocabStudent,
+    cloudProfile,
   } = useData()
   const { palette, theme } = useTheme()
-  const { chime, myanmarFont, teacherName, schoolTags, motionEnabled } = usePreferences()
+  const { chime, myanmarFont, teacherName, schoolTags, motionEnabled, myanmarNumerals } =
+    usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
   const shareCardRef = useRef<HTMLDivElement>(null)
 
   const [banner, setBanner] = useState<BannerKind | null>(null)
@@ -1084,6 +1088,8 @@ export function StudentProfilePage() {
         tagLabel: resolveSchoolTag(studentSource, schoolTags).label,
         lang: shareLang,
         teacherName,
+        honorific: cloudProfile?.honorific,
+        myanmarNumerals,
         dateLabel: rangeDateLabel,
         sessionsCount: rangeSessions.length,
         totalMinutes: rangeTotalMinutes,
@@ -1444,16 +1450,16 @@ export function StudentProfilePage() {
         />
         <StatCard
           label="Sessions logged"
-          value={scored.length}
+          value={num(scored.length)}
           hint={
             scored.length > 0
-              ? `${totalMinutes} minutes of micro-assessment${
+              ? `${num(totalMinutes)} minutes of micro-assessment${
                   ownSessions.length > scored.length
-                    ? ` · ${ownSessions.length - scored.length} attendance-only`
+                    ? ` · ${num(ownSessions.length - scored.length)} attendance-only`
                     : ''
                 }`
               : ownSessions.length > 0
-                ? `${ownSessions.length} attendance record${ownSessions.length === 1 ? '' : 's'} only`
+                ? `${num(ownSessions.length)} attendance record${ownSessions.length === 1 ? '' : 's'} only`
                 : 'Nothing logged yet'
           }
           icon={ClipboardList}
@@ -1479,7 +1485,7 @@ export function StudentProfilePage() {
           value={<span className="text-[24px] sm:text-[27px]">{strongest ? strongest.skill : '—'}</span>}
           hint={
             strongest
-              ? `${getScoreBand(strongest.average).label} · ${strongest.count} check-in${strongest.count === 1 ? '' : 's'}`
+              ? `${getScoreBand(strongest.average).label} · ${num(strongest.count)} check-in${strongest.count === 1 ? '' : 's'}`
               : 'Log a few skills to compare'
           }
           icon={Award}
@@ -1497,7 +1503,7 @@ export function StudentProfilePage() {
               </h2>
             </div>
             <span className="text-xs text-ink-mute">
-              {attendance.total} entr{attendance.total === 1 ? 'y' : 'ies'}
+              {num(attendance.total)} entr{attendance.total === 1 ? 'y' : 'ies'}
             </span>
           </div>
 
@@ -1616,7 +1622,7 @@ export function StudentProfilePage() {
               </p>
             </div>
             <span className="chip px-2 py-0.5 text-[10.5px] tabular-nums">
-              {studentVocabulary.length}
+              {num(studentVocabulary.length)}
             </span>
           </div>
 
@@ -1823,8 +1829,8 @@ export function StudentProfilePage() {
                 className="btn btn-soft px-3 py-1.5 text-[12px]"
               >
                 {showAllSkills
-                  ? `Show tracked only (${assessedSkills.length})`
-                  : `Show all skills (${skillStats.length})`}
+                  ? `Show tracked only (${num(assessedSkills.length)})`
+                  : `Show all skills (${num(skillStats.length)})`}
               </button>
             ) : null}
           </div>
@@ -1863,7 +1869,7 @@ export function StudentProfilePage() {
                               ? 'text-danger'
                               : 'text-ink-mute',
                         )}
-                        title={`Tracked delta ${delta.delta > 0 ? '+' : ''}${delta.delta} across ${delta.count} check-in${delta.count === 1 ? '' : 's'}`}
+                        title={`Tracked delta ${delta.delta > 0 ? '+' : ''}${num(delta.delta)} across ${num(delta.count)} check-in${delta.count === 1 ? '' : 's'}`}
                       >
                         {delta.delta > 0 ? (
                           <ArrowUpRight size={10} aria-hidden="true" />
@@ -1873,7 +1879,7 @@ export function StudentProfilePage() {
                           <Minus size={10} aria-hidden="true" />
                         )}
                         {delta.delta > 0 ? '+' : ''}
-                        {delta.delta}
+                        {num(delta.delta)}
                       </span>
                     </>
                   ) : (
@@ -1902,7 +1908,7 @@ export function StudentProfilePage() {
                 onClick={() => setShowAllSkills(true)}
                 className="btn btn-soft mt-3 px-3 py-1.5 text-[12px]"
               >
-                Show all skills ({skillStats.length})
+                Show all skills ({num(skillStats.length)})
               </button>
             ) : null}
           </div>
@@ -1941,7 +1947,7 @@ export function StudentProfilePage() {
               </h2>
             </div>
             <span className="text-xs text-ink-mute">
-              {filteredSessions.length} of {ownSessions.length} entr
+              {num(filteredSessions.length)} of {num(ownSessions.length)} entr
               {ownSessions.length === 1 ? 'y' : 'ies'}
               {activeHistoryTag ? ` · ${activeHistoryTag.label}` : ''}
             </span>
@@ -2012,7 +2018,7 @@ export function StudentProfilePage() {
                 >
                   {visibleCount >= filteredSessions.length
                     ? 'Show fewer sessions'
-                    : `Show all ${filteredSessions.length} entries`}
+                    : `Show all ${num(filteredSessions.length)} entries`}
                 </button>
               ) : null}
             </>
@@ -2230,7 +2236,7 @@ export function StudentProfilePage() {
                         </label>
                         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-glass-strong px-3 py-2">
                           <span className="text-[12px] leading-snug text-ink-soft">
-                            Include internal error flags ({activeFlagList.length} flagged)
+                            Include internal error flags ({num(activeFlagList.length)} flagged)
                           </span>
                           <input
                             type="checkbox"
@@ -2246,7 +2252,7 @@ export function StudentProfilePage() {
                           <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-glass-strong px-3 py-2 sm:col-span-2">
                             <span className="text-[12px] leading-snug text-ink-soft">
                               Include recent homework status &amp; feedback (
-                              {reportHomeworkItems.length} tracked)
+                              {num(reportHomeworkItems.length)} tracked)
                             </span>
                             <input
                               type="checkbox"
@@ -2364,7 +2370,7 @@ export function StudentProfilePage() {
                               formatDate(rangeSessions[0].date),
                               formatDate(rangeSessions[rangeSessions.length - 1].date),
                             )}{' '}
-                            · {reportCopy.range.sessionsInRange}: {rangeSessions.length}
+                            · {reportCopy.range.sessionsInRange}: {num(rangeSessions.length)}
                           </span>
                         ) : null}
                       </p>

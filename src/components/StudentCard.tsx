@@ -1,5 +1,7 @@
 import { ArrowUpRight, CalendarDays, Clock, School as SchoolIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
+import { formatNumber } from '../lib/myanmarDigits'
+import { usePreferences } from '../lib/preferences'
 import type { StudentSummary } from '../lib/progress'
 import { formatRelativeDate } from '../lib/utils'
 import type { School, Skill, Student } from '../types'
@@ -27,10 +29,12 @@ function lastActiveLabel(date: string | null): string {
 }
 
 export function StudentCard({ student, school, summary, tint = 'sage', matchedTopic }: StudentCardProps) {
+  const { myanmarNumerals } = usePreferences()
+  const num = (value: number | string) => formatNumber(value, myanmarNumerals)
   const countLabel =
     summary.count === 0
       ? 'No scored sessions yet'
-      : `${summary.count} session${summary.count === 1 ? '' : 's'} logged`
+      : `${num(summary.count)} session${summary.count === 1 ? '' : 's'} logged`
   const focusSkills: Skill[] = student.focusSkills ?? []
   const schedule = student.schedule || school?.schedule
   const timezone = student.scheduleTimezone || school?.timezone
@@ -80,7 +84,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
             <SkillPill key={skill} skill={skill} />
           ))}
           {focusSkills.length > 3 ? (
-            <span className="chip px-2 py-0.5 text-[10.5px]">+{focusSkills.length - 3}</span>
+            <span className="chip px-2 py-0.5 text-[10.5px]">+{num(focusSkills.length - 3)}</span>
           ) : null}
         </div>
       ) : null}
@@ -114,7 +118,7 @@ export function StudentCard({ student, school, summary, tint = 'sage', matchedTo
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="unassessed-label">
               {summary.attendance.rate !== null
-                ? `${summary.attendance.rate}% attendance`
+                ? `${num(summary.attendance.rate)}% attendance`
                 : 'No register yet'}
             </span>
           </div>

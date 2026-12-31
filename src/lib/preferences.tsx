@@ -48,6 +48,8 @@ export interface Preferences {
   schoolTags: SchoolTag[]
   /** Seasonal festival overlay: auto by date, off, or preview/override a festival */
   festivalMode: FestivalPreference
+  /** Display-only metrics in Myanmar numerals (၀–၉); off by default */
+  myanmarNumerals: boolean
   /** Optional Connected Apps → SayarCheck configuration */
   sayarCheck: SayarCheckConfig
 }
@@ -65,6 +67,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   teacherName: DEFAULT_TEACHER_NAME,
   schoolTags: [...DEFAULT_SCHOOL_TAGS],
   festivalMode: 'auto',
+  myanmarNumerals: false,
   sayarCheck: normalizeSayarCheckConfig(undefined),
 }
 
@@ -186,6 +189,7 @@ function readPreferences(): Preferences {
       teacherName: cleanTeacherName(parsed.teacherName),
       schoolTags: cleanSchoolTags(parsed.schoolTags),
       festivalMode: cleanFestivalMode(parsed.festivalMode),
+      myanmarNumerals: parsed.myanmarNumerals === true,
       sayarCheck: normalizeSayarCheckConfig(parsed.sayarCheck),
     }
   } catch {
@@ -271,6 +275,7 @@ export interface PreferencesContextValue extends Preferences {
   setTeacherName: (name: string) => void
   setSchoolTags: (tags: SchoolTag[]) => void
   setFestivalMode: (mode: FestivalPreference) => void
+  setMyanmarNumerals: (enabled: boolean) => void
   setSayarCheckConfig: (patch: Partial<SayarCheckConfig>) => void
   /** Play a confirmation chime when sound effects are enabled */
   chime: (name: SoundName) => void
@@ -394,6 +399,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       setTeacherName: (name) => update({ teacherName: cleanTeacherName(name) }),
       setSchoolTags: (tags) => update({ schoolTags: cleanSchoolTags(tags) }),
       setFestivalMode: (festivalMode) => update({ festivalMode: cleanFestivalMode(festivalMode) }),
+      setMyanmarNumerals: (myanmarNumerals) => update({ myanmarNumerals: myanmarNumerals === true }),
       setSayarCheckConfig,
       chime,
     }),
