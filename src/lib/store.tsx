@@ -488,6 +488,21 @@ function sameSayarCheckConfig(
   )
 }
 
+function sameCloudProfile(a: CloudProfile, b: CloudProfile): boolean {
+  return (
+    a.displayName === b.displayName &&
+    a.email === b.email &&
+    a.photoURL === b.photoURL &&
+    a.initials === b.initials &&
+    a.defaultLanguage === b.defaultLanguage &&
+    a.honorific === b.honorific &&
+    a.theme === b.theme &&
+    a.colorMode === b.colorMode &&
+    a.myanmarNumerals === b.myanmarNumerals &&
+    sameSayarCheckConfig(a.sayarCheck, b.sayarCheck)
+  )
+}
+
 function profileForFirestore(profile: CloudProfile, createdAt?: string): Record<string, unknown> {
   return compact({
     displayName: profile.displayName,
@@ -1408,6 +1423,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
     const assignedStudentCodes = new Map<string, string>()
     const pendingStudentCodeWrites = new Map<string, string>()
     const inFlightStudentCodeIds = new Set<string>()
+    // Each student is backfilled at most once per sync session, even if a
+    // write fails or a metadata-only snapshot replays the old document.
+    const attemptedStudentCodeIds = new Set<string>()
     let flushingStudentCodes = false
     const loaded = { schools: false, students: false, sessions: false, user: false }
     const net: Record<CloudCollectionKey | 'user', { fromCache: boolean; pending: boolean }> = {
@@ -1725,7 +1743,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       name: string,
       key: CloudCollectionKey,
       read: (snapshot: QuerySnapshot<DocumentData>) => void,
-      readEverySnapshot = false,
     ) => {
       const reference = query(
         collection(activeFb.db, name),
@@ -1736,13 +1753,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
         { includeMetadataChanges: true },
         (snapshot) => {
           if (cancelled) return
+          // includeMetadataChanges emits metadata-only snapshots (e.g. pending
+          // write transitions). Never re-run data reads/backfills for those.
+          const metadataOnly = loaded[key] && snapshot.docChanges().length === 0
           const dataChanged = !loaded[key] || snapshot.docChanges().length > 0
           loaded[key] = true
           net[key] = {
             fromCache: snapshot.metadata.fromCache,
             pending: snapshot.metadata.hasPendingWrites,
           }
-          if (dataChanged || readEverySnapshot) read(snapshot)
+          if (dataChanged && !metadataOnly) read(snapshot)
           if (loaded.schools && loaded.students && loaded.sessions && customLoaded && vocabLoaded) {
             setStatus('ready')
           }
@@ -1778,65 +1798,67 @@ export function DataProvider({ children }: { children: ReactNode }) {
         id: entry.id,
       }))
     })
-    subscribeCollection(
-      'students',
-      'students',
-      (snapshot) => {
-        const rawStudents: Array<Record<string, unknown> & { id: string }> =
-          snapshot.docs.map((entry) => ({
-            ...(entry.data() as Record<string, unknown>),
-            id: entry.id,
-          }))
-        if (rawStudents.length === 0) {
-          latest.students = []
-          return
+    subscribeCollection('students', 'students', (snapshot) => {
+      const rawStudents: Array<Record<string, unknown> & { id: string }> =
+        snapshot.docs.map((entry) => ({
+          ...(entry.data() as Record<string, unknown>),
+          id: entry.id,
+        }))
+      if (rawStudents.length === 0) {
+        latest.students = []
+        return
+      }
+      // Never start a backfill write from a snapshot that still contains
+      // local pending writes; wait for the settled server snapshot instead.
+      const canQueueBackfill = !snapshot.metadata.hasPendingWrites
+      const usedUpper = new Set<string>()
+      rawStudents.forEach((record) => {
+        const code = normalizeStudentCode(record.studentCode)
+        if (code) usedUpper.add(code.toUpperCase())
+      })
+      pendingStudentCodeWrites.forEach((code) => usedUpper.add(code.toUpperCase()))
+      const backfilledStudents = rawStudents.map((record) => {
+        const rawCode =
+          typeof record.studentCode === 'string' ? record.studentCode.trim() : ''
+        if (rawCode) return record
+        let code = assignedStudentCodes.get(record.id)
+        if (!code) {
+          code = generateStudentCode(usedUpper)
+          assignedStudentCodes.set(record.id, code)
         }
-        const usedUpper = new Set<string>()
-        rawStudents.forEach((record) => {
-          const code = normalizeStudentCode(record.studentCode)
-          if (code) usedUpper.add(code.toUpperCase())
-        })
-        pendingStudentCodeWrites.forEach((code) => usedUpper.add(code.toUpperCase()))
-        const backfilledStudents = rawStudents.map((record) => {
-          const existingCode = normalizeStudentCode(record.studentCode)
-          if (existingCode) return record
-          let code = assignedStudentCodes.get(record.id)
-          if (!code) {
-            code = generateStudentCode(usedUpper)
-            assignedStudentCodes.set(record.id, code)
-          }
-          if (
-            !pendingStudentCodeWrites.has(record.id) &&
-            !inFlightStudentCodeIds.has(record.id)
-          ) {
-            pendingStudentCodeWrites.set(record.id, code)
-          }
-          usedUpper.add(code.toUpperCase())
-          return { ...record, studentCode: code }
-        })
-        latest.students = backfilledStudents
-
-        // Reflect assigned codes in the rendered student list immediately.
-        const codeById = new Map<string, string>()
-        for (const student of backfilledStudents) {
-          const code = normalizeStudentCode(student.studentCode)
-          if (code) codeById.set(student.id, code)
+        if (
+          canQueueBackfill &&
+          !attemptedStudentCodeIds.has(record.id) &&
+          !pendingStudentCodeWrites.has(record.id) &&
+          !inFlightStudentCodeIds.has(record.id)
+        ) {
+          attemptedStudentCodeIds.add(record.id)
+          pendingStudentCodeWrites.set(record.id, code)
         }
-        setStudents((previous) => {
-          let changed = false
-          const next = previous.map((student) => {
-            const code = codeById.get(student.id)
-            if (!code || normalizeStudentCode(student.studentCode)) return student
-            changed = true
-            return { ...student, studentCode: code }
-          })
-          return changed ? next : previous
-        })
+        usedUpper.add(code.toUpperCase())
+        return { ...record, studentCode: code }
+      })
+      latest.students = backfilledStudents
 
-        if (pendingStudentCodeWrites.size > 0) flushStudentCodeWrites()
-      },
-      true,
-    )
+      // Reflect assigned codes in the rendered student list immediately.
+      const codeById = new Map<string, string>()
+      for (const student of backfilledStudents) {
+        const code = normalizeStudentCode(student.studentCode)
+        if (code) codeById.set(student.id, code)
+      }
+      setStudents((previous) => {
+        let changed = false
+        const next = previous.map((student) => {
+          const code = codeById.get(student.id)
+          if (!code || normalizeStudentCode(student.studentCode)) return student
+          changed = true
+          return { ...student, studentCode: code }
+        })
+        return changed ? next : previous
+      })
+
+      if (pendingStudentCodeWrites.size > 0) flushStudentCodeWrites()
+    })
     subscribeCollection('sessions', 'sessions', (snapshot) => {
       latest.sessions = snapshot.docs.map((entry) => ({
         ...(entry.data() as Record<string, unknown>),
@@ -1947,21 +1969,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             photoURL: authUser?.photoURL,
           })
           setCloudProfile((previous) => {
-            if (
-              previous &&
-              previous.displayName === next.displayName &&
-              previous.email === next.email &&
-              previous.photoURL === next.photoURL &&
-              previous.initials === next.initials &&
-              previous.defaultLanguage === next.defaultLanguage &&
-              previous.honorific === next.honorific &&
-              previous.theme === next.theme &&
-              previous.colorMode === next.colorMode &&
-              previous.myanmarNumerals === next.myanmarNumerals &&
-              sameSayarCheckConfig(previous.sayarCheck, next.sayarCheck)
-            ) {
-              return previous
-            }
+            if (previous && sameCloudProfile(previous, next)) return previous
             return next
           })
         }
