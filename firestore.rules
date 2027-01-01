@@ -13,6 +13,125 @@ service cloud.firestore {
       return signedIn() && data.get('ownerId', '') == uid();
     }
 
+    // Public student submission validation. A student opening a share link is
+    // not signed in, so creating a submission (and recording its first attempt
+    // on the linked exam assignment) must be allowed with strict shape checks.
+    function validSubmissionData(data, submissionId) {
+      return data.id == submissionId
+        && data.keys().hasOnly([
+          'id',
+          'testId',
+          'ownerId',
+          'studentName',
+          'studentRef',
+          'studentCode',
+          'answers',
+          'manualGrades',
+          'autoScore',
+          'manualScore',
+          'totalPossibleScore',
+          'percentage',
+          'skillBreakdown',
+          'status',
+          'integrityLog',
+          'startedAt',
+          'submittedAt'
+        ])
+        && data.id is string
+        && data.id.size() > 0
+        && data.id.size() <= 128
+        && data.testId is string
+        && data.testId.size() > 0
+        && data.testId.size() <= 128
+        && data.testId.matches('^[A-Za-z0-9_-]+$')
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.studentName is string
+        && data.studentName.size() > 0
+        && data.studentName.size() <= 200
+        && data.get('studentRef', '') is string
+        && data.get('studentRef', '').size() <= 200
+        && data.get('studentCode', '') is string
+        && data.get('studentCode', '').size() <= 200
+        && data.answers is map
+        && data.get('manualGrades', {}) is map
+        && data.autoScore is number
+        && data.autoScore >= 0
+        && data.manualScore is number
+        && data.manualScore >= 0
+        && data.totalPossibleScore is number
+        && data.totalPossibleScore >= 0
+        && data.percentage is number
+        && data.percentage >= 0
+        && data.percentage <= 100
+        && data.skillBreakdown is map
+        && data.status in ['auto_graded', 'pending_review', 'graded']
+        && data.get('integrityLog', {}) is map
+        && data.startedAt is string
+        && data.startedAt.size() > 0
+        && data.startedAt.size() <= 64
+        && data.submittedAt is string
+        && data.submittedAt.size() > 0
+        && data.submittedAt.size() <= 64;
+    }
+
+    function submissionBelongsToPublishedTest(data) {
+      return exists(/databases/$(database)/documents/tests/$(data.testId))
+        && get(/databases/$(database)/documents/tests/$(data.testId)).data.status == 'published'
+        && get(/databases/$(database)/documents/tests/$(data.testId)).data.ownerId == data.ownerId;
+    }
+
+    function isPublicFirstAttemptUpdate() {
+      return resource.data.get('firstAttemptId', null) == null
+        && request.resource.data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'studentId',
+          'studentCode',
+          'sessionId',
+          'testId',
+          'shareCode',
+          'title',
+          'firstAttemptId',
+          'score',
+          'maxScore',
+          'percentage',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'firstAttemptId',
+          'score',
+          'maxScore',
+          'percentage',
+          'status',
+          'updatedAt'
+        ])
+        && request.resource.data.get('ownerId', '') is string
+        && request.resource.data.get('ownerId', '').size() > 0
+        && request.resource.data.get('testId', '') is string
+        && request.resource.data.get('testId', '').size() > 0
+        && request.resource.data.firstAttemptId is string
+        && request.resource.data.firstAttemptId.size() > 0
+        && request.resource.data.firstAttemptId.size() <= 128
+        && request.resource.data.score is number
+        && request.resource.data.score >= 0
+        && request.resource.data.maxScore is number
+        && request.resource.data.maxScore >= 0
+        && request.resource.data.percentage is number
+        && request.resource.data.percentage >= 0
+        && request.resource.data.percentage <= 100
+        && request.resource.data.status == 'submitted'
+        && request.resource.data.updatedAt is string
+        && request.resource.data.updatedAt.size() > 0
+        && exists(/databases/$(database)/documents/submissions/$(request.resource.data.firstAttemptId))
+        && get(/databases/$(database)/documents/submissions/$(request.resource.data.firstAttemptId)).data.id == request.resource.data.firstAttemptId
+        && get(/databases/$(database)/documents/submissions/$(request.resource.data.firstAttemptId)).data.testId == request.resource.data.testId
+        && get(/databases/$(database)/documents/submissions/$(request.resource.data.firstAttemptId)).data.ownerId == request.resource.data.ownerId;
+    }
+
     // Per-user profile and future nested notebook storage.
     match /users/{userId} {
       allow read, write: if signedIn() && uid() == userId;
@@ -53,14 +172,16 @@ service cloud.firestore {
     match /examAssignments/{docId} {
       allow read: if ownerMatches(resource.data);
       allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
-      allow update: if ownerMatches(resource.data)
+      allow update: if (ownerMatches(resource.data)
         && request.resource.data.get('ownerId', '') == uid()
         // Once recorded, the first attempt cannot be cleared or replaced by a retake.
         && (
           resource.data.get('firstAttemptId', null) == null
           || request.resource.data.get('firstAttemptId', null)
             == resource.data.get('firstAttemptId', null)
-        );
+        ))
+        // Public student flow may only record its linked first attempt once.
+        || isPublicFirstAttemptUpdate();
       allow delete: if ownerMatches(resource.data);
     }
 
@@ -78,7 +199,10 @@ service cloud.firestore {
 
     match /submissions/{docId} {
       allow read: if ownerMatches(resource.data);
-      allow create: if signedIn() && request.resource.data.get('ownerId', '') == uid();
+      // Public students may create a validated submission for a published test.
+      // Updates remain teacher-only so a submission cannot be tampered with.
+      allow create: if validSubmissionData(request.resource.data, docId)
+        && submissionBelongsToPublishedTest(request.resource.data);
       allow update: if ownerMatches(resource.data)
         && request.resource.data.get('ownerId', '') == uid();
       allow delete: if ownerMatches(resource.data);
