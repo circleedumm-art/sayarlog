@@ -245,6 +245,9 @@ service cloud.firestore {
           'currentIndex',
           'questionStartedAt',
           'questionDurationMs',
+          'timeLimitSec',
+          'gameMode',
+          'teamCount',
           'createdAt',
           'updatedAt',
           'questions'
@@ -264,6 +267,13 @@ service cloud.firestore {
         && data.questionStartedAt is number
         && data.questionDurationMs is number
         && data.questionDurationMs > 0
+        && data.get('timeLimitSec', 20) is number
+        && data.get('timeLimitSec', 20) >= 5
+        && data.get('timeLimitSec', 20) <= 300
+        && data.get('gameMode', 'classic') in ['classic', 'streak', 'team', 'chill']
+        && data.get('teamCount', 3) is number
+        && data.get('teamCount', 3) >= 2
+        && data.get('teamCount', 3) <= 4
         && data.createdAt is number
         && data.updatedAt is number
         && data.questions is list
@@ -285,6 +295,9 @@ service cloud.firestore {
           'currentIndex',
           'questionStartedAt',
           'questionDurationMs',
+          'timeLimitSec',
+          'gameMode',
+          'teamCount',
           'createdAt',
           'updatedAt',
           'questions',
@@ -294,11 +307,24 @@ service cloud.firestore {
         && request.resource.data.currentIndex is number
         && request.resource.data.currentIndex >= 0
         && request.resource.data.questionStartedAt is number
+        && request.resource.data.questionDurationMs is number
+        && request.resource.data.questionDurationMs > 0
+        && request.resource.data.get('timeLimitSec', 20) is number
+        && request.resource.data.get('timeLimitSec', 20) >= 5
+        && request.resource.data.get('timeLimitSec', 20) <= 300
+        && request.resource.data.get('gameMode', 'classic') in ['classic', 'streak', 'team', 'chill']
+        && request.resource.data.get('teamCount', 3) is number
+        && request.resource.data.get('teamCount', 3) >= 2
+        && request.resource.data.get('teamCount', 3) <= 4
         && request.resource.data.updatedAt is number
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status',
           'currentIndex',
           'questionStartedAt',
+          'questionDurationMs',
+          'timeLimitSec',
+          'gameMode',
+          'teamCount',
           'updatedAt',
           'summarySavedAt'
         ]);
@@ -309,6 +335,9 @@ service cloud.firestore {
           'id',
           'nickname',
           'studentCode',
+          'avatar',
+          'team',
+          'hearts',
           'joinedAt',
           'score',
           'streak',
@@ -324,6 +353,13 @@ service cloud.firestore {
         && data.nickname.size() <= 40
         && data.get('studentCode', '') is string
         && data.get('studentCode', '').size() <= 40
+        && data.get('avatar', '') is string
+        && data.get('avatar', '').size() <= 16
+        && data.get('team', '') is string
+        && data.get('team', '') in ['', 'padauk', 'inle', 'bagan', 'laphet']
+        && data.get('hearts', 3) is number
+        && data.get('hearts', 3) >= 0
+        && data.get('hearts', 3) <= 3
         && data.joinedAt is number
         && data.score == 0
         && data.streak == 0
@@ -332,15 +368,18 @@ service cloud.firestore {
         && data.answers.size() == 0;
     }
 
-    // A player may only append one locked answer at a time. Identity fields and
-    // previous answers are immutable, and the score can only grow by at most one
-    // speed-based award (<= 1000 points). Correctness is computed client-side in
-    // the same Firestore transaction that appends the answer.
+    // A player may only append one locked answer (or one host-recorded timeout)
+    // at a time. Identity fields and previous answers are immutable, and the
+    // score can grow by at most one award (<= 1000 base × 2× streak multiplier).
+    // Hearts can drop by at most one per answer/timeout in Streak Survival.
     function validLivePlayerAnswerUpdate() {
       return request.resource.data.keys().hasOnly([
           'id',
           'nickname',
           'studentCode',
+          'avatar',
+          'team',
+          'hearts',
           'joinedAt',
           'score',
           'streak',
@@ -350,16 +389,19 @@ service cloud.firestore {
         && request.resource.data.id == resource.data.id
         && request.resource.data.nickname == resource.data.nickname
         && request.resource.data.get('studentCode', '') == resource.data.get('studentCode', '')
+        && request.resource.data.get('avatar', '') == resource.data.get('avatar', '')
+        && request.resource.data.get('team', '') == resource.data.get('team', '')
         && request.resource.data.joinedAt == resource.data.joinedAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'score',
           'streak',
           'correctCount',
+          'hearts',
           'answers'
         ])
         && request.resource.data.score is number
         && request.resource.data.score >= resource.data.score
-        && request.resource.data.score - resource.data.score <= 1000
+        && request.resource.data.score - resource.data.score <= 2000
         && request.resource.data.streak is number
         && request.resource.data.streak >= 0
         && (
@@ -369,11 +411,35 @@ service cloud.firestore {
         && request.resource.data.correctCount is number
         && request.resource.data.correctCount >= resource.data.correctCount
         && request.resource.data.correctCount - resource.data.correctCount <= 1
+        && request.resource.data.get('hearts', 3) is number
+        && request.resource.data.get('hearts', 3) >= 0
+        && request.resource.data.get('hearts', 3) <= resource.data.get('hearts', 3)
+        && resource.data.get('hearts', 3) - request.resource.data.get('hearts', 3) <= 1
         && request.resource.data.answers is map
         && request.resource.data.answers.size() == resource.data.answers.size() + 1
         && request.resource.data.answers.diff(resource.data.answers).removedKeys().size() == 0
         && request.resource.data.answers.diff(resource.data.answers).changedKeys().size() == 0
         && request.resource.data.answers.diff(resource.data.answers).addedKeys().size() == 1;
+    }
+
+    // Host-only squad assignment while balancing Team Battle in the lobby.
+    function validLiveHostTeamAssignment(roomCode) {
+      return isLiveHost(roomCode) && request.resource.data.keys().hasOnly([
+          'id',
+          'nickname',
+          'studentCode',
+          'avatar',
+          'team',
+          'hearts',
+          'joinedAt',
+          'score',
+          'streak',
+          'correctCount',
+          'answers'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['team'])
+        && request.resource.data.get('team', '') is string
+        && request.resource.data.get('team', '') in ['padauk', 'inle', 'bagan', 'laphet'];
     }
 
     match /liveSessions/{roomCode} {
@@ -398,10 +464,10 @@ service cloud.firestore {
           && validLivePlayerCreate(request.resource.data, playerId);
 
         // Students submit answers anonymously in a transactional update. The
-        // host may also update a player record during cleanup.
+        // host may also balance squad assignments in the lobby.
         allow update: if validRoomCode(roomCode)
           && exists(/databases/$(database)/documents/liveSessions/$(roomCode))
-          && validLivePlayerAnswerUpdate();
+          && (validLivePlayerAnswerUpdate() || validLiveHostTeamAssignment(roomCode));
 
         allow delete: if isLiveHost(roomCode);
       }
